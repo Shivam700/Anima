@@ -8,9 +8,13 @@ const ICONS = {
   back: ['chevron.left', 'arrow_back_ios_new'],
   camera: ['camera', 'photo_camera'],
   flip: ['camera.rotate', 'cameraswitch'],
+  // Just the two turning arrows (no camera body).
+  turn: ['arrow.triangle.2.circlepath', 'sync'],
   light: ['flashlight.on.fill', 'flashlight_on'],
   add: ['plus', 'add'],
+  frame: ['square.dashed', 'crop_free'],
   close: ['xmark', 'close'],
+  more: ['ellipsis', 'more_horiz'],
   save: ['square.and.arrow.down', 'download'],
   share: ['square.and.arrow.up', 'ios_share'],
   sparkles: ['sparkles', 'auto_awesome'],

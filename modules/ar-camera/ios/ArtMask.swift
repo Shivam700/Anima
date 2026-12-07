@@ -3,6 +3,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 import Vision
+import simd
 
 // Turns any picture (the user's artwork) into a mask that can be worn on the face: a colour PNG,
 // an opacity PNG (white = solid: the art's own transparency, minus soft eye holes, transparent at
@@ -73,7 +74,11 @@ struct ArtMask {
     let alpha = opacityPixels.bindMemory(to: UInt8.self, capacity: w * h)
     for i in 0..<(w * h) { alpha[i] = rgba[i * 4 + 3] }
     var lifted = false
-    if lift, (0..<(w * h)).allSatisfy({ alpha[$0] == 255 }) { lifted = liftSubject(color, into: alpha, w, h) }
+    if lift, (0..<(w * h)).allSatisfy({ alpha[$0] == 255 }) {
+      // A cut-out on a plain background (a cleaned-up prop on black, a described one on white):
+      // that colour goes, holes and all. Otherwise Vision finds the subject.
+      lifted = keyPlainBackground(rgba, into: alpha, w, h) || liftSubject(color, into: alpha, w, h)
+    }
 
     // Soft eye holes (CoreGraphics draws with the origin bottom-left).
     let eyeGap = hypot((right.x - left.x) * CGFloat(w), (right.y - left.y) * CGFloat(h))
@@ -115,6 +120,64 @@ struct ArtMask {
     guard let colorPNG = png(out), let opacityPNG = png(opacity) else { return nil }
     return ArtMask(width: cw, height: ch, leftEye: left, rightEye: right, foundFace: foundFace,
                    colorPNG: colorPNG, opacityPNG: opacityPNG, solid: Double(total) / Double(cw * ch * 255))
+  }
+
+  // When the picture's edge is one plain colour, that colour becomes clear wherever it reaches from
+  // the edge, fading over a narrow band so the edges stay soft (the same colour inside the object
+  // stays; a worn mask's eye holes are cut separately). False when the edge isn't plain.
+  private static func keyPlainBackground(_ rgba: UnsafeMutablePointer<UInt8>, into alpha: UnsafeMutablePointer<UInt8>,
+                                         _ w: Int, _ h: Int) -> Bool {
+    let edge = max(2, min(w, h) / 50)
+    var border: [SIMD3<Float>] = []
+    for y in stride(from: 0, to: h, by: 2) {
+      for x in stride(from: 0, to: w, by: 2) where x < edge || y < edge || x >= w - edge || y >= h - edge {
+        let i = (y * w + x) * 4
+        border.append([Float(rgba[i]), Float(rgba[i + 1]), Float(rgba[i + 2])])
+      }
+    }
+    guard border.count > 20 else { return false }
+    let background = border.reduce(SIMD3<Float>(repeating: 0), +) / Float(border.count)
+    let spread = border.map { simd_distance($0, background) }.sorted()
+    // Plain: nearly all of the edge is that colour.
+    guard spread[Int(Float(spread.count - 1) * 0.9)] < 28 else { return false }
+    // How far from the background still counts as background. Capped: a few bright edge pixels (a
+    // thin white line along one side of a cut-out) must not make every colour count as background.
+    let clear = max(10, min(spread[Int(Float(spread.count - 1) * 0.97)], 36) + 4)
+    let solid = clear + 26
+    var distance = [Float](repeating: 0, count: w * h)
+    for i in 0..<(w * h) {
+      let c = SIMD3<Float>(Float(rgba[i * 4]), Float(rgba[i * 4 + 1]), Float(rgba[i * 4 + 2]))
+      distance[i] = simd_distance(c, background)
+    }
+    // Only background reached from the picture's edge goes: the same colour painted inside the
+    // object (the black on a mask) stays. Filled outward through every pixel close to that colour.
+    var outside = [Bool](repeating: false, count: w * h)
+    var queue: [Int] = []
+    queue.reserveCapacity(w * h / 4)
+    for y in 0..<h {
+      for x in 0..<w where x == 0 || y == 0 || x == w - 1 || y == h - 1 {
+        let i = y * w + x
+        if distance[i] < solid, !outside[i] { outside[i] = true; queue.append(i) }
+      }
+    }
+    var head = 0
+    while head < queue.count {
+      let i = queue[head]; head += 1
+      let x = i % w, y = i / w
+      for (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] where nx >= 0 && ny >= 0 && nx < w && ny < h {
+        let n = ny * w + nx
+        if !outside[n], distance[n] < solid { outside[n] = true; queue.append(n) }
+      }
+    }
+    var kept = 0
+    for i in 0..<(w * h) {
+      let d = distance[i]
+      let a: Float = !outside[i] ? 1 : d <= clear ? 0 : (d - clear) / (solid - clear)
+      alpha[i] = UInt8(Float(alpha[i]) * a)
+      if alpha[i] > 128 { kept += 1 }
+    }
+    // Something must be left (a picture that is all background isn't a cut-out).
+    return kept > w * h / 100
   }
 
   // Multiplies the opacity by Vision's foreground mask (all subjects). Unchanged when none is found.

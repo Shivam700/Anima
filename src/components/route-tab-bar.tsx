@@ -5,10 +5,11 @@ import type { BottomTabBarProps } from 'expo-router/tabs';
 import { useEffect, type ReactNode } from 'react';
 import { Image } from 'expo-image';
 import { Platform, Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut, LinearTransition, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 
 import { Icon } from '@/components/icon';
 import { Spacing } from '@/constants/theme';
+import { useTabAccessory } from '@/state/tab-accessory';
 
 const TABS: { route: string; name: string }[] = [
   { route: 'create', name: 'Create' },
@@ -46,6 +47,9 @@ const ITEM_H = 54;
 const PAD = 4;
 const SPRING = { damping: 18, stiffness: 200, mass: 0.8 };
 const GLASS = isLiquidGlassAvailable();
+// The bar and the Shots button sliding over: one small bounce past the spot, then it settles
+// (damping ratio 0.7 overshoots about 5% once; any second swing is too small to see).
+const SLIDE = LinearTransition.springify().dampingRatio(0.7).duration(550);
 const ICON = '#FFFFFF';
 
 function spotLeft(index: number) {
@@ -54,10 +58,10 @@ function spotLeft(index: number) {
 
 // A clear pane of glass: Apple's clear liquid glass where available, otherwise a nearly
 // transparent fill with a blur behind it (web) and a thin bright rim.
-function ClearGlass({ style, children }: { style: ViewStyle; children: ReactNode }) {
+export function ClearGlass({ style, children }: { style: ViewStyle; children: ReactNode }) {
   if (GLASS) {
     return (
-      <GlassView style={style} glassEffectStyle="clear">
+      <GlassView style={style} glassEffectStyle="clear" colorScheme="dark">
         {children}
       </GlassView>
     );
@@ -69,6 +73,7 @@ function ClearGlass({ style, children }: { style: ViewStyle; children: ReactNode
 // you're on; the others sit back a little.
 export function RouteTabBar({ state, navigateToTab, insets }: BottomTabBarProps) {
   const current = state.routes[state.index]?.name;
+  const accessory = useTabAccessory();
   const activeTab = PARENT_TAB[current] ?? current;
   const activeIndex = TABS.findIndex((t) => t.route === activeTab);
 
@@ -94,6 +99,7 @@ export function RouteTabBar({ state, navigateToTab, insets }: BottomTabBarProps)
       <View
         style={[styles.center, { paddingBottom: Math.max(insets.bottom, Spacing.three) }]}
         pointerEvents="box-none">
+        <Animated.View layout={SLIDE}>
         <ClearGlass style={styles.bar}>
           {/* A faint sheen across the top edge, like light catching the glass. */}
           <LinearGradient
@@ -122,6 +128,31 @@ export function RouteTabBar({ state, navigateToTab, insets }: BottomTabBarProps)
             })}
           </View>
         </ClearGlass>
+        </Animated.View>
+        {/* A screen's own button (Shots: Share), as tall as the bar, beside it. */}
+        {accessory ? (
+          <Animated.View
+            entering={FadeIn.duration(180)}
+            exiting={FadeOut.duration(120)}
+            layout={SLIDE}
+            style={styles.accessoryWrap}>
+            <Pressable
+              onPress={accessory.onPress}
+              accessibilityRole="button"
+              accessibilityLabel={accessory.label}
+              style={({ pressed }) => pressed && styles.pressed}>
+              <ClearGlass style={styles.accessory}>
+                <LinearGradient
+                  pointerEvents="none"
+                  colors={['rgba(255, 255, 255, 0.22)', 'rgba(255, 255, 255, 0)']}
+                  locations={[0, 0.6]}
+                  style={StyleSheet.absoluteFill}
+                />
+                <Icon name={accessory.icon} size={24} color={ICON} />
+              </ClearGlass>
+            </Pressable>
+          </Animated.View>
+        ) : null}
       </View>
     </View>
   );
@@ -184,6 +215,17 @@ const styles = StyleSheet.create({
   },
   row: {
     flexDirection: 'row',
+  },
+  accessoryWrap: {
+    marginLeft: Spacing.two + 2,
+  },
+  accessory: {
+    width: ITEM_H + PAD * 2,
+    height: ITEM_H + PAD * 2,
+    borderRadius: (ITEM_H + PAD * 2) / 2,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   item: {
     width: ITEM_W,

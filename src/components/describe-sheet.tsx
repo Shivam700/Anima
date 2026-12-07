@@ -60,6 +60,61 @@ async function referenceData(uri: string) {
   throw new Error('That picture could not be read.');
 }
 
+// Asks the image service to draw what was described. A prop is kept for Live FX straight away,
+// with its name ("red fireball") for voice. Returns the picture.
+export async function makeDescribed(prompt: string, kind: DescribeKind, reference?: string | null) {
+  const response = await fetch(`${API}/api/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt, kind, reference: reference ? await referenceData(reference) : undefined }),
+  });
+  const result = (await response.json().catch(() => ({}))) as { uri?: string; name?: string; error?: string };
+  if (!response.ok || !result.uri) throw new DescribeError(result.error ?? 'The image could not be made. Try again.');
+  if (kind === 'props') await saveArt(result.uri, 'fx-props', result.name || undefined).catch(() => {});
+  return result.uri;
+}
+
+// Cleans up a photo for use as a prop: the image service keeps only the object, on plain white,
+// and names it ("red mug") for voice. Kept for the camera straight away. Returns the clean picture
+// and its name.
+export async function cleanUpProp(uri: string) {
+  const response = await fetch(`${API}/api/cutout`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ image: await referenceData(uri) }),
+  });
+  const result = (await response.json().catch(() => ({}))) as { uri?: string; name?: string; error?: string };
+  if (!response.ok || !result.uri) throw new DescribeError(result.error ?? 'The photo could not be cleaned up.');
+  await saveArt(result.uri, 'fx-props', result.name || undefined).catch(() => {});
+  return { uri: result.uri, name: result.name ?? '' };
+}
+
+// Names a prop that has no name yet ("mask"), for voice, and remembers it. '' when it can't.
+// One request per picture at a time, wherever it is asked from (Collection and Camera both ask).
+const naming = new Map<string, Promise<string>>();
+export function nameProp(uri: string) {
+  let pending = naming.get(uri);
+  if (!pending) {
+    pending = askName(uri).finally(() => naming.delete(uri));
+    naming.set(uri, pending);
+  }
+  return pending;
+}
+async function askName(uri: string) {
+  const response = await fetch(`${API}/api/cutout`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ image: await referenceData(uri), nameOnly: true }),
+  });
+  const result = (await response.json().catch(() => ({}))) as { name?: string };
+  const name = response.ok ? (result.name ?? '') : '';
+  if (name) await saveArt(uri, 'fx-props', name);
+  return name;
+}
+
+// A failure with a message meant for the person (the service's own, or a picture that can't be read).
+export class DescribeError extends Error {}
+
 // A sheet where you type or dictate (with the keyboard's microphone) what to make.
 export function DescribeSheet({
   kind,
@@ -158,25 +213,14 @@ export function DescribeSheet({
     setBusy(true);
     setError('');
     try {
-      const response = await fetch(`${API}/api/generate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: text, kind: as, reference: reference ? await referenceData(reference) : undefined }),
-      });
-      const result = (await response.json().catch(() => ({}))) as { uri?: string; name?: string; error?: string };
-      if (!response.ok || !result.uri) {
-        setError(result.error ?? 'The image could not be made. Try again.');
-        return;
-      }
-      // A prop is kept for Live FX straight away, with its name ("red fireball") for voice.
-      if (as === 'props') await saveArt(result.uri, 'fx-props', result.name || undefined).catch(() => {});
-      await onCreated(result.uri, as);
+      const uri = await makeDescribed(text, as, reference);
+      await onCreated(uri, as);
       setText('');
       setReference(null);
       onClose();
     } catch (error) {
       setError(
-        error instanceof Error && error.message.startsWith('That picture')
+        error instanceof DescribeError || (error instanceof Error && error.message.startsWith('That picture'))
           ? error.message
           : 'Could not reach the image service. Check your connection and try again.',
       );

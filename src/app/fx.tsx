@@ -37,7 +37,7 @@ const EFFECTS: { id: FxEffect; label: string; hint: string }[] = [
   { id: 'suit', label: 'Art suit', hint: 'Step back so the body shows' },
 ];
 // Worn on the face / held in the hand: one of each at a time.
-const LABELS: Record<FxEffect, string> = { mask: 'Fire mask', fireball: 'Fireball', shirt: 'Shirt', suit: 'Art suit', art: 'Your art', prop: 'Your prop' };
+const LABELS: Record<FxEffect, string> = { mask: 'Fire mask', fireball: 'Fireball', shirt: 'Shirt', suit: 'Art suit', art: 'Your art', prop: 'Your prop', avatar: 'Fire character' };
 const FACE: FxEffect[] = ['mask', 'art'];
 const HAND: FxEffect[] = ['fireball', 'prop'];
 const BODY: FxEffect[] = ['suit'];
@@ -433,14 +433,15 @@ export default function FxScreen() {
       const name = (id: FxEffect) => LABELS[id];
       if (command.kind === 'on' && command.effect === 'shirt') {
         showDid('Shirt was removed');
-      } else if (command.kind === 'on' && command.effect === 'prop' && command.name) {
-        // "Hold my red fireball": that prop, in the hand (or on the face).
-        // The newest prop with that name.
-        const at = propEntries.map((e) => e.name).lastIndexOf(command.name);
-        if (at < 0) return;
+      } else if (command.kind === 'on' && command.effect === 'prop' && (command.name || command.index)) {
+        // "Hold my red fireball" / "put prop 1 on my face": that prop, in the hand (or on the face).
+        // By number, or the newest prop with that name.
+        const at = command.index ? command.index - 1 : propEntries.map((e) => e.name).lastIndexOf(command.name ?? '');
+        if (at < 0 || at >= propEntries.length) return;
+        const label = command.name || propEntries[at].name || `prop ${at + 1}`;
         if (command.camera) setCamera(command.camera);
         placeProp(at, command.onFace ? 'face' : 'hand');
-        showDid(command.onFace ? `${command.name} on face` : `Holding ${command.name}`);
+        showDid(command.onFace ? `${label} on face` : `Holding ${label}`);
       } else if (command.kind === 'on' && command.effect === 'prop' && command.onFace) {
         if (!propUri) {
           showDid('No prop yet: tap "+ Prop"');

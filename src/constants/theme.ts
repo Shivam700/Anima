@@ -2,18 +2,19 @@ import { Platform } from 'react-native';
 
 import '@/global.css';
 
+// The app is dark throughout.
 export const Colors = {
-  background: '#FAFAFA',
-  card: '#FFFFFF',
-  fill: '#EFEFF1',
-  text: '#000000',
-  textSecondary: '#6E6E73',
-  // Large titles only; too light for body copy.
-  textTertiary: '#8A8A8E',
-  hairline: 'rgba(0, 0, 0, 0.06)',
-  glass: 'rgba(255, 255, 255, 0.86)',
-  dot: '#C7C7CC',
-  record: '#FF3B30',
+  background: '#000000',
+  card: '#1C1C1E',
+  fill: '#2C2C2E',
+  text: '#FFFFFF',
+  textSecondary: '#AEAEB2',
+  // Large titles only; too dim for body copy.
+  textTertiary: '#8E8E93',
+  hairline: 'rgba(255, 255, 255, 0.10)',
+  glass: 'rgba(28, 28, 30, 0.86)',
+  dot: '#48484A',
+  record: '#FF453A',
 } as const;
 
 export type ThemeColor = keyof typeof Colors;
@@ -24,7 +25,11 @@ export const FontFamily = Platform.select({
   default: undefined,
 });
 
-export const Shadow = { boxShadow: '0px 4px 18px rgba(0, 0, 0, 0.08)' } as const;
+// Circular Std Medium, the display face in the Figma boards (titles, names, section labels).
+// Loaded at launch in the root layout; text falls back to the system face until it is ready.
+export const DisplayFont = 'CircularStd-Medium';
+
+export const Shadow = { boxShadow: '0px 4px 18px rgba(0, 0, 0, 0.45)' } as const;
 
 export const Spacing = {
   half: 2,

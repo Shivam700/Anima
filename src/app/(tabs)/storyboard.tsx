@@ -1,14 +1,16 @@
 import * as ImagePicker from 'expo-image-picker';
+import * as Sharing from 'expo-sharing';
+import { useVideoPlayer, VideoView } from 'expo-video';
 import { StatusBar } from 'expo-status-bar';
-import { useIsFocused } from 'expo-router';
-import { useRef, useState, type ComponentRef } from 'react';
+import { useFocusEffect, useIsFocused } from 'expo-router';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   Modal,
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
-  TextInput,
   View,
   useWindowDimensions,
   type StyleProp,
@@ -29,18 +31,21 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { Icon, type IconName } from '@/components/icon';
-import { EditedImage, SceneEditor, onScreen } from '@/components/scene-editor';
+import { DropIn } from '@/components/drop-in';
+import { Icon } from '@/components/icon';
+import { EditedImage } from '@/components/scene-editor';
 import { ThemedText } from '@/components/themed-text';
-import { FontFamily, Gutter, MaxContentWidth, Spacing, TabBarSpace } from '@/constants/theme';
+import { DisplayFont, FontFamily, Gutter, MaxContentWidth, Spacing, TabBarSpace } from '@/constants/theme';
 import {
   makeId,
+  newPanel,
   useStudio,
   type Panel,
-  type PanelEdit,
   type Shot,
   type Take,
 } from '@/state/studio';
+import { uriOf } from '@/state/board-shared';
+import { setTabAccessory } from '@/state/tab-accessory';
 import { extractFrames } from '@/video/frames';
 import { formatTime } from '@/video/timing';
 
@@ -85,20 +90,31 @@ const TAKE_SHARE = 346 / 393;
 const TAKE_RATIO = 735 / 346;
 const TAKE_GAP = 9;
 
-function newPanel(source: Take['source'], time: number | null): Panel {
-  return {
-    id: makeId(),
-    source,
-    time,
-    note: '',
-    takes: [{ id: makeId(), source, time }],
-  };
+// At a glance, the card in the middle of the reel plays its clip (silently, on a loop) from its
+// own moment; the still shows until the video's first frame is ready.
+function GlanceVideo({ uri, time, muted = true }: { uri: string; time: number | null; muted?: boolean }) {
+  const player = useVideoPlayer(uri, (p) => {
+    p.loop = true;
+    p.muted = muted;
+    // The panel's still is the middle of its slice of the clip: start a beat before it.
+    p.currentTime = Math.max(0, (time ?? 0) - 1.5);
+    p.play();
+  });
+  return (
+    <VideoView
+      player={player}
+      style={StyleSheet.absoluteFill}
+      contentFit="cover"
+      nativeControls={false}
+      pointerEvents="none"
+    />
+  );
 }
 
-// Empty slots step from light (1) to dark (5), each with ink that stays readable on it.
-const SLOT_SHADES = ['#E5E5E5', '#B3B3B3', '#808080', '#4D4D4D', '#262626'] as const;
-function slotInk(number: number) {
-  return (number - 1) % SLOT_SHADES.length < 3 ? '#111111' : GREY[50];
+// Empty scenes take the Shots board's colours in turn; white reads on all of them.
+const SLOT_SHADES = ['#4F27B5', '#8C2DB8', '#461E58', '#2C103A', '#3E6EC0'] as const;
+function slotInk(_number: number) {
+  return GREY[50];
 }
 
 // The reel's slots: every still in order, plus a copy of the last above the first and of
@@ -117,40 +133,6 @@ type Pending = { kind: 'photo' | 'video'; uri: string; shotId?: string };
 
 function takeCount(n: number) {
   return `${n} ${n === 1 ? 'take' : 'takes'}`;
-}
-
-function timecode(panel: { time: number | null }) {
-  return panel.time === null ? 'PHOTO' : formatTime(panel.time).slice(3);
-}
-
-function DarkButton({
-  icon,
-  label,
-  onPress,
-  disabled,
-  tone = 'plain',
-}: {
-  icon: IconName;
-  label: string;
-  onPress: () => void;
-  disabled?: boolean;
-  tone?: 'plain' | 'danger';
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled}
-      hitSlop={4}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      style={({ pressed }) => [
-        styles.round,
-        disabled && styles.disabled,
-        pressed && styles.pressed,
-      ]}>
-      <Icon name={icon} size={18} color={tone === 'danger' ? GREY[200] : GREY[50]} />
-    </Pressable>
-  );
 }
 
 // Where you are in the reel: up to five dots, shrinking with distance from the current shot.
@@ -198,9 +180,18 @@ function Still({
   cardWidth,
   cardHeight,
   bend,
+  playing = false,
+  hidden = false,
   onPress,
+  onDelete,
 }: {
+  // The card being opened: the growing copy stands in for it.
+  hidden?: boolean;
   panel?: Panel;
+  // Swiping the card left shows a red delete button; tapping it calls this.
+  onDelete?: () => void;
+  // The card in the middle of the reel, on a screen that's showing: its clip plays.
+  playing?: boolean;
   index: number;
   // The panel number shown on the card; differs from index for the wrap-around copies.
   number?: number;
@@ -218,8 +209,35 @@ function Still({
     ],
   }));
 
+  // Swipe to delete: the card slides left over a red round button, which it otherwise hides.
+  const swipe = useSharedValue(0);
+  const swipeStart = useSharedValue(0);
+  const settle = (to: number) => {
+    swipe.value = withSpring(to, { dampingRatio: 0.8, duration: 380 });
+  };
+  const swipePan = PanResponder.create({
+    onMoveShouldSetPanResponder: (_, g) =>
+      !!panel && !!onDelete && Math.abs(g.dx) > 10 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderGrant: () => {
+      swipeStart.value = swipe.value;
+    },
+    onPanResponderMove: (_, g) => {
+      swipe.value = Math.max(-DELETE_REVEAL * 1.4, Math.min(0, swipeStart.value + g.dx));
+    },
+    onPanResponderRelease: (_, g) => {
+      settle(swipeStart.value + g.dx < -DELETE_REVEAL / 2 || g.vx < -0.4 ? -DELETE_REVEAL : 0);
+    },
+    onPanResponderTerminate: () => settle(0),
+  });
+  const slid = useAnimatedStyle(() => ({ transform: [{ translateX: swipe.value }] }));
+  const shown = useAnimatedStyle(() => ({
+    opacity: Math.min(1, -swipe.value / (DELETE_REVEAL * 0.6)),
+    transform: [{ scale: 0.6 + 0.4 * Math.min(1, -swipe.value / DELETE_REVEAL) }],
+  }));
+
   return (
-    <View style={[styles.slot, { height: step }]}>
+    <View style={[styles.slot, { height: step }, hidden && styles.hiddenCard]}>
       {/* Several takes peek out above the card, like a small stack of shots. */}
       {panel && panel.takes.length > 1 && (
         <>
@@ -239,26 +257,40 @@ function Still({
           />
         </>
       )}
+      <View style={{ width: cardWidth, height: cardHeight }}>
+      {panel && onDelete ? (
+        <Animated.View style={[styles.deleteWrap, shown]}>
+          <Pressable
+            onPress={() => {
+              settle(0);
+              onDelete();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={`Delete shot ${number}`}
+            style={({ pressed }) => [styles.deleteButton, pressed && styles.pressed]}>
+            <Icon name="close" size={20} color="#FFFFFF" />
+          </Pressable>
+        </Animated.View>
+      ) : null}
+      <Animated.View {...swipePan.panHandlers} style={slid}>
       <Animated.View style={[styles.still, { width: cardWidth, height: cardHeight }, bent]}>
         {panel ? (
           <Pressable
-            onPress={onPress}
+            // While the delete button shows, a tap slides the card back instead of opening it.
+            onPress={() => (swipe.value < -4 ? settle(0) : onPress())}
             accessibilityRole="button"
             accessibilityLabel={`Panel ${number}, ${takeCount(panel.takes.length)}${
               panel.note ? `, ${panel.note}` : ''
             }`}
             style={StyleSheet.absoluteFill}>
             <EditedImage source={panel.source} edit={panel.edit} />
+            {playing && panel.video ? <GlanceVideo uri={panel.video} time={panel.time} /> : null}
             {panel.takes.length > 1 && (
               <ThemedText style={styles.takesLabel}>{panel.takes.length} Takes</ThemedText>
             )}
-            {/* One take shows a tick (it's the one used); several show how many to pick from. */}
+            {/* The scene's number, as on the Shots board. */}
             <View style={styles.takesBadge}>
-              {panel.takes.length > 1 ? (
-                <ThemedText style={styles.takesBadgeText}>{panel.takes.length}</ThemedText>
-              ) : (
-                <Icon name="check" size={13} color={FILM} />
-              )}
+              <ThemedText style={styles.takesBadgeText}>{number}</ThemedText>
             </View>
           </Pressable>
         ) : (
@@ -277,18 +309,37 @@ function Still({
             <ThemedText type="caption" style={{ color: slotInk(number) }}>
               Upload a video
             </ThemedText>
+            <View style={styles.takesBadge}>
+              <ThemedText style={styles.takesBadgeText}>{number}</ThemedText>
+            </View>
           </Pressable>
         )}
       </Animated.View>
+      </Animated.View>
+      </View>
     </View>
   );
+}
+
+// How far a card slides left to show its delete button.
+const DELETE_REVEAL = 76;
+
+// Opens the share sheet with the shot's clip if it came from a video, otherwise its still.
+async function shareShot(panel: Panel, say: (message: string) => void) {
+  const uri = panel.video ?? uriOf(panel.source);
+  if (!uri || !(await Sharing.isAvailableAsync())) return say('This shot can’t be shared from here.');
+  try {
+    await Sharing.shareAsync(uri, { dialogTitle: 'Share shot' });
+  } catch {
+    say('That shot could not be shared.');
+  }
 }
 
 export default function StoryboardScreen() {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const isFocused = useIsFocused();
-  const { shots, setShots, panels, setPanels } = useStudio();
+  const { shots, setShots, panels, setPanels, revealPanel, setRevealPanel } = useStudio();
   const reel = useAnimatedRef<Animated.ScrollView>();
   const scrollY = useSharedValue(0);
   const [current, setCurrent] = useState(0);
@@ -297,8 +348,6 @@ export default function StoryboardScreen() {
   const [status, setStatus] = useState('');
   const [pending, setPending] = useState<Pending | null>(null);
   const [takeView, setTakeView] = useState(0);
-  // Opened from "Add narration": the narration box takes focus straight away.
-  const [narrating, setNarrating] = useState(false);
 
   const pageWidth = Math.min(width, MaxContentWidth);
   const cardHeight = Math.round(height * CARD_SHARE);
@@ -353,10 +402,32 @@ export default function StoryboardScreen() {
     (y) => scheduleOnRN(settled, y),
   );
 
+  // While Shots is showing a shot, Share sits beside the tab bar.
+  const here = panels.length ? panels[Math.min(current, panels.length - 1)] : undefined;
+  const hereNumber = Math.min(current, panels.length - 1) + 1;
+  useEffect(() => {
+    if (!isFocused || !here) return;
+    setTabAccessory({ icon: 'share', label: `Share shot ${hereNumber}`, onPress: () => void shareShot(here, setStatus) });
+    return () => setTabAccessory(null);
+  }, [isFocused, here, hereNumber]);
+
   function show(index: number) {
     reel.current?.scrollTo({ y: (index + 1) * step, animated: true });
     setCurrent(index);
   }
+
+  // A clip just recorded on the camera: open on its first card, where it starts playing.
+  useFocusEffect(
+    useCallback(() => {
+      if (!revealPanel) return;
+      const index = panels.findIndex((p) => p.id === revealPanel);
+      setRevealPanel(null);
+      if (index < 0) return;
+      setDetail(null);
+      reel.current?.scrollTo({ y: (index + 1) * step, animated: false });
+      setCurrent(index);
+    }, [revealPanel, panels, setRevealPanel, reel, step]),
+  );
 
   // Adds a video's stills either as new panels or as another take of the existing panels,
   // matched in order (the first still becomes a take of panel 1, and so on).
@@ -367,7 +438,7 @@ export default function StoryboardScreen() {
       const frames = await extractFrames(uri);
       const first = asTake ? 0 : panels.length;
       setPanels((existing) => {
-        if (!asTake) return [...existing, ...frames.map((f) => newPanel(f.source, f.time))];
+        if (!asTake) return [...existing, ...frames.map((f) => newPanel(f.source, f.time, uri))];
         const merged = existing.map((panel, i) =>
           frames[i]
             ? {
@@ -378,12 +449,13 @@ export default function StoryboardScreen() {
                     id: makeId(),
                     source: frames[i].source,
                     time: frames[i].time,
+                    video: uri,
                   },
                 ],
               }
             : panel,
         );
-        return [...merged, ...frames.slice(existing.length).map((f) => newPanel(f.source, f.time))];
+        return [...merged, ...frames.slice(existing.length).map((f) => newPanel(f.source, f.time, uri))];
       });
       setStatus('');
       requestAnimationFrame(() => show(first));
@@ -445,77 +517,65 @@ export default function StoryboardScreen() {
   // The still that grows to fill the screen when a scene opens, and shrinks back on close.
   const grow = useSharedValue(0);
   const [growing, setGrowing] = useState<Panel | null>(null);
+  // Where the opened shot's take sits: centred under the header, as the detail view lays it out
+  // (header: top inset + 8 + 76; bottom: bottom inset + 24). The card grows from the reel straight
+  // to there, so the detail view takes over from it without a jump.
+  const takeHeight = Math.round(takeWidth * TAKE_RATIO);
+  const detailTop = insets.top + Spacing.two + 76;
+  const detailRoom = height - detailTop - (insets.bottom + Spacing.four);
+  const takeTop = detailTop + (detailRoom - takeHeight) / 2;
   const growStyle = useAnimatedStyle(() => {
     const p = grow.value;
-    const warp = Math.sin(p * Math.PI);
     return {
-      left: ((width - cardWidth) / 2) * (1 - p),
-      top: ((height - cardHeight) / 2) * (1 - p),
-      width: cardWidth + (width - cardWidth) * p,
-      height: cardHeight + (height - cardHeight) * p,
-      borderRadius: 30 + 14 * p,
-      transform: [
-        { perspective: 900 },
-        { rotateX: `${warp * 10}deg` },
-        { rotateZ: `${warp * -2}deg` },
-        { skewX: `${warp * 3}deg` },
-      ],
+      left: (width - cardWidth) / 2 + ((width - takeWidth) / 2 - (width - cardWidth) / 2) * p,
+      top: (height - cardHeight) / 2 + (takeTop - (height - cardHeight) / 2) * p,
+      width: cardWidth + (takeWidth - cardWidth) * p,
+      height: cardHeight + (takeHeight - cardHeight) * p,
     };
   });
+  const backdropStyle = useAnimatedStyle(() => ({ opacity: grow.value }));
+  // The shot as it is now (its main take may have changed while open).
+  const growingNow = growing ? (panels.find((p) => p.id === growing.id) ?? growing) : null;
 
   function closePanel() {
     setDetail(null);
-    grow.value = withTiming(0, { duration: GROW_MS, easing: GROW_EASE }, (done) => {
-      if (done) scheduleOnRN(setGrowing, null);
-    });
+    grow.set(
+      withTiming(0, { duration: GROW_MS, easing: GROW_EASE }, (done) => {
+        if (done) scheduleOnRN(setGrowing, null);
+      }),
+    );
   }
 
   function openPanel(target: Panel, narrate = false) {
     setGrowing(target);
-    grow.value = withTiming(1, { duration: GROW_MS, easing: GROW_EASE }, (done) => {
-      if (done) scheduleOnRN(setDetail, target.id);
-    });
+    grow.set(
+      withTiming(1, { duration: GROW_MS, easing: GROW_EASE }, (done) => {
+        if (done) scheduleOnRN(setDetail, target.id);
+      }),
+    );
     setTakeView(
       Math.max(
         0,
         target.takes.findIndex((t) => t.source === target.source),
       ),
     );
-    setNarrating(narrate);
   }
 
+  // The take in the middle of an opened shot is its main take: the one the reel shows and plays.
   function chooseMain(target: Panel, take: Take) {
+    if (take.source === target.source) return;
     setPanels((existing) =>
       existing.map((p) =>
-        p.id === target.id ? { ...p, source: take.source, time: take.time } : p,
+        p.id === target.id ? { ...p, source: take.source, time: take.time, video: take.video } : p,
       ),
     );
-  }
-
-  function editScene(id: string, edit: PanelEdit) {
-    setPanels((existing) => existing.map((p) => (p.id === id ? { ...p, edit } : p)));
-  }
-
-  function editNote(id: string, note: string) {
-    setPanels((existing) => existing.map((p) => (p.id === id ? { ...p, note } : p)));
-  }
-
-  function move(index: number, offset: number) {
-    const target = index + offset;
-    if (target < 0 || target > lastIndex) return;
-    setPanels((existing) => {
-      const next = [...existing];
-      [next[index], next[target]] = [next[target], next[index]];
-      return next;
-    });
-    show(target);
   }
 
   function remove(target: Panel) {
     const index = panels.findIndex((p) => p.id === target.id);
     setPanels((existing) => existing.filter((p) => p.id !== target.id));
     setDetail(null);
-    grow.value = 0;
+    grow.set(0);
     setGrowing(null);
     show(Math.max(0, Math.min(index, panels.length - 2)));
   }
@@ -552,6 +612,9 @@ export default function StoryboardScreen() {
               cardWidth={cardWidth}
               cardHeight={cardHeight}
               bend={bend}
+              playing={isFocused && !growing && index === real && real === Math.min(current, lastIndex)}
+              hidden={!!growing && growing.id === p?.id}
+              onDelete={p ? () => remove(p) : undefined}
               onPress={() => {
                 // Tapping any scene opens it; empty slots only upload from the middle.
                 if (p) {
@@ -568,18 +631,12 @@ export default function StoryboardScreen() {
         })}
       </Animated.ScrollView>
 
-      {growing && (
-        <Animated.View pointerEvents="none" style={[styles.grow, growStyle]}>
-          <EditedImage source={growing.source} edit={growing.edit} />
-        </Animated.View>
-      )}
-
-      <ThemedText
-        accessibilityRole="header"
-        style={[styles.title, { top: insets.top + 8 }]}
-        pointerEvents="none">
-        Shots
-      </ThemedText>
+      {/* Drops down from under the Dynamic Island each time the tab opens, like Collection's. */}
+      <DropIn active={isFocused} style={[styles.titleWrap, { top: insets.top - 8 }]} pointerEvents="none">
+        <ThemedText accessibilityRole="header" style={styles.title}>
+          Shots
+        </ThemedText>
+      </DropIn>
 
       {panels.length > 1 && (
         <ReelDots
@@ -621,7 +678,15 @@ export default function StoryboardScreen() {
         </ScrollView>
       )}
 
-      <Modal visible={!!opened} animationType="fade" transparent onRequestClose={closePanel}>
+      {/* Opening a shot: one card grows from the reel into place over a darkening screen, then
+          the shot's view takes over from it (and gives it back on close). */}
+      <Modal visible={!!growing} animationType="none" transparent onRequestClose={closePanel}>
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.growBackdrop, backdropStyle]} />
+        {growingNow && !opened ? (
+          <Animated.View pointerEvents="none" style={[styles.grow, growStyle]}>
+            <EditedImage source={growingNow.source} edit={growingNow.edit} />
+          </Animated.View>
+        ) : null}
         {opened && (
           <View
             style={[
@@ -669,133 +734,78 @@ export default function StoryboardScreen() {
               <View style={styles.closeSpacer} />
             </View>
 
-            <ScrollView
-              style={styles.flex}
-              contentContainerStyle={styles.detailScroll}
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled">
-              <View style={styles.letterbox}>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  snapToInterval={takeWidth + TAKE_GAP}
-                  decelerationRate="fast"
-                  scrollEventThrottle={16}
-                  contentOffset={{ x: takeView * (takeWidth + TAKE_GAP), y: 0 }}
-                  onScroll={({ nativeEvent }) =>
-                    setTakeView(
-                      Math.max(
-                        0,
-                        Math.min(
-                          opened.takes.length - 1,
-                          Math.round(nativeEvent.contentOffset.x / (takeWidth + TAKE_GAP)),
-                        ),
+            {/* Only the shot: its takes side by side, swiped right to left; the one in view plays. */}
+            <View style={styles.shotOnly}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                snapToInterval={takeWidth + TAKE_GAP}
+                decelerationRate="fast"
+                scrollEventThrottle={16}
+                contentOffset={{ x: takeView * (takeWidth + TAKE_GAP), y: 0 }}
+                onScroll={({ nativeEvent }) =>
+                  setTakeView(
+                    Math.max(
+                      0,
+                      Math.min(
+                        opened.takes.length - 1,
+                        Math.round(nativeEvent.contentOffset.x / (takeWidth + TAKE_GAP)),
                       ),
-                    )
-                  }
-                  ref={takesRef}
-                  style={[styles.takes, { width: pageWidth }]}
-                  contentContainerStyle={{
-                    gap: TAKE_GAP,
-                    paddingHorizontal: (pageWidth - takeWidth) / 2,
-                  }}>
-                  {opened.takes.map((take, i) => {
-                    const isMain = take.source === opened.source;
-                    return (
-                      <Pressable
-                        key={take.id}
-                        onPress={() =>
-                          takesRef.current?.scrollTo({
-                            x: i * (takeWidth + TAKE_GAP),
-                            animated: true,
-                          })
-                        }
-                        accessibilityRole="button"
-                        accessibilityLabel={`Take ${i + 1} of ${opened.takes.length}${
-                          isMain ? ', main take' : ''
-                        }`}
-                        style={[
-                          styles.takeCard,
-                          {
-                            width: takeWidth,
-                            height: Math.round(takeWidth * TAKE_RATIO),
-                          },
-                        ]}>
-                        <EditedImage source={take.source} edit={opened.edit} />
-                        <ThemedText style={styles.takeLabel}>Take {i + 1}</ThemedText>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-                {(() => {
-                  const viewed = opened.takes[Math.min(takeView, opened.takes.length - 1)];
-                  const isMain = viewed?.source === opened.source;
+                    ),
+                  )
+                }
+                // Whichever take comes to rest in the middle becomes the main take.
+                onMomentumScrollEnd={({ nativeEvent }) => {
+                  const i = Math.round(nativeEvent.contentOffset.x / (takeWidth + TAKE_GAP));
+                  const take = opened.takes[Math.max(0, Math.min(opened.takes.length - 1, i))];
+                  if (take) chooseMain(opened, take);
+                }}
+                ref={takesRef}
+                style={[styles.takes, { width: pageWidth }]}
+                contentContainerStyle={{
+                  gap: TAKE_GAP,
+                  paddingHorizontal: (pageWidth - takeWidth) / 2,
+                }}>
+                {opened.takes.map((take, i) => {
+                  const isMain = take.source === opened.source;
                   return (
-                    <View style={[styles.page, styles.takeBar]}>
-                      <View style={styles.flex} />
-                      {isMain ? (
-                        <View style={styles.mainTag}>
-                          <Icon name="check" size={12} color={CUE} />
-                          <ThemedText type="caption" style={styles.cueText}>
-                            Main take
-                          </ThemedText>
+                    <Pressable
+                      key={take.id}
+                      onPress={() => {
+                        takesRef.current?.scrollTo({ x: i * (takeWidth + TAKE_GAP), animated: true });
+                        chooseMain(opened, take);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Take ${i + 1} of ${opened.takes.length}${
+                        isMain ? ', main take' : ''
+                      }`}
+                      style={[
+                        styles.takeCard,
+                        {
+                          width: takeWidth,
+                          height: Math.round(takeWidth * TAKE_RATIO),
+                        },
+                      ]}>
+                      <EditedImage source={take.source} edit={opened.edit} />
+                      {/* The take in view plays its clip, with sound. */}
+                      {take.video && i === Math.min(takeView, opened.takes.length - 1) ? (
+                        <GlanceVideo uri={take.video} time={take.time} muted={false} />
+                      ) : null}
+                      {opened.takes.length > 1 ? (
+                        <ThemedText style={styles.takeLabel}>Take {i + 1}</ThemedText>
+                      ) : null}
+                      {/* As on the storyboard/scene board: the take in the middle is the main take. */}
+                      {i === Math.min(takeView, opened.takes.length - 1) ? (
+                        <View style={styles.mainPill} accessibilityLabel="Main take">
+                          <Icon name="check" size={14} color="#FFFFFF" />
+                          <ThemedText style={styles.mainPillText}>Main take</ThemedText>
                         </View>
-                      ) : (
-                        <Pressable
-                          onPress={() => viewed && chooseMain(opened, viewed)}
-                          accessibilityRole="button"
-                          style={({ pressed }) => [styles.useMain, pressed && styles.pressed]}>
-                          <ThemedText type="caption" style={{ color: FILM, fontWeight: 600 }}>
-                            Use as main take
-                          </ThemedText>
-                        </Pressable>
-                      )}
-                    </View>
+                      ) : null}
+                    </Pressable>
                   );
-                })()}
-              </View>
-
-              <View style={[styles.page, styles.detailBody]}>
-                <View style={styles.slateRow}>
-                  <ThemedText style={styles.mono}>{timecode(opened)}</ThemedText>
-                  <ThemedText style={styles.mono}>
-                    ON SCREEN {onScreen(opened.edit).toFixed(1)}s
-                  </ThemedText>
-                </View>
-                <TextInput
-                  value={opened.note}
-                  onChangeText={(note) => editNote(opened.id, note)}
-                  autoFocus={narrating}
-                  placeholder="Add narration for this moment…"
-                  placeholderTextColor={MUTED}
-                  accessibilityLabel={`Narration for panel ${open + 1}`}
-                  multiline
-                  style={styles.narration}
-                />
-                <View style={styles.actions}>
-                  <DarkButton
-                    icon="earlier"
-                    label="Move panel earlier"
-                    disabled={open === 0}
-                    onPress={() => move(open, -1)}
-                  />
-                  <DarkButton
-                    icon="later"
-                    label="Move panel later"
-                    disabled={open === lastIndex}
-                    onPress={() => move(open, 1)}
-                  />
-                  <View style={styles.flex} />
-                  <DarkButton
-                    icon="remove"
-                    label="Delete panel"
-                    tone="danger"
-                    onPress={() => remove(opened)}
-                  />
-                </View>
-                <SceneEditor edit={opened.edit} onChange={(edit) => editScene(opened.id, edit)} />
-              </View>
-            </ScrollView>
+                })}
+              </ScrollView>
+            </View>
           </View>
         )}
       </Modal>
@@ -879,7 +889,9 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.7)',
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.24)',
   },
   closeSpacer: {
     width: 48,
@@ -920,7 +932,14 @@ const styles = StyleSheet.create({
   grow: {
     position: 'absolute',
     overflow: 'hidden',
+    borderRadius: 30,
     backgroundColor: SURFACE,
+  },
+  hiddenCard: {
+    opacity: 0,
+  },
+  growBackdrop: {
+    backgroundColor: FILM,
   },
   topBar: {
     position: 'absolute',
@@ -930,15 +949,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.two,
   },
-  title: {
+  titleWrap: {
     position: 'absolute',
     left: 0,
     right: 0,
+  },
+  title: {
     textAlign: 'center',
-    fontSize: 24,
+    fontFamily: DisplayFont,
+    fontSize: 18,
     lineHeight: 44,
-    fontWeight: 500,
-    color: GREY[50],
+    color: '#FFFFFF',
   },
   dots: {
     position: 'absolute',
@@ -971,9 +992,9 @@ const styles = StyleSheet.create({
     borderRadius: 9,
     overflow: 'hidden',
     backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    fontFamily: DisplayFont,
     fontSize: 11,
     lineHeight: 14,
-    fontWeight: 500,
     color: GREY[50],
   },
   toast: {
@@ -990,27 +1011,44 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'visible',
   },
+  // Behind the card's right edge, uncovered as the card slides left.
+  deleteWrap: {
+    position: 'absolute',
+    right: 10,
+    top: 0,
+    bottom: 0,
+    justifyContent: 'center',
+  },
+  deleteButton: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FF3B30',
+  },
   still: {
     borderRadius: 30,
     overflow: 'hidden',
     backgroundColor: SURFACE,
   },
+  // The shot's number, at the card's top right: white on a black circle.
   takesBadge: {
     position: 'absolute',
-    right: 16,
-    bottom: 16,
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    top: 20,
+    right: 18,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: GREY[50],
+    backgroundColor: '#000000',
   },
   takesBadgeText: {
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 17,
+    lineHeight: 21,
     fontWeight: 700,
-    color: FILM,
+    color: '#FFFFFF',
     fontVariant: ['tabular-nums'],
   },
   takes: {
@@ -1021,6 +1059,24 @@ const styles = StyleSheet.create({
     borderRadius: 30,
     overflow: 'hidden',
     backgroundColor: SURFACE,
+  },
+  mainPill: {
+    position: 'absolute',
+    top: 23,
+    right: 22,
+    height: 35,
+    paddingHorizontal: 10,
+    borderRadius: 17.5,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#1A1A1A',
+  },
+  mainPillText: {
+    fontFamily: DisplayFont,
+    fontSize: 15,
+    lineHeight: 19,
+    color: '#FFFFFF',
   },
   takeLabel: {
     position: 'absolute',
@@ -1151,6 +1207,10 @@ const styles = StyleSheet.create({
   },
   roundSpacer: {
     width: 44,
+  },
+  shotOnly: {
+    flex: 1,
+    justifyContent: 'center',
   },
   detail: {
     flex: 1,

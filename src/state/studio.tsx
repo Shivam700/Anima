@@ -2,6 +2,7 @@ import type { ImageProps } from 'expo-image';
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import type { ArtworkSample, StyleValues } from '@/avatar/style';
+import { aliasArt } from '@/fx/saved-art';
 import { loadBoard, saveBoard } from '@/state/board';
 import { keepImage, loadLibrary, saveLibrary } from '@/state/library';
 
@@ -13,6 +14,8 @@ export type Take = {
   source: ImageProps['source'];
   // Seconds into the source clip; null for takes made from a photo.
   time: number | null;
+  // The clip it came from (plays on the reel's card at a glance); missing for photos.
+  video?: string;
 };
 
 export type Panel = {
@@ -20,6 +23,8 @@ export type Panel = {
   // The main take, which is what the reel shows.
   source: ImageProps['source'];
   time: number | null;
+  // The main take's clip, if it came from a video.
+  video?: string;
   note: string;
   takes: Take[];
   // How the panel plays in the cut; missing means the defaults. Kept apart from the takes so
@@ -61,6 +66,9 @@ type Studio = {
   setShots: (update: (current: Shot[]) => Shot[]) => void;
   panels: Panel[];
   setPanels: (update: (current: Panel[]) => Panel[]) => void;
+  // A card the Shots tab should show next time it opens (a clip just recorded on the camera).
+  revealPanel: string | null;
+  setRevealPanel: (id: string | null) => void;
   // Drawings of objects (props) and backdrops (sets), kept apart from the character's artwork.
   props: string[];
   setProps: (update: (current: string[]) => string[]) => void;
@@ -80,6 +88,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [overrides, setOverrides] = useState<Partial<StyleValues>>({});
   const [shots, setShots] = useState<Shot[]>([]);
   const [panels, setPanels] = useState<Panel[]>([]);
+  const [revealPanel, setRevealPanel] = useState<string | null>(null);
   const [props, setProps] = useState<string[]>([]);
   const [sets, setSets] = useState<string[]>([]);
   const [splats, setSplats] = useState<Record<string, string>>({});
@@ -123,6 +132,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       }
       if (cancelled) return;
       if (swap.size) {
+        // A prop's voice name ("mask") follows it to its new address, before anything looks it up.
+        for (const [from, kept] of swap) if (props.includes(from)) await aliasArt(from, kept, 'fx-props').catch(() => {});
+        if (cancelled) return;
         const to = (uri: string) => swap.get(uri) ?? uri;
         setArtworks((current) => current.map((a) => ({ ...a, uri: to(a.uri) })));
         setProps((current) => current.map(to));
@@ -192,6 +204,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       setShots,
       panels,
       setPanels,
+      revealPanel,
+      setRevealPanel,
       props,
       setProps,
       sets,
@@ -200,7 +214,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       addSplat,
       removeSplat,
     }),
-    [photo, artworks, overrides, shots, panels, props, sets, splats, addSplat, removeSplat],
+    [photo, artworks, overrides, shots, panels, revealPanel, props, sets, splats, addSplat, removeSplat],
   );
 
   return <StudioContext value={value}>{children}</StudioContext>;
@@ -216,4 +230,16 @@ let nextId = 0;
 export function makeId() {
   nextId += 1;
   return `${Date.now()}-${nextId}`;
+}
+
+// A new storyboard panel with a single take (a still from a clip, or a photo).
+export function newPanel(source: Take['source'], time: number | null, video?: string): Panel {
+  return {
+    id: makeId(),
+    source,
+    time,
+    video,
+    note: '',
+    takes: [{ id: makeId(), source, time, video }],
+  };
 }

@@ -4,21 +4,28 @@ import type { FxEffect } from '../../modules/ar-camera';
 // - "Anima, …": anything after the wake word ("Anima, fireball", "Anima, action", "Anima, cut").
 //   Speech recognition often hears "Anima" as "animal", "anime" or "an ima", so those count too.
 // - Without the wake word, a phrase that starts with put / add / give / wear / show / remove /
-//   take off …: "put the fireball on me", "put fire on my face", "take off my art". Recognition
+//   take off / place …: "put the fireball on me", "place the mug on my face", "take off my art".
+//   Every effect and every prop is taken off the same way: "remove / take off / get rid of …".
+//   Recognition
 //   often drops "Anima", and these phrases are clear enough on their own.
 export type VoiceCommand =
   // `source`: for the shirt, which picture: the fire artwork or the user's art.
   // `camera`: who it is for, when the phrase says: "their face" (back camera), "my face" (front).
   // `onFace`: a prop worn on the face ("put the prop on my face") instead of held.
   // `name`: which of the user's props, by its name ("hold my red fireball").
-  | { kind: 'on'; effect: FxEffect; source?: 'fire' | 'art'; camera?: 'front' | 'back'; onFace?: boolean; name?: string }
-  | { kind: 'off'; effect: FxEffect }
+  // `index`: which of the user's props, by its number on the Collection tab ("prop number 1"), from 1.
+  | { kind: 'on'; effect: FxEffect; source?: 'fire' | 'art'; camera?: 'front' | 'back'; onFace?: boolean; name?: string; index?: number }
+  | { kind: 'off'; effect: FxEffect; name?: string; index?: number }
   | { kind: 'camera'; to: 'front' | 'back' | 'flip' }
   | { kind: 'action' }
   | { kind: 'cut' };
 
 const WAKE = /\b(anima|animal|anime|animo|an ima|in ima|enema)\b[,.!]?\s*/gi;
-const VERB = /\b(put|add|give|wear|show|make|take|hold|grab|switch|flip|use|turn on|switch on|remove|take off|turn off|switch off|hide|get rid of|turn|change|dress|paint|cover)\b/gi;
+// Whether the text has the wake word in it ("Hey Anima"), for showing it was heard.
+export function hasWake(text: string) {
+  return new RegExp(WAKE.source, 'i').test(text);
+}
+const VERB = /\b(put|place|stick|add|give|wear|show|make|take|hold|grab|switch|flip|use|turn on|switch on|remove|take off|turn off|switch off|hide|get rid of|turn|change|dress|paint|cover)\b/gi;
 const OFF_VERB = /\b(remove|take off|turn off|switch off|hide|get rid of)\b|\btake\b.*\boff\b/;
 
 export function effectIn(phrase: string): FxEffect | null {
@@ -65,7 +72,7 @@ export function whoIn(phrase: string): 'front' | 'back' | undefined {
 // the prop sharing the most words with what was said. Fire words ("flaming", "fireball", "flames")
 // count as one, and only when something else describes it ("the red fireball", "the other
 // fireball"): plain "the fireball" is still the fireball effect. Ties go to the newest prop.
-const FILL = new Set(('a an the my me i you can could please give hold put take get grab show want use wear ' +
+const FILL = new Set(('a an the my me i you can could please give hold put place stick take get rid grab show want use wear ' +
   'on in at to of it its this that his her their them him with and now hey anima honey okay ok so just ' +
   'hand hands face head forehead one some make made turn create start stop let lets want need would like ' +
   'is be do does are was am for up out there here yes yeah no not').split(' '));
@@ -113,16 +120,45 @@ function exactPropName(phrase: string, names: string[]): string | undefined {
     .sort((a, b) => b.length - a.length)
     .find((name) => {
       const n = escape(name.toLowerCase().trim()).replace(/\s+/g, '\\s+');
-      const effectWord = !name.trim().includes(' ') && effectIn(name) !== null;
-      return new RegExp(effectWord ? `\\bmy\\s+${n}\\b` : `\\b${n}\\b`).test(p);
+      // The user's own prop wins over a built-in effect of the same name: with a prop called
+      // "mask", "add the mask to my face" is that prop (Shiv's fire mask is asked for by his name).
+      return new RegExp(`\\b${n}\\b`).test(p);
     });
 }
 
-function named(name: string, phrase: string): VoiceCommand {
-  if (OFF_VERB.test(phrase.toLowerCase())) return { kind: 'off', effect: 'prop' };
-  const command: VoiceCommand = { kind: 'on', effect: 'prop', camera: whoIn(phrase), name };
-  // "…on my face" (not a name that has "head" in it).
+// "prop number 1", "prop 2", "prop number one", "number three", "the first prop".
+const NUMBER_WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
+export function propNumberIn(phrase: string): number | undefined {
+  const p = phrase.toLowerCase();
+  const said = p.match(/\b(?:props?\s+(?:number\s+|no\.?\s+|#\s*)?|number\s+|#\s*)(\d+|[a-z]+)\b/);
+  const ordinal = p.match(/\b([a-z]+)\s+props?\b/);
+  const word = said?.[1] ?? '';
+  if (/^\d+$/.test(word)) return Number(word) || undefined;
+  if (NUMBER_WORDS.includes(word)) return NUMBER_WORDS.indexOf(word) + 1;
+  if (ordinal && ORDINALS.includes(ordinal[1])) return ORDINALS.indexOf(ordinal[1]) + 1;
+  return undefined;
+}
+
+// "The mask" is the user's own mask prop when they have one (the newest named "... mask"); Shiv's
+// fire mask only when asked for by his name.
+function maskProp(phrase: string, names: string[]) {
+  if (effectIn(phrase) !== 'mask' || !/\bmasks?\b/.test(phrase)) return undefined;
+  return [...names].reverse().find((n) => /\bmasks?\b/i.test(n));
+}
+
+function named(name: string | undefined, phrase: string, index?: number): VoiceCommand {
+  if (OFF_VERB.test(phrase.toLowerCase())) return { kind: 'off', effect: 'prop', name, index };
+  const command: VoiceCommand = { kind: 'on', effect: 'prop', camera: whoIn(phrase), name, index };
+  // "…on my face" (not a name that has "head" in it). Things worn on the head go there unless the
+  // hand is named ("put on the mask").
   if (/\b(on|onto|over|to)\s+(my|his|her|their|the|your)\s+(face|head|forehead)\b/i.test(phrase)) command.onFace = true;
+  else if (
+    name &&
+    /\b(masks?|glasses|sunglasses|goggles|hats?|caps?|crowns?|wigs?|helmets?|tiaras?|beards?|moustaches?|mustaches?)\b/i.test(name) &&
+    !/\bhands?\b/i.test(phrase)
+  )
+    command.onFace = true;
   return command;
 }
 
@@ -152,8 +188,11 @@ function parseWake(phrase: string, names: string[]): VoiceCommand | null {
   const p = phrase.toLowerCase();
   const camera = cameraIn(p);
   if (camera) return camera;
-  const name = propNameIn(p, names);
-  if (name) return named(name, p);
+  // Shiv's mask (the fire mask, from his camera) is never one of the user's props.
+  const shiv = /\bshiv/.test(p);
+  const index = shiv ? undefined : propNumberIn(p);
+  const name = shiv ? undefined : (propNameIn(p, names) ?? maskProp(p, names));
+  if (index || name) return named(name, p, index);
   const effect = effectIn(p);
   if (effect) return OFF_VERB.test(p) || /\b(off|stop|no more)\b/.test(p) ? { kind: 'off', effect } : on(effect, p);
   if (/\b(action|roll|record|start)\b/.test(p)) return { kind: 'action' };
@@ -166,8 +205,11 @@ function parseVerb(phrase: string, names: string[]): VoiceCommand | null {
   const p = phrase.toLowerCase();
   const camera = cameraIn(p);
   if (camera) return camera;
-  const name = propNameIn(p, names);
-  if (name) return named(name, p);
+  // Shiv's mask (the fire mask, from his camera) is never one of the user's props.
+  const shiv = /\bshiv/.test(p);
+  const index = shiv ? undefined : propNumberIn(p);
+  const name = shiv ? undefined : (propNameIn(p, names) ?? maskProp(p, names));
+  if (index || name) return named(name, p, index);
   const effect = effectIn(p);
   if (!effect) return null;
   return OFF_VERB.test(p) ? { kind: 'off', effect } : on(effect, p);
