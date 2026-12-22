@@ -8,7 +8,8 @@ export type ArCameraViewRef = {
   clear: () => Promise<void>;
   // Throws the fireball in the hand across the picture, where it bursts and burns out.
   throwFireball: () => Promise<void>;
-  startRecording: () => Promise<void>;
+  // Resolves with whether it has sound (false: the microphone can't be used).
+  startRecording: () => Promise<boolean>;
   // Resolves with the file:// URL of the finished .mp4 (camera plus 3D objects, no buttons).
   stopRecording: () => Promise<string>;
 };

@@ -116,7 +116,8 @@ public class ArCameraModule: Module {
       }
 
       // Records what the AR view shows (camera plus 3D objects, no buttons).
-      AsyncFunction("startRecording") { (view: ArCameraView) in
+      // Resolves with whether it has sound: false when the microphone can't be used.
+      AsyncFunction("startRecording") { (view: ArCameraView) throws -> Bool in
         try view.startRecording()
       }
 
