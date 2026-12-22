@@ -27,7 +27,7 @@ import { Colors, DisplayFont, Spacing, TabBarSpace } from '@/constants/theme';
 import { fireColors } from '@/fx/fire-colors';
 import { useFxScene } from '@/fx/fx-scene';
 import { listSavedArt, namesOf, saveArt } from '@/fx/saved-art';
-import { findCommands, hasWake, type VoiceCommand } from '@/fx/voice-commands';
+import { carryUsed, findCommands, hasWake, type VoiceCommand } from '@/fx/voice-commands';
 import { makeId, newPanel, useStudio } from '@/state/studio';
 import { extractFrames } from '@/video/frames';
 import type { BodyTracker, FxEffect } from '../../../modules/ar-camera';
@@ -135,7 +135,8 @@ export default function CameraScreen() {
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [status, setStatus] = useState('');
-  const transcript = useRef({ segment: -1, used: 0 });
+  const transcript = useRef({ segment: -1, used: 0, text: '' });
+  const lastCommand = useRef({ key: '', at: 0 });
   // Words that end in "fire", held back briefly in case "ball" follows.
   const waiting = useRef<{ text: string; timer: ReturnType<typeof setTimeout> } | null>(null);
 
@@ -273,8 +274,13 @@ export default function CameraScreen() {
         if (segment !== transcript.current.segment) {
           // A new stretch of speech: finish reading the last one first.
           if (waiting.current) readCommands(waiting.current.text, true);
-          transcript.current = { segment, used: 0 };
+          transcript.current = { segment, used: 0, text: '' };
         }
+        // The recognizer may have rewritten the words already used ("Paint me" becomes "Oh give me a
+        // fireball"): find where the new ones start, or a command would be cut in half.
+        const t = transcript.current;
+        t.used = carryUsed(t.text, t.used, text);
+        t.text = text;
         if (waiting.current) clearTimeout(waiting.current.timer);
         waiting.current = null;
         // "Give me a fire…" may be about to become "fireball": wait a moment for the rest.
@@ -311,7 +317,13 @@ export default function CameraScreen() {
       glowFor(700);
       showCue(false);
     } else if (listening) glowFor(2500);
-    for (const command of found.commands) void obey(command, text);
+    for (const command of found.commands) {
+      // A rewritten transcript can bring back a command already done: once is enough.
+      const key = JSON.stringify(command), now = Date.now();
+      if (key === lastCommand.current.key && now - lastCommand.current.at < 4000) continue;
+      lastCommand.current = { key, at: now };
+      void obey(command, text);
+    }
   }
   const readLatest = useRef(readCommands);
   useEffect(() => {
