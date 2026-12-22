@@ -22,7 +22,8 @@ The app has three tabs, with a custom glass tab bar (`src/components/route-tab-b
   takes. It also handles uploading a video and sharing.
 
 Other screens: `src/app/fx.tsx` (Live FX, Shiv's voice-controlled AR effects screen), and
-`src/app/ar.tsx` and `src/app/ar-take.tsx` (world-pinned AR planes).
+`src/app/ar.tsx` and `src/app/ar-take.tsx` (world-pinned AR planes), opened from the cube button at
+the Camera tab's top left.
 
 ## Technology
 
