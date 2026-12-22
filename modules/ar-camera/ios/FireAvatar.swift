@@ -40,6 +40,16 @@ final class FireAvatar {
   private var armSeenAt: [Key: TimeInterval] = [:]
   // Whether Vision's left is the person's right (a mirrored picture): decided by several looks.
   private var sideVotes = 0
+  // Turns the directions Vision's points give so its face lands on the tracked face: takes out the
+  // time a look takes while the phone moves, and any steady offset between the two.
+  private var aim = simd_quatf(angle: 0, axis: [0, 1, 0])
+  private var eyes: [SIMD3<Float>] = []
+
+  // What Vision saw of one person, on screen (points).
+  private struct Person {
+    var joints: [Key: CGPoint] = [:]
+    var face: CGPoint?  // the middle of the nose and both eyes
+  }
   private var face: simd_float4x4?
   private var headPose: AvatarRig.HeadPose?
   // The face mesh's nose-tip vertex (the most forward one), found once.
@@ -48,16 +58,19 @@ final class FireAvatar {
   private var busy = false
   private var frameIndex = 0
 
+  // Kept hidden until the face it wears is ready.
+  var waiting = false
+
   private(set) var status = "loading"
   // Looks at the body, and in how many the 2D pose showed an arm and the 3D pose a body.
-  private var looks = 0, armLooks = 0, poses = 0
+  private var looks = 0, armLooks = 0, handLooks = 0, poses = 0
   private var lookMs = 0.0
 
   // For the app's log: why the arms do or don't move.
   var report: String {
     if rear { return "\(status), back camera, \(poses) bodies" }
     let ms = looks > 0 ? Int(lookMs / Double(looks)) : 0
-    return "\(status), arms in \(armLooks)/\(looks) looks, 3D body in \(poses), \(ms) ms, sides \(sideVotes < 0 ? "swapped" : "as seen")"
+    return "\(status), arms in \(armLooks)/\(looks) looks, 3D body in \(poses), \(ms) ms, hands in \(handLooks), sides \(sideVotes < 0 ? "swapped" : "as seen"), aim off \(String(format: "%.1f", aim.angle * 180 / .pi))°"
   }
 
   init(arView: ARView, rear: Bool) {
@@ -137,6 +150,10 @@ final class FireAvatar {
     if noseVertex == nil || noseVertex! >= vertices.count {
       noseVertex = vertices.indices.max(by: { vertices[$0].z < vertices[$1].z })
     }
+    eyes = [anchor.leftEyeTransform, anchor.rightEyeTransform].map { eye in
+      let e = (anchor.transform * eye).columns.3
+      return [e.x, e.y, e.z]
+    }
     if let nose = noseVertex {
       let n = anchor.transform * SIMD4<Float>(vertices[nose], 1)
       headPose = AvatarRig.HeadPose(rotation: simd_quatf(anchor.transform), noseTip: [n.x, n.y, n.z])
@@ -160,8 +177,15 @@ final class FireAvatar {
       let started = CACurrentMediaTime()
       let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: upright)
       let flat = VNDetectHumanBodyPoseRequest()
-      try? handler.perform([flat])
-      let people = (flat.results ?? []).map { Self.points(of: $0, upright: upright, display: display, viewSize: viewSize) }
+      let handRequest = VNDetectHumanHandPoseRequest()
+      handRequest.maximumHandCount = 2
+      try? handler.perform([flat, handRequest])
+      func onScreen(_ p: CGPoint) -> CGPoint {
+        let n = RearFace.toBuffer(p, upright).applying(display)
+        return CGPoint(x: n.x * viewSize.width, y: n.y * viewSize.height)
+      }
+      let people = (flat.results ?? []).map { Self.person($0, onScreen: onScreen) }
+      let hands = (handRequest.results ?? []).compactMap { Self.hand($0, onScreen: onScreen) }
       var shape: [Key: SIMD3<Float>]?
       if want3D, #available(iOS 17.0, *) {
         let request = VNDetectHumanBodyPose3DRequest()
@@ -179,56 +203,89 @@ final class FireAvatar {
           self.shapeAt = CACurrentMediaTime()
           self.poses += 1
         }
-        self.see(people)
+        self.see(people, hands: hands)
       }
     }
   }
 
-  // A person's joints on screen (points), those Vision is fairly sure of.
-  private static func points(of body: VNHumanBodyPoseObservation, upright: CGImagePropertyOrientation,
-                             display: CGAffineTransform, viewSize: CGSize) -> [Key: CGPoint] {
+  // A person's joints on screen, those Vision is fairly sure of.
+  private static func person(_ body: VNHumanBodyPoseObservation, onScreen: (CGPoint) -> CGPoint) -> Person {
     let names: [Key: VNHumanBodyPoseObservation.JointName] = [
       .leftShoulder: .leftShoulder, .leftElbow: .leftElbow, .leftWrist: .leftWrist,
       .rightShoulder: .rightShoulder, .rightElbow: .rightElbow, .rightWrist: .rightWrist,
       .leftHip: .leftHip, .rightHip: .rightHip,
     ]
-    guard let all = try? body.recognizedPoints(.all) else { return [:] }
-    var out: [Key: CGPoint] = [:]
+    var out = Person()
+    guard let all = try? body.recognizedPoints(.all) else { return out }
     for (key, name) in names {
-      guard let p = all[name], p.confidence > 0.3 else { continue }
-      let n = RearFace.toBuffer(p.location, upright).applying(display)
-      out[key] = CGPoint(x: n.x * viewSize.width, y: n.y * viewSize.height)
+      if let p = all[name], p.confidence > 0.3 { out.joints[key] = onScreen(p.location) }
+    }
+    let faceNames: [VNHumanBodyPoseObservation.JointName] = [.nose, .leftEye, .rightEye]
+    let face = faceNames.compactMap { all[$0] }.filter { $0.confidence > 0.5 }.map { onScreen($0.location) }
+    if face.count == 3 {
+      out.face = CGPoint(x: (face[0].x + face[1].x + face[2].x) / 3, y: (face[0].y + face[1].y + face[2].y) / 3)
     }
     return out
   }
 
-  // The 2D joints of whoever wears the tracked face, set in the world.
-  private func see(_ people: [[Key: CGPoint]]) {
+  // A hand's wrist, middle knuckle, first-finger knuckle and little-finger knuckle on screen.
+  private static func hand(_ hand: VNHumanHandPoseObservation, onScreen: (CGPoint) -> CGPoint) -> [CGPoint]? {
+    guard let all = try? hand.recognizedPoints(.all) else { return nil }
+    let names: [VNHumanHandPoseObservation.JointName] = [.wrist, .middleMCP, .indexMCP, .littleMCP]
+    let points = names.compactMap { all[$0] }.filter { $0.confidence > 0.3 }.map { onScreen($0.location) }
+    return points.count == names.count ? points : nil
+  }
+
+  // The joints and hands of whoever wears the tracked face, set in the world.
+  private func see(_ people: [Person], hands: [[CGPoint]]) {
     guard let arView, let body = standing() else { return }
     let eye = arView.cameraTransform.translation
-    var best: (seen: SelfieBody.Seen, vote: Int)?
-    for person in people {
-      var rays: [Key: SIMD3<Float>] = [:]
-      for (key, p) in person {
-        if let ray = arView.ray(through: p) { rays[key] = simd_normalize(ray.direction) }
+    func direction(_ p: CGPoint) -> SIMD3<Float>? { arView.ray(through: p).map { simd_normalize($0.direction) } }
+
+    // The person whose face is nearest to the tracked one, and how far off Vision's picture of it is.
+    var wearer: Person?
+    if let nose = headPose?.noseTip, eyes.count == 2 {
+      let real = simd_normalize((nose + eyes[0] + eyes[1]) / 3 - eye)
+      let found = people.compactMap { p in p.face.flatMap(direction).map { (person: p, face: $0) } }
+        .max { simd_dot($0.face, real) < simd_dot($1.face, real) }
+      if let found, simd_dot(found.face, real) > 0.96 {  // within 16 degrees
+        wearer = found.person
+        aim = simd_slerp(aim, simd_quatf(from: found.face, to: real), 0.5)
       }
-      let vote = SelfieBody.sideVote(rays, body: body.joints, eye: eye)
-      let swapped = sideVotes + vote < 0
-      if swapped { rays = SelfieBody.swapSides(rays) }
-      let found = SelfieBody.place(rays, body: body.joints, eye: eye, head: body.head, known: shapeIsFresh)
-      guard found.miss < 0.4 else { continue }  // someone else in the picture
-      if best == nil || found.miss < best!.seen.miss { best = (found, vote) }
     }
-    guard let best else { return }
-    sideVotes = max(-6, min(6, sideVotes + best.vote))
+    if wearer == nil, people.count == 1, people[0].face == nil { wearer = people[0] }
+
     let now = CACurrentMediaTime()
-    var arms = best.seen.arms
-    for key in arms.keys { armSeenAt[key] = now }
-    if arms[.leftElbow] != nil || arms[.rightElbow] != nil { armLooks += 1 }
-    // A joint missed for a moment stays where it was, so the arm doesn't flick down and back.
-    for (key, p) in seen.arms where arms[key] == nil && now - (armSeenAt[key] ?? 0) < 0.4 { arms[key] = p }
-    seen = best.seen
-    seen.arms = arms
+    var rays = (wearer?.joints ?? [:]).compactMapValues(direction).mapValues { aim.act($0) }
+    let seenHands = hands.compactMap { points -> SelfieBody.Hand? in
+      let d = points.compactMap(direction).map { aim.act($0) }
+      return d.count == 4 ? SelfieBody.Hand(wrist: d[0], knuckle: d[1], first: d[2], little: d[3]) : nil
+    }
+    let vote = SelfieBody.sideVote(rays, body: body.joints, eye: eye)
+    if sideVotes + vote < 0 { rays = SelfieBody.swapSides(rays) }
+    let last = now - seenBodyAt < 0.5 ? seen : nil
+    var next = SelfieBody.place(rays, hands: seenHands, body: body.joints, eye: eye, head: body.head, known: shapeIsFresh, last: last)
+    if next.miss.isFinite, next.miss > 0.4 { return }  // someone else in the picture
+    guard next.miss.isFinite || !next.arms.isEmpty else { return }
+    sideVotes = max(-6, min(6, sideVotes + vote))
+
+    for key in next.arms.keys { armSeenAt[key] = now }
+    if next.arms[.leftWrist] != nil || next.arms[.rightWrist] != nil { armLooks += 1 }
+    if next.arms[.leftKnuckle] != nil || next.arms[.rightKnuckle] != nil { handLooks += 1 }
+    // A joint missed for a moment stays where it was, so the arm doesn't flick down and back; a hand
+    // stays as it was on its wrist.
+    for arm in SelfieBody.arms {
+      for key in [arm.shoulder, arm.elbow, arm.wrist] where next.arms[key] == nil && now - (armSeenAt[key] ?? 0) < 0.4 {
+        next.arms[key] = seen.arms[key]
+      }
+      guard next.arms[arm.knuckle] == nil, now - (armSeenAt[arm.knuckle] ?? 0) < 0.4,
+        let wrist = next.arms[arm.wrist], let was = seen.arms[arm.wrist],
+        let knuckle = seen.arms[arm.knuckle], let palm = seen.arms[arm.palm]
+      else { continue }
+      next.arms[arm.knuckle] = wrist + knuckle - was
+      next.arms[arm.palm] = wrist + palm - was
+    }
+    seen = next
     seenBodyAt = now
   }
 
@@ -292,6 +349,8 @@ final class FireAvatar {
         smoothed[key] = p
       }
     }
+    // Forget what is no longer tracked (a hand gone from the picture).
+    smoothed = smoothed.filter { found[$0.key] != nil }
     joints = smoothed
     seenAt = CACurrentMediaTime()
     pose()
@@ -299,7 +358,7 @@ final class FireAvatar {
 
   // Hidden when the person is lost for a moment.
   func tick() {
-    if root.isEnabled, CACurrentMediaTime() - seenAt > 0.6 { root.isEnabled = false }
+    if root.isEnabled, waiting || CACurrentMediaTime() - seenAt > 0.6 { root.isEnabled = false }
   }
 
   // MARK: - Retargeting
@@ -312,6 +371,6 @@ final class FireAvatar {
     model.orientation = placed.orientation
     model.scale = SIMD3(repeating: placed.scale)
     model.position = placed.position
-    root.isEnabled = true
+    root.isEnabled = !waiting
   }
 }

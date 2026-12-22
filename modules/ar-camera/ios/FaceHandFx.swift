@@ -237,7 +237,9 @@ final class FaceHandFx {
     if faceRoot == nil || faceID != anchor.identifier {
       faceRoot?.removeFromParent()
       faceID = anchor.identifier
-      let root = AnchorEntity(anchor: anchor)
+      // On the character, the worn face moves with its head, which stays for a moment when the face
+      // is lost; ARKit's own anchor would take the face off first and show the bare head.
+      let root = wearsAvatar ? AnchorEntity(world: anchor.transform) : AnchorEntity(anchor: anchor)
       if showMask { root.addChild(maskModel) }
       if bareFace {
         for hole in eyeHoles { root.addChild(hole) }
@@ -251,6 +253,7 @@ final class FaceHandFx {
       arView.scene.addAnchor(root)
       faceRoot = root
     }
+    if wearsAvatar, anchor.isTracked { faceRoot?.transform = Transform(matrix: anchor.transform) }
     if bareFace { placeHoles(anchor) }
     if bareFace {
       let geometry = anchor.geometry
@@ -798,6 +801,8 @@ final class FaceHandFx {
     frames += 1
     if rear, rearModel.isEnabled, CACurrentMediaTime() - lastRearFace > 0.4 { rearModel.isEnabled = false }
     if showShirt, shirtCard.isEnabled, CACurrentMediaTime() - lastBodySeen > 0.6 { shirtCard.isEnabled = false }
+    // Gone together with the character's body (FireAvatar hides it after the same time).
+    if wearsAvatar { faceRoot?.isEnabled = CACurrentMediaTime() - lastFaceSeen < 0.6 }
     guard showBall else { return }
     let now = CACurrentMediaTime()
     guard now - lastHandSeen > 0.35 else { return }

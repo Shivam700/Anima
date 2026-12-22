@@ -234,7 +234,8 @@ export default function CameraScreen() {
     if (fireOn) {
       if (face === 'shiv') list.push('mask');
       else if (face === 'prop' ? faceProp : face === 'fire' && fire) list.push('art');
-      list.push('avatar');
+      // Not before its own face can be worn with it, or its bare head would show first.
+      if (face !== 'fire' || fire) list.push('avatar');
     }
     if (heldUri) list.push('prop');
     else if (fireball) list.push('fireball');
