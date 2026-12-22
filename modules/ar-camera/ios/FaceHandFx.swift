@@ -256,8 +256,9 @@ final class FaceHandFx {
     if anchor.isTracked { lastFaceSeen = CACurrentMediaTime() }
     if onHead, anchor.isTracked {
       // From the middle of the face up to the top of the hair, whichever way the head leans.
-      let up = anchor.transform.columns.1, middle = anchor.transform.columns.3
-      fire?.hold(at: SIMD3(middle.x, middle.y, middle.z) + SIMD3(up.x, up.y, up.z) * 0.18, scale: 1.8)
+      // And back from the face to the crown, or it slides over the forehead as the head turns.
+      let spot = anchor.transform * SIMD4<Float>(0, 0.18, -0.07, 1)
+      fire?.hold(at: SIMD3(spot.x, spot.y, spot.z), scale: 1.8)
     }
     if showShirt { placeShirt(face: anchor) }
     // Attach to the face ARKit is tracking now (after a reset the old face anchor is gone, and an
