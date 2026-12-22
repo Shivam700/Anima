@@ -75,6 +75,11 @@ public class ArCameraModule: Module {
         view.strokesArt = strokesArt
       }
 
+      // "apple" or "mediapipe": who finds the body's joints on the front camera.
+      Prop("bodyTracker") { (view: ArCameraView, bodyTracker: String) in
+        view.bodyTracker = bodyTracker
+      }
+
       // "front" or "back": which camera the effects use.
       Prop("camera") { (view: ArCameraView, camera: String) in
         view.camera = camera

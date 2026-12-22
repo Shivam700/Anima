@@ -41,6 +41,9 @@ the Camera tab's top left.
   - **The avatar:** `FireAvatar.swift` drives the rigged USDZ (`assets/fire-figure.usdz`, Mixamo
     skeleton) with the solver in `AvatarRig.swift`. Joints come from Vision body pose (2D arms, 3D body) on the
     front camera, and from ARKit body anchors on the back camera.
+  - **Who follows the body** (front camera): the 2D joints come from MediaPipe's pose landmarker
+    (`BodyMarks.swift`, the default) or Apple's Vision, switched by the `bodyTracker` prop or by voice
+    ("switch the tracker"). `FireAvatar.swift` places the joints of both in the world the same way.
   - **The painted body** ("paint me"): `StrokeSuit.swift` covers the clothes from the neck down with
     brushstrokes in a painting's colours, moved every frame in Metal (`StrokeShader.swift`). It takes
     the joints from any `BodyTracker` (`BodyTracking.swift`) and the person's outline from

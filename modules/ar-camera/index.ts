@@ -11,6 +11,9 @@ export type ArCameraViewRef = {
   stopRecording: () => Promise<string>;
 };
 
+// Who finds the body's joints on the front camera: Apple's Vision or Google's MediaPipe.
+export type BodyTracker = 'apple' | 'mediapipe';
+
 export type ArCameraViewProps = ViewProps & {
   ref?: Ref<ArCameraViewRef>;
   // What a tap places: 'plane', or the name of a model file in the module's assets.
@@ -26,6 +29,8 @@ export type ArCameraViewProps = ViewProps & {
   shirtArt?: string;
   // The painting (file:// URI) the 'strokes' effect covers the body with.
   strokesArt?: string;
+  // Who finds the body's joints on the front camera, for 'avatar' and 'strokes' (default Apple's Vision).
+  bodyTracker?: BodyTracker;
   // The prop picture the 'prop' effect holds in the hand.
   prop?: string;
   // The fireball's colours, "core,start,end" in hex; empty = natural orange fire.

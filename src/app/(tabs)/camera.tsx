@@ -30,7 +30,7 @@ import { listSavedArt, namesOf, saveArt } from '@/fx/saved-art';
 import { findCommands, hasWake, type VoiceCommand } from '@/fx/voice-commands';
 import { makeId, newPanel, useStudio } from '@/state/studio';
 import { extractFrames } from '@/video/frames';
-import type { FxEffect } from '../../../modules/ar-camera';
+import type { BodyTracker, FxEffect } from '../../../modules/ar-camera';
 
 // Clips are capped at 15 seconds; the timer counts down to show what's left.
 const MAX_SECONDS = 15;
@@ -123,6 +123,8 @@ export default function CameraScreen() {
   // instead of the fire character, and their own face, hair and hands show. null = off.
   const [strokesArt, setStrokesArt] = useState<string | null>(null);
   const [camera, setCamera] = useState<'front' | 'back'>('front');
+  // Who follows the body on the front camera, by voice ("switch the tracker"), to compare the two.
+  const [bodyTracker, setBodyTracker] = useState<BodyTracker>('mediapipe');
   const [heldProp, setHeldProp] = useState<string | null>(null);
   const [heldUri, setHeldUri] = useState('');
   // The fireball in the hand, asked for by voice, and its colours. One thing in the hand at a time.
@@ -293,6 +295,7 @@ export default function CameraScreen() {
     camera,
     ballColors,
     strokesArt ?? '',
+    bodyTracker,
   );
 
   // Does what the new words in the transcript ask for. `settled`: the last phrase is finished.
@@ -392,6 +395,12 @@ export default function CameraScreen() {
   async function obey(command: VoiceCommand, said: string) {
     if (command.kind === 'camera') {
       setCamera((c) => (command.to === 'flip' ? (c === 'front' ? 'back' : 'front') : command.to));
+      return;
+    }
+    if (command.kind === 'tracker') {
+      const to = command.to === 'flip' ? (bodyTracker === 'apple' ? 'mediapipe' : 'apple') : command.to;
+      setBodyTracker(to);
+      setStatus(to === 'apple' ? 'Following you with Apple’s tracker.' : 'Following you with Google’s tracker.');
       return;
     }
     if (command.kind === 'action') {

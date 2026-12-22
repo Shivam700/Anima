@@ -18,7 +18,7 @@ import { useFxScene } from '@/fx/fx-scene';
 import { listSavedArt, listSavedEntries, saveArt } from '@/fx/saved-art';
 import { carryUsed, findCommands, type VoiceCommand } from '@/fx/voice-commands';
 import { useStudio } from '@/state/studio';
-import type { FxEffect } from '../../modules/ar-camera';
+import type { BodyTracker, FxEffect } from '../../modules/ar-camera';
 
 const ON_DARK = '#FFFFFF';
 const CHIP = 'rgba(30, 30, 30, 0.55)';
@@ -142,6 +142,7 @@ export default function FxScreen() {
   }, [arts.length, artIndex, props.length, propIndex, faceProp]);
   // 'front': on you (selfie). 'back': on the person in front of the phone. Switchable mid-recording.
   const [camera, setCamera] = useState<'front' | 'back'>('front');
+  const [bodyTracker, setBodyTracker] = useState<BodyTracker>('mediapipe');
   // What the last voice command or camera switch did, shown under what was heard (and reported).
   const [did, setDid] = useState('');
   const didSinceReport = useRef('');
@@ -236,6 +237,7 @@ export default function FxScreen() {
     camera,
     ballColors,
     shirtArt,
+    bodyTracker,
   );
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -472,6 +474,10 @@ export default function FxScreen() {
       } else if (command.kind === 'camera') {
         if (command.to === 'flip') flip();
         else switchCamera(command.to);
+      } else if (command.kind === 'tracker') {
+        const to = command.to === 'flip' ? (bodyTracker === 'apple' ? 'mediapipe' : 'apple') : command.to;
+        setBodyTracker(to);
+        showDid(to === 'apple' ? 'Apple’s tracker' : 'Google’s tracker');
       } else if (command.kind === 'action') {
         if (!recording && countdown === null) startCountdown();
       } else if (command.kind === 'cut') {

@@ -5,6 +5,7 @@ import {
   ArCameraModule,
   ArCameraView,
   type ArCameraViewRef,
+  type BodyTracker,
   type FxEffect,
   type FxStats,
 } from '../../modules/ar-camera';
@@ -20,6 +21,7 @@ export function useFxScene(
   camera: 'front' | 'back' = 'front',
   fireColors = '',
   strokesArt = '',
+  bodyTracker: BodyTracker = 'mediapipe',
 ) {
   const ref = useRef<ArCameraViewRef>(null);
   const [stats, setStats] = useState<FxStats | null>(null);
@@ -34,6 +36,7 @@ export function useFxScene(
       camera={camera}
       fireColors={fireColors}
       strokesArt={strokesArt}
+      bodyTracker={bodyTracker}
       style={StyleSheet.absoluteFill}
       listening={voice?.listening ?? false}
       onSpeech={(event) => voice?.onText(event.nativeEvent.text, event.nativeEvent.segment)}

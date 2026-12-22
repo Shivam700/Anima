@@ -454,6 +454,51 @@ enum SelfieBody {
     swapSides(shape).mapValues { [-$0.x, $0.y, $0.z] }
   }
 
+  // A person's upper-arm and forearm lengths. People's arms don't change length but each 3D pose
+  // measures them a little differently, so the middle of the first readings is kept from then on.
+  struct ArmLengths {
+    static let enough = 12
+    private var uppers: [Float] = [], lowers: [Float] = []
+    private(set) var upper: Float?
+    private(set) var lower: Float?
+
+    var report: String {
+      guard let upper, let lower else { return "not measured" }
+      return "\(Int((upper * 100).rounded()))+\(Int((lower * 100).rounded())) cm\(uppers.count >= Self.enough ? " held" : "")"
+    }
+
+    mutating func add(_ shape: [Key: SIMD3<Float>]) {
+      guard uppers.count < Self.enough else { return }
+      var u: Float = 0, l: Float = 0
+      for arm in arms {
+        guard let s = shape[arm.shoulder], let e = shape[arm.elbow], let w = shape[arm.wrist] else { return }
+        u += simd_distance(s, e) / 2
+        l += simd_distance(e, w) / 2
+      }
+      // No one's arm: a bad reading.
+      guard (0.15...0.45).contains(u), (0.15...0.45).contains(l) else { return }
+      uppers.append(u)
+      lowers.append(l)
+      upper = uppers.sorted()[uppers.count / 2]
+      lower = lowers.sorted()[lowers.count / 2]
+    }
+
+    // The same pose with the arms at these lengths.
+    func apply(to shape: [Key: SIMD3<Float>]) -> [Key: SIMD3<Float>] {
+      guard let upper, let lower else { return shape }
+      var out = shape
+      for arm in arms {
+        guard let s = shape[arm.shoulder], let e = shape[arm.elbow], let w = shape[arm.wrist],
+          simd_distance(s, e) > 0.01, simd_distance(e, w) > 0.01
+        else { continue }
+        let elbow = s + simd_normalize(e - s) * upper
+        out[arm.elbow] = elbow
+        out[arm.wrist] = elbow + simd_normalize(w - e) * lower
+      }
+      return out
+    }
+  }
+
   // The same person with their arms hanging, each part keeping its length.
   static func armsDown(_ shape: [Key: SIMD3<Float>]) -> [Key: SIMD3<Float>] {
     var out = shape

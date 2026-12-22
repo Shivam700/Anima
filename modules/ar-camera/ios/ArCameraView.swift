@@ -117,6 +117,10 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       swapAvatar()
     }
   }
+  // Who finds the body on the front camera, for the character and the strokes: "apple" or "mediapipe".
+  var bodyTracker = "apple" {
+    didSet { avatar?.source = BodySource(rawValue: bodyTracker) ?? .apple }
+  }
   private var fx: FaceHandFx?
   // The face effect being replaced: kept on (and moving) until the new one has its face drawn, so
   // a new mask goes straight on over the old face with nothing showing in between.
@@ -308,6 +312,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     if kind.isEmpty || avatar == nil || avatarRear != rear || avatarKind != kind {
       avatar?.remove()
       avatar = kind.isEmpty ? nil : FireAvatar(arView: arView, rear: rear, showsCharacter: !painted)
+      avatar?.source = BodySource(rawValue: bodyTracker) ?? .apple
       avatarRear = rear
       avatarKind = kind
     }

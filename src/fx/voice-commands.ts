@@ -1,4 +1,4 @@
-import type { FxEffect } from '../../modules/ar-camera';
+import type { BodyTracker, FxEffect } from '../../modules/ar-camera';
 
 // Voice commands for Live FX. Two ways to give one:
 // - "Anima, …": anything after the wake word ("Anima, fireball", "Anima, action", "Anima, cut").
@@ -19,6 +19,7 @@ export type VoiceCommand =
   | { kind: 'on'; effect: FxEffect; color?: string; unnamed?: boolean; source?: 'fire' | 'art'; camera?: 'front' | 'back'; onFace?: boolean; name?: string; index?: number }
   | { kind: 'off'; effect: FxEffect; name?: string; index?: number }
   | { kind: 'camera'; to: 'front' | 'back' | 'flip' }
+  | { kind: 'tracker'; to: BodyTracker | 'flip' }
   | { kind: 'action' }
   | { kind: 'cut' };
 
@@ -190,7 +191,7 @@ function on(effect: FxEffect, phrase: string): VoiceCommand {
 
 // The phrase says where the effect goes ("…on my face", "…on their T-shirt", "…in my hand"), so it
 // is finished: act on it straight away instead of waiting for a pause.
-const COMPLETE = /\b(face|head|forehead|t-?shirts?|t shirts?|shirts?|chest|tee|hands?|camera|body|suits?|outfits?|clothes|costumes?)\s*[.!?]?\s*$/i;
+const COMPLETE = /\b(face|head|forehead|t-?shirts?|t shirts?|shirts?|chest|tee|hands?|camera|trackers?|tractors?|tracking|body|suits?|outfits?|clothes|costumes?)\s*[.!?]?\s*$/i;
 
 // "switch camera", "flip the camera", "back camera", "front camera".
 function cameraIn(phrase: string): VoiceCommand | null {
@@ -202,11 +203,24 @@ function cameraIn(phrase: string): VoiceCommand | null {
   return null;
 }
 
+// "Switch the tracker", "use the Google tracker", "use the Apple tracker": who follows the body.
+function trackerIn(phrase: string): VoiceCommand | null {
+  const p = phrase.toLowerCase();
+  // Speech recognition can hear "tracker" as "tractor".
+  if (!/\b(trackers?|tractors?|tracking)\b/.test(p)) return null;
+  if (/\b(google|media ?pipe|new)\b/.test(p)) return { kind: 'tracker', to: 'mediapipe' };
+  if (/\b(apple|apple's|old)\b/.test(p)) return { kind: 'tracker', to: 'apple' };
+  if (/\b(switch|flip|change|other)\b/.test(p)) return { kind: 'tracker', to: 'flip' };
+  return null;
+}
+
 // After "Anima": effects on/off, camera, action, cut.
 function parseWake(phrase: string, names: string[]): VoiceCommand | null {
   const p = phrase.toLowerCase();
   const camera = cameraIn(p);
   if (camera) return camera;
+  const tracker = trackerIn(p);
+  if (tracker) return tracker;
   // Shiv's mask (the fire mask, from his camera) is never one of the user's props.
   const shiv = /\bshiv/.test(p);
   const index = shiv ? undefined : propNumberIn(p);
@@ -226,6 +240,8 @@ function parseVerb(phrase: string, names: string[]): VoiceCommand | null {
   const p = phrase.toLowerCase();
   const camera = cameraIn(p);
   if (camera) return camera;
+  const tracker = trackerIn(p);
+  if (tracker) return tracker;
   // Shiv's mask (the fire mask, from his camera) is never one of the user's props.
   const shiv = /\bshiv/.test(p);
   const index = shiv ? undefined : propNumberIn(p);
