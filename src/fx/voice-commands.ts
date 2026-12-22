@@ -434,7 +434,7 @@ export function findCommands(transcript: string, from: number, settled = false, 
     // "Put fire on… my head", written down in halves the wrong way round ("my head put fire on"): the
     // two belong together.
     const before = transcript.slice(0, from + start.at).match(/\b(my (?:(?:left|right) )?\w+)\s*$/i)?.[1];
-    if (before && /\b(on|onto)$/i.test(words) && placesIn(`on ${before}`)?.places.length) words += ` ${before}`;
+    if (before && /^(put|place|stick|add|set)\b.*\b(on|onto)$/i.test(words) && placesIn(`on ${before}`)?.places.length) words += ` ${before}`;
     // Said right after something was asked for: "…my head", "on my shoulder", "and my knee".
     // The first one was done as it was heard; this is the rest of the sentence.
     if (start.bare && from > 0 && /^and\s/i.test(words) && !placeNext(words.slice(4)) && placesIn(words)) {
