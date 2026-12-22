@@ -85,7 +85,9 @@ export function placesIn(phrase: string): Placed | null {
     if (!part.sided) places.push(part.place);
     else {
       const both = !!before || side === 'both' || (/(s|feet)$/.test(word) && side !== 'left' && side !== 'right' && part.place !== 'Hand');
-      if (both) places.push(`left${part.place}`, `right${part.place}`);
+      // One pair of glasses for two eyes. (Fire burns on each: see `eachPlace`.)
+      if (both && part.place === 'Eye') places.push('eyes');
+      else if (both) places.push(`left${part.place}`, `right${part.place}`);
       else if (side === 'left' || side === 'right') places.push(side + part.place);
       // Which hand doesn't matter: the one that is raised.
       else places.push(part.place === 'Hand' ? 'hand' : `right${part.place}`);
@@ -98,6 +100,21 @@ export function placesIn(phrase: string): Placed | null {
 
 // Ends partway through saying where: "put fire on my", "on my left", "on my shoulder and".
 export const PLACE_UNFINISHED = new RegExp(`\\b(?:on|onto|in|into|to|over|around|from|off|and)(?: ${OWNER})?(?: (?:left|right|both|other))?\\s*$`, 'i');
+
+// Where a thing named for these places really goes: fire on the eyes is one on each.
+export function eachPlace(places: Place[], fire: boolean): Place[] {
+  return fire ? places.flatMap((p) => (p === 'eyes' ? ['leftEye', 'rightEye'] : [p])) : places;
+}
+// Whether a place is one of those named: either eye belongs to "my eyes".
+export function isAmong(place: Place, places: Place[]) {
+  return places.includes(place) || (/Eye$/.test(place) && places.includes('eyes')) || (place === 'eyes' && places.some((p) => /Eye$/.test(p)));
+}
+
+// Goes on with another place ("my head", "on my left knee", "elbow") rather than with another thing.
+const PLACE_NEXT = new RegExp(`^(?:(?:on|onto|in|into|to|over|around|also)\\b|(?:(?:both|each)(?: of)? )?(?:${OWNER} )?(?:(?:left|right|both|other)\\b|(?:${ALL})\\b)|(?:${OWNER})?\\s*$)`, 'i');
+export function placeNext(words: string) {
+  return PLACE_NEXT.test(words.trim());
+}
 
 // Nothing but a place: "my head", "on my left shoulder", "and my knee please".
 const ONLY = new RegExp(

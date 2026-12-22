@@ -26,7 +26,7 @@ import { ThemedText } from '@/components/themed-text';
 import { Colors, DisplayFont, Spacing, TabBarSpace } from '@/constants/theme';
 import { fireColors } from '@/fx/fire-colors';
 import { useFxScene } from '@/fx/fx-scene';
-import { placeLabel, type Place } from '@/fx/places';
+import { eachPlace, isAmong, placeLabel, type Place } from '@/fx/places';
 import { namesOf, saveArt } from '@/fx/saved-art';
 import { carryUsed, findCommands, hasWake, unfinished, type Thing, type VoiceCommand } from '@/fx/voice-commands';
 import { makeId, newPanel, useStudio } from '@/state/studio';
@@ -421,9 +421,9 @@ export default function CameraScreen() {
   const isMeant = (w: Worn, thing: Thing) => (thing.fire ? !w.source : w.source === propMeant(thing));
 
   // Puts things on the body: one thing on a part at a time.
-  function putOn(add: Omit<Worn, 'id'>[]) {
-    const taken = new Set(add.map((w) => w.place));
-    setWorn((list) => [...list.filter((w) => !taken.has(w.place)), ...add.map((w) => ({ ...w, id: makeId() }))].slice(-MAX_WORN));
+  function putOn(places: Place[], what: Omit<Worn, 'id' | 'place'>) {
+    const add = eachPlace(places, !what.source).map((place) => ({ ...what, place }));
+    setWorn((list) => [...list.filter((w) => !isAmong(w.place, places)), ...add.map((w) => ({ ...w, id: makeId() }))].slice(-MAX_WORN));
     latest.current = { where: 'body', at: Date.now() };
   }
   // In the hand that is raised, the way "give me a fireball" and "hold the mug" do it.
@@ -462,7 +462,7 @@ export default function CameraScreen() {
       if (!what) return setStatus('No prop by that name yet: add it on the Collection tab.');
       if (command.camera) setCamera(command.camera);
       endPrompt();
-      putOn(command.places.map((place) => ({ ...what, place, size: 1 })));
+      putOn(command.places, { ...what, size: 1 });
       setStatus(`${thingLabel(what.source)} ${onPlaces(command.places)}.`);
     } else if (command.kind === 'move') {
       // A place said on its own only means something just after asking for a thing.
@@ -481,7 +481,7 @@ export default function CameraScreen() {
       if (from.where === 'hand' && !command.also) emptyHand();
       if (from.id && !command.also) setWorn((list) => list.filter((w) => w.id !== from.id));
       const { thing, colors, source, size } = from.what;
-      putOn(command.places.map((place) => ({ thing, colors, source, size, place })));
+      putOn(command.places, { thing, colors, source, size });
       setStatus(`${thingLabel(source)} ${onPlaces(command.places)}.`);
     } else if (command.kind === 'swap') {
       const what = await thingFor(command);
@@ -493,7 +493,7 @@ export default function CameraScreen() {
         setStatus(`${thingLabel(what.source)} instead.`);
       }
     } else if (command.kind === 'size') {
-      const meant = (w: Worn) => (command.places ? command.places.includes(w.place) : isMeant(w, command));
+      const meant = (w: Worn) => (command.places ? isAmong(w.place, command.places) : isMeant(w, command));
       const some = (command.places || isThing(command)) && worn.some(meant);
       if (!some && !current) return setStatus('Nothing to change yet: say “put fire on my head”.');
       if (!some && current?.where === 'hand') setHandSize((s) => clampSize(s * command.by));
@@ -514,7 +514,7 @@ export default function CameraScreen() {
         return setStatus('');
       }
       if (places?.some((p) => /hand/i.test(p)) || (!places && current?.where === 'hand')) emptyHand();
-      setWorn((list) => list.filter((w) => (places ? !places.includes(w.place) : current?.where === 'hand' || w.id !== current?.id)));
+      setWorn((list) => list.filter((w) => (places ? !isAmong(w.place, places) : current?.where === 'hand' || w.id !== current?.id)));
       // A mask is worn on the face, which "off my head" can mean too.
       if (places?.includes('head') && !worn.some((w) => w.place === 'head')) setFace('bare');
       setStatus('');
