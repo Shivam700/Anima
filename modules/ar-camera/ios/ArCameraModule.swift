@@ -80,6 +80,11 @@ public class ArCameraModule: Module {
         view.prop = prop
       }
 
+      // The fireball's colours, "core,start,end" in hex; empty = natural orange fire.
+      Prop("fireColors") { (view: ArCameraView, fireColors: String) in
+        view.fireColors = fireColors
+      }
+
       // Which object a tap places: "plane" (built in code) or a model file name in the
       // module's assets, e.g. "pigeon".
       Prop("model") { (view: ArCameraView, model: String) in
@@ -88,6 +93,11 @@ public class ArCameraModule: Module {
 
       AsyncFunction("clear") { (view: ArCameraView) in
         view.clear()
+      }
+
+      // Throws the fireball in the hand across the picture. Nothing happens without one.
+      AsyncFunction("throwFireball") { (view: ArCameraView) in
+        view.throwFireball()
       }
 
       // Records what the AR view shows (camera plus 3D objects, no buttons).

@@ -6,6 +6,8 @@ export type TrackingState = 'normal' | 'limited' | 'unavailable';
 
 export type ArCameraViewRef = {
   clear: () => Promise<void>;
+  // Throws the fireball in the hand across the picture, where it bursts and burns out.
+  throwFireball: () => Promise<void>;
   startRecording: () => Promise<void>;
   // Resolves with the file:// URL of the finished .mp4 (camera plus 3D objects, no buttons).
   stopRecording: () => Promise<string>;
@@ -26,6 +28,8 @@ export type ArCameraViewProps = ViewProps & {
   shirtArt?: string;
   // The prop picture the 'prop' effect holds in the hand.
   prop?: string;
+  // The fireball's colours, "core,start,end" in hex; empty = natural orange fire.
+  fireColors?: string;
   // Which camera the effects use: 'front' (selfie) or 'back' (on the person in front of the phone).
   camera?: 'front' | 'back';
   // Every 2 s while effects are on.
@@ -50,6 +54,8 @@ export type FxStats = {
   // The 'art' effect: '' (not used), 'loading', 'ready …' or 'failed: …'.
   art: string;
   prop?: string;
+  // The fireball: '' (off), 'loading', or what it is doing ('hold', 'fly', …).
+  fireball?: string;
   bodiesPerSecond?: number;
   // Dev: what the face mask entity is doing.
   maskState?: string;

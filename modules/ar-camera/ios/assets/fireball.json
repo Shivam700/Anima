@@ -1,0 +1,37 @@
+{
+  "columns": 12,
+  "rows": 10,
+  "fps": 24,
+  "clips": {
+    "ignite": {
+      "first": 0,
+      "count": 24,
+      "size": 5.0,
+      "y": -1.0
+    },
+    "hold": {
+      "first": 24,
+      "count": 36,
+      "size": 5.0,
+      "y": -1.0
+    },
+    "out": {
+      "first": 60,
+      "count": 12,
+      "size": 5.0,
+      "y": -1.0
+    },
+    "fly": {
+      "first": 72,
+      "count": 24,
+      "size": 6.0,
+      "y": -1.767
+    },
+    "burst": {
+      "first": 96,
+      "count": 18,
+      "size": 7.037,
+      "y": -0.185
+    }
+  }
+}

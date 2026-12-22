@@ -14,9 +14,13 @@ export type VoiceCommand =
   // `onFace`: a prop worn on the face ("put the prop on my face") instead of held.
   // `name`: which of the user's props, by its name ("hold my red fireball").
   // `index`: which of the user's props, by its number on the Collection tab ("prop number 1"), from 1.
-  | { kind: 'on'; effect: FxEffect; source?: 'fire' | 'art'; camera?: 'front' | 'back'; onFace?: boolean; name?: string; index?: number }
+  // `color`: the fireball's colour, when said ("a blue fireball").
+  // `unnamed`: something for the hand, but the phrase never says it is fire ("put it in my hand").
+  | { kind: 'on'; effect: FxEffect; color?: string; unnamed?: boolean; source?: 'fire' | 'art'; camera?: 'front' | 'back'; onFace?: boolean; name?: string; index?: number }
   | { kind: 'off'; effect: FxEffect; name?: string; index?: number }
   | { kind: 'camera'; to: 'front' | 'back' | 'flip' }
+  // "Throw it": the fireball in the hand flies off.
+  | { kind: 'throw' }
   | { kind: 'action' }
   | { kind: 'cut' };
 
@@ -25,11 +29,22 @@ const WAKE = /\b(anima|animal|anime|animo|an ima|in ima|enema)\b[,.!]?\s*/gi;
 export function hasWake(text: string) {
   return new RegExp(WAKE.source, 'i').test(text);
 }
-const VERB = /\b(put|place|stick|add|give|wear|show|make|take|hold|grab|switch|flip|use|turn on|switch on|remove|take off|turn off|switch off|hide|get rid of|turn|change|dress|paint|cover)\b/gi;
+const VERB = /\b(put|place|stick|add|give|wear|show|make|take|hold|grab|switch|flip|use|turn on|switch on|remove|take off|turn off|switch off|hide|get rid of|turn|change|dress|paint|cover|throw|launch|hurl|toss)\b/gi;
 const OFF_VERB = /\b(remove|take off|turn off|switch off|hide|get rid of)\b|\btake\b.*\boff\b/;
 
+// What speech recognition writes for "fireball" when it mishears it.
+const heard = (phrase: string) =>
+  phrase
+    .toLowerCase()
+    .replace(/\b(fire|fires|fired|fiery|fibre|fiber|five|flyer|friar|higher)[ -]?(balls?|bowls?|bulls?|bold|bald|bol)\b/g, 'fireball')
+    .replace(/\bfirewalls?\b/g, 'fireball');
+
+// The gold 3D character comes on only when it is asked for in full.
+const CHARACTER = /\b(fire|flame|gold|golden|3 ?d) (character|figure|man|person|avatar)\b|\bavatar\b|\bmidianga\b/;
+
 export function effectIn(phrase: string): FxEffect | null {
-  const p = phrase.toLowerCase();
+  const p = heard(phrase);
+  if (CHARACTER.test(p)) return 'avatar';
   // "Make his body art", "put an art suit on him", "turn my clothes into fire".
   if (new RegExp(`\\b${SUIT}\\b`).test(p)) return 'suit';
   if (/\b(t-?shirts?|t shirts?|tshirts?|shirts?|chest|tee)\b/.test(p)) return 'shirt';
@@ -37,6 +52,8 @@ export function effectIn(phrase: string): FxEffect | null {
   // "fireball on my face" means fire on the face.
   const face = /\b(face|head|forehead)\b/.test(p);
   if (!face && /\bfire ?balls?\b|\bball\b|\bin (my|their|his|her) hands?\b/.test(p)) return 'fireball';
+  // "Give me fire", "fire": the fireball, unless it is for the face. "Fireball" is often heard as just "fire".
+  if (!face && !/\bmasks?\b/.test(p) && /\b(fire|flames?|flaming|burning)\b/.test(p)) return 'fireball';
   if (/\b(fire|fire ?balls?|flame|flames|flaming|burning)\b/.test(p)) return 'mask';
   if (/\b(art|arts|artwork|heart|character|drawing)\b/.test(p) || /\bmy mask\b/.test(p)) return 'art';
   if (/\bmask\b/.test(p)) return 'mask';
@@ -147,6 +164,14 @@ function maskProp(phrase: string, names: string[]) {
   return [...names].reverse().find((n) => /\bmasks?\b/i.test(n));
 }
 
+const FIRE_COLOR = /\b(red|orange|yellow|gold|golden|green|turquoise|teal|cyan|blue|purple|violet|pink|white)\b/;
+
+// "A blue fireball" when the props only have a red one: the drawn fireball in blue, not the red prop.
+function otherColorFireball(phrase: string, name?: string) {
+  const color = /\bfire ?balls?\b/.test(phrase) ? phrase.match(FIRE_COLOR)?.[1] : undefined;
+  return !!color && !!name && FIRE_COLOR.test(name.toLowerCase()) && !new RegExp(`\\b${color}\\b`, 'i').test(name);
+}
+
 function named(name: string | undefined, phrase: string, index?: number): VoiceCommand {
   if (OFF_VERB.test(phrase.toLowerCase())) return { kind: 'off', effect: 'prop', name, index };
   const command: VoiceCommand = { kind: 'on', effect: 'prop', camera: whoIn(phrase), name, index };
@@ -165,13 +190,25 @@ function named(name: string | undefined, phrase: string, index?: number): VoiceC
 function on(effect: FxEffect, phrase: string): VoiceCommand {
   const command: VoiceCommand = { kind: 'on', effect, camera: whoIn(phrase) };
   if (effect === 'shirt' || effect === 'suit') command.source = sourceIn(phrase);
+  if (effect === 'fireball') {
+    const color = heard(phrase).match(FIRE_COLOR)?.[1];
+    if (color) command.color = color;
+    if (!/\b(fire|flam|ball|burning)/.test(heard(phrase))) command.unnamed = true;
+  }
   if (effect === 'prop' && /\b(face|head|forehead)\b/i.test(phrase)) command.onFace = true;
   return command;
 }
 
 // The phrase says where the effect goes ("…on my face", "…on their T-shirt", "…in my hand"), so it
 // is finished: act on it straight away instead of waiting for a pause.
-const COMPLETE = /\b(face|head|forehead|t-?shirts?|t shirts?|shirts?|chest|tee|hands?|camera|body|suits?|outfits?|clothes|costumes?)\s*[.!?]?\s*$/i;
+const COMPLETE = /\b(face|head|forehead|t-?shirts?|t shirts?|shirts?|chest|tee|hands?|camera|body|suits?|outfits?|clothes|costumes?|(?:throw|launch|hurl|toss) it)\s*[.!?]?\s*$/i;
+
+// "Throw it", "launch the fireball". "Throw me a fireball" asks for one instead. null: some other
+// throwing, which is no command. undefined: nothing about throwing.
+function throwIn(p: string): VoiceCommand | null | undefined {
+  if (!/^(throw|launch|hurl|toss)\b/.test(p) || /^\w+ me\b/.test(p)) return undefined;
+  return /^\w+ (it|that|this|(the|my|a|that|this) (\w+ )?(fire|ball|fire ?ball|flames?))\b/.test(p) ? { kind: 'throw' } : null;
+}
 
 // "switch camera", "flip the camera", "back camera", "front camera".
 function cameraIn(phrase: string): VoiceCommand | null {
@@ -186,13 +223,15 @@ function cameraIn(phrase: string): VoiceCommand | null {
 // After "Anima": effects on/off, camera, action, cut.
 function parseWake(phrase: string, names: string[]): VoiceCommand | null {
   const p = phrase.toLowerCase();
+  const thrown = throwIn(heard(phrase));
+  if (thrown !== undefined) return thrown;
   const camera = cameraIn(p);
   if (camera) return camera;
   // Shiv's mask (the fire mask, from his camera) is never one of the user's props.
   const shiv = /\bshiv/.test(p);
   const index = shiv ? undefined : propNumberIn(p);
-  const name = shiv ? undefined : (propNameIn(p, names) ?? maskProp(p, names));
-  if (index || name) return named(name, p, index);
+  const name = shiv || (CHARACTER.test(p) && !exactPropName(p, names)) ? undefined : (propNameIn(p, names) ?? maskProp(p, names));
+  if (index || (name && !otherColorFireball(p, name))) return named(name, p, index);
   const effect = effectIn(p);
   if (effect) return OFF_VERB.test(p) || /\b(off|stop|no more)\b/.test(p) ? { kind: 'off', effect } : on(effect, p);
   if (/\b(action|roll|record|start)\b/.test(p)) return { kind: 'action' };
@@ -203,13 +242,15 @@ function parseWake(phrase: string, names: string[]): VoiceCommand | null {
 // Starting with a verb, no wake word: effects and the camera.
 function parseVerb(phrase: string, names: string[]): VoiceCommand | null {
   const p = phrase.toLowerCase();
+  const thrown = throwIn(heard(phrase));
+  if (thrown !== undefined) return thrown;
   const camera = cameraIn(p);
   if (camera) return camera;
   // Shiv's mask (the fire mask, from his camera) is never one of the user's props.
   const shiv = /\bshiv/.test(p);
   const index = shiv ? undefined : propNumberIn(p);
-  const name = shiv ? undefined : (propNameIn(p, names) ?? maskProp(p, names));
-  if (index || name) return named(name, p, index);
+  const name = shiv || (CHARACTER.test(p) && !exactPropName(p, names)) ? undefined : (propNameIn(p, names) ?? maskProp(p, names));
+  if (index || (name && !otherColorFireball(p, name))) return named(name, p, index);
   const effect = effectIn(p);
   if (!effect) return null;
   return OFF_VERB.test(p) ? { kind: 'off', effect } : on(effect, p);

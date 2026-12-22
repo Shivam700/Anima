@@ -13,6 +13,7 @@ import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { makeReal, saveVideo, type MakeRealProgress } from '@/ar/make-real';
 import { reportStats, reportTake } from '@/fx/dev-report';
+import { fireColors } from '@/fx/fire-colors';
 import { useFxScene } from '@/fx/fx-scene';
 import { listSavedArt, listSavedEntries, saveArt } from '@/fx/saved-art';
 import { carryUsed, findCommands, type VoiceCommand } from '@/fx/voice-commands';
@@ -64,6 +65,8 @@ export default function FxScreen() {
     propNames.current = propEntries.map((e) => e.name);
   }, [propEntries]);
   const [propIndex, setPropIndex] = useState(0);
+  // The fireball's colours, when a colour was asked for ("a blue fireball").
+  const [ballColors, setBallColors] = useState('');
   const propUri = props.length ? props[propIndex % props.length] : undefined;
   // Carried things hang from the hand (arm down) instead of sitting in a raised palm.
   const propName = propEntries.length ? propEntries[propIndex % propEntries.length]?.name ?? '' : '';
@@ -197,7 +200,7 @@ export default function FxScreen() {
     });
   };
   const onCommand = useRef<(command: VoiceCommand) => void>(() => {});
-  const { scene, supported, stats, startRecording, stopRecording } = useFxScene(
+  const { scene, supported, stats, throwFireball, startRecording, stopRecording } = useFxScene(
     effects,
     (s) => {
       reportStats(session, effects, s, heardSinceReport.current || undefined, didSinceReport.current || undefined);
@@ -231,6 +234,7 @@ export default function FxScreen() {
     shirtArt,
     heldUri,
     camera,
+    ballColors,
   );
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -453,6 +457,7 @@ export default function FxScreen() {
         }
       } else if (command.kind === 'on') {
         if (command.effect === 'art') setFaceProp(null);
+        if (command.effect === 'fireball') setBallColors(fireColors(command.color));
         if (BODY.includes(command.effect) && command.source) setShirtSource(command.source);
         const ok = turnOn(command.effect);
         if (command.camera) setCamera(command.camera);
@@ -463,6 +468,13 @@ export default function FxScreen() {
         if (command.effect === 'prop') setOn((list) => list.filter((x) => x !== 'art' || !faceProp));
         setOn((list) => list.filter((x) => x !== command.effect));
         showDid(`${name(command.effect)} off`);
+      } else if (command.kind === 'throw') {
+        if (!on.includes('fireball')) {
+          showDid('No fireball to throw yet');
+          return;
+        }
+        void throwFireball().then(() => setOn((list) => list.filter((x) => x !== 'fireball')));
+        showDid('Fireball thrown');
       } else if (command.kind === 'camera') {
         if (command.to === 'flip') flip();
         else switchCamera(command.to);

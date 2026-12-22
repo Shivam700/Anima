@@ -15,7 +15,8 @@ The app has three tabs, with a custom glass tab bar (`src/components/route-tab-b
 - **Collection** (`src/app/(tabs)/create.tsx` → `src/components/create-screen.tsx`): the
   Midianga painting with a drawer of props over it. "Add prop" sends a photo to the cut-out
   service and names it for voice. "Describe" makes a prop from words.
-- **Camera** (`src/app/(tabs)/camera.tsx`): the AR camera with the avatar. It has a voice-driven
+- **Camera** (`src/app/(tabs)/camera.tsx`): the AR camera. It opens on the person as they
+  are; the avatar comes on only when asked for ("put on the fire character"). It has a voice-driven
   shutter, a 15 s countdown, a props drawer, pinning, and the camera flip. The voice commands live
   in `src/fx/voice-commands.ts`.
 - **Shots** (`src/app/(tabs)/storyboard.tsx`): a looping reel of the recorded shots and their
@@ -44,6 +45,9 @@ the Camera tab's top left.
   - **Faces worn on the face:** `FaceHandFx.swift` maps a picture onto the live ARKit face mesh,
     with its eyes lined up to the real eyes. This is Shiv's fire-mask technique, also used for
     props worn as masks. `ArtMask.swift` cuts the picture out and finds its eyes with Vision.
+  - **The fireball:** `Fireball.swift` plays a flipbook of real fire (`assets/fireball.png`, heat
+    and smoke only) and colours it on the phone. The pictures are made by `scripts/fireball`
+    (a fire simulation rendered in Blender); its README has the commands.
   - **Recording:** `ArRecorder.swift` uses AVAssetWriter on RealityKit's post-process frames, so
     on-screen UI (tooltips, buttons) is never in the video.
   - **Voice:** `SpeechListener.swift` uses SFSpeechRecognizer. MediaPipe's face landmarker

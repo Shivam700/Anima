@@ -103,7 +103,15 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       swapEffects()
     }
   }
+  // The fireball's colours, "core,start,end" in hex; empty = natural orange fire.
+  var fireColors = "" {
+    didSet {
+      guard fireColors != oldValue, running else { return }
+      if effects.contains("fireball") { swapEffects() } else { fire?.prepare(fireColors) }
+    }
+  }
   private var fx: FaceHandFx?
+  private var fire: Fireball?
   // The face effect being replaced: kept on (and moving) until the new one has its face drawn, so
   // a new mask goes straight on over the old face with nothing showing in between.
   private var outgoing: FaceHandFx?
@@ -167,6 +175,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       self?.fly(by: Float(event.deltaTime))
       self?.fx?.tick()
       self?.outgoing?.tick()
+      self?.fire?.tick(event.deltaTime)
       self?.avatar?.tick()
     }
 
@@ -249,10 +258,27 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     return nil
   }
 
+  // Lights or puts out the fireball. Kept through every other change of effects, so it neither
+  // restarts nor stops mid-throw.
+  private func updateFire() {
+    // Made ready as the camera opens: its pictures take a moment to load.
+    if fire == nil { fire = Fireball(arView: arView) }
+    if effects.contains("fireball") {
+      fire?.light(fireColors)
+    } else {
+      fire?.putOut()
+      fire?.prepare(fireColors)
+    }
+  }
+
+  func throwFireball() { fire?.launch(clearOf: fx?.face ?? outgoing?.face) }
+
   private func swapEffects() {
+    updateFire()
     let old = fx
-    let next = FaceHandFx(arView: arView, effects: effects.filter { $0 != "shirt" }, art: art, shirtArt: shirtArt, prop: prop, rear: rear)
+    let next = FaceHandFx(arView: arView, effects: effects.filter { $0 != "shirt" }, art: art, shirtArt: shirtArt, prop: prop, fireColors: fireColors, fire: fire, rear: rear)
     fx = next
+    if let old { next.takeFire(from: old) }
     outgoing?.remove()
     outgoing = nil
     if let old, next.preparing {
@@ -297,7 +323,8 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       guard rear || ARFaceTrackingConfiguration.isSupported else { return }
       clear()
       let config = effectsConfig()
-      fx = FaceHandFx(arView: arView, effects: effects.filter { $0 != "shirt" }, art: art, shirtArt: shirtArt, prop: prop, rear: rear)
+      updateFire()
+      fx = FaceHandFx(arView: arView, effects: effects.filter { $0 != "shirt" }, art: art, shirtArt: shirtArt, prop: prop, fireColors: fireColors, fire: fire, rear: rear)
       suit = makeSuit()
       suitKind = effects.contains("suit") ? "suit" : (effects.contains("shirt") ? "shirt" : "")
       swapAvatar()
@@ -325,6 +352,8 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     fx = nil
     outgoing?.remove()
     outgoing = nil
+    fire?.remove()
+    fire = nil
     avatar?.remove()
     avatar = nil
     configKind = ""
@@ -349,6 +378,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
         "handsPerSecond": Double(fx.hands) / span,
         "art": fx.artStatus,
         "prop": fx.propStatus,
+        "fireball": self.fire?.state ?? "",
         "bodiesPerSecond": Double(fx.bodies) / span,
         "maskState": fx.maskState,
         "faceFrames": fx.faces,
