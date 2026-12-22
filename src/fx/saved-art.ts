@@ -12,16 +12,36 @@ const indexFile = (kind: SavedKind) => new File(folder(kind), 'index.json');
 // `name`: what a made prop was called ("red fireball"), to ask for it by voice.
 type Index = { source: string; file: string; name?: string }[];
 
-// A short key for a source URI (data: URIs can be megabytes long).
+// A short key for a source URI (data: URIs can be megabytes long). A file in the app's documents
+// is keyed by its path inside them: iOS moves the app's folder when the app is reinstalled or
+// updated, and its pictures (and their names) must still be found.
 function keyOf(uri: string) {
+  const inDocuments = uri.startsWith('file://') ? uri.indexOf('/Documents/') : -1;
+  if (inDocuments >= 0) return `doc:${uri.slice(inDocuments + '/Documents/'.length)}`;
   return `${uri.length}:${uri.slice(0, 40)}:${uri.slice(-80)}`;
+}
+
+// Keys saved before documents were keyed by their path: the same, from their (whole) tail.
+function stableKey(key: string) {
+  if (key.startsWith('doc:') || !key.includes(':file://')) return key;
+  const at = key.indexOf('/Documents/');
+  return at >= 0 ? `doc:${key.slice(at + '/Documents/'.length)}` : key;
 }
 
 async function readIndex(kind: SavedKind): Promise<Index> {
   const file = indexFile(kind);
   if (!file.exists) return [];
   try {
-    return JSON.parse(await file.text()) as Index;
+    const index = JSON.parse(await file.text()) as Index;
+    // One entry per key, the newest (with its name) winning.
+    const byKey = new Map<string, Index[number]>();
+    for (const entry of index) {
+      const source = stableKey(entry.source);
+      const before = byKey.get(source);
+      byKey.delete(source);
+      byKey.set(source, { ...entry, source, name: entry.name ?? before?.name });
+    }
+    return [...byKey.values()];
   } catch {
     return [];
   }
@@ -36,6 +56,13 @@ export async function listSavedEntries(kind: SavedKind = 'fx-art'): Promise<{ ur
     .map((entry) => ({ file: new File(dir, entry.file), name: entry.name ?? '' }))
     .filter((e) => e.file.exists)
     .map((e) => ({ uri: e.file.uri, name: e.name }));
+}
+
+// The names the given source pictures were saved with ("red mug"), in the same order; '' where none.
+export async function namesOf(sources: string[], kind: SavedKind = 'fx-props'): Promise<string[]> {
+  const index = await readIndex(kind);
+  const byKey = new Map(index.map((entry) => [entry.source, entry.name ?? '']));
+  return sources.map((uri) => byKey.get(keyOf(uri)) ?? '');
 }
 
 // Saved artwork, oldest first, as file:// URIs.
@@ -61,8 +88,10 @@ export async function saveArt(uri: string, kind: SavedKind = 'fx-art', name?: st
   const key = keyOf(uri);
   const known = index.find((entry) => entry.source === key);
   if (known && new File(dir, known.file).exists) {
-    if (name && known.name !== name) {
-      known.name = name;
+    // Every address of the same saved copy gets the name (a prop named after the studio moved it
+    // is still found by its new address).
+    if (name && index.some((entry) => entry.file === known.file && entry.name !== name)) {
+      for (const entry of index) if (entry.file === known.file) entry.name = name;
       await indexFile(kind).write(JSON.stringify(index));
     }
     return new File(dir, known.file).uri;
@@ -82,6 +111,15 @@ export async function saveArt(uri: string, kind: SavedKind = 'fx-art', name?: st
   if (!file.exists) file.create();
   await file.write(JSON.stringify(next));
   return target.uri;
+}
+
+// A source picture that now lives at a new address (the studio moves new props into lasting
+// storage): the new address finds the same saved copy and name ("mask"). Removing either removes both.
+export async function aliasArt(from: string, to: string, kind: SavedKind = 'fx-props') {
+  const index = await readIndex(kind);
+  const known = index.find((entry) => entry.source === keyOf(from));
+  if (!known || index.some((entry) => entry.source === keyOf(to))) return;
+  await indexFile(kind).write(JSON.stringify([...index, { ...known, source: keyOf(to) }]));
 }
 
 // Deletes the saved copy of a source picture (removed in the Artwork screen), if there is one.

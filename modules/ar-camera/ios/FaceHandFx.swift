@@ -21,7 +21,9 @@ import Vision
 final class FaceHandFx {
   private weak var arView: ARView?
   private let showMask: Bool
-  private let showFire: Bool  // the fire mask's crown and head flames
+  private let showFire: Bool  // the fire mask's crown and head flames (Shiv's mask only)
+  // The 3D fire character is on (front camera): its head sits just behind the worn face.
+  private let wearsAvatar: Bool
   private let showBall: Bool
   private let holdingProp: Bool
   private let hangProp: Bool
@@ -33,9 +35,20 @@ final class FaceHandFx {
   private var faceID: UUID?
   private let maskModel = ModelEntity()
   private let crown = ModelEntity()
+  // With the 3D character on: invisible shapes in the eyes and mouth that hide its head there, so
+  // the person's own eyes and mouth show through the worn face's holes.
+  private let eyeHoles = [ModelEntity(), ModelEntity()]
+  private let mouthHole = ModelEntity()
+  // With the 3D character on and nothing worn on the face: the live face mesh, invisible, hides
+  // the character's head there, so the person's own face shows inside its flame crown.
+  private let faceWindow = ModelEntity()
+  private var bareFace: Bool { wearsAvatar && !showMask }
   private var maskMaterial: UnlitMaterial?
   private var meta: MaskMeta?
   private var triangles: [UInt32] = []
+  // The face's points at rest and where the artwork sits on them (see update(face:)).
+  private var restPositions: [SIMD3<Float>] = []
+  private var restUVs: [SIMD2<Float>] = []
 
   // Back camera: another person's face (Vision landmarks, see RearFace.swift).
   private let rear: Bool
@@ -88,6 +101,13 @@ final class FaceHandFx {
   private(set) var visionMs: Double = 0
   // The "art" effect: "" (not used), "loading", "ready" or "failed: …".
   private(set) var artStatus = ""
+  // The worn picture is still being prepared: the face it replaces should stay on until then.
+  private(set) var preparing = false
+  // Called once, when the worn picture is first drawn on the face (or could not be prepared).
+  var onShown: (() -> Void)?
+  // Pictures already prepared for wearing (by file and whether eye holes were cut), so wearing
+  // one again is instant.
+  private static var prepared: [String: (MaskMeta, UnlitMaterial)] = [:]
   // How loading the held prop went (dev stats).
   private(set) var propStatus = ""
 
@@ -105,9 +125,22 @@ final class FaceHandFx {
     self.rear = rear
     let wearArt = effects.contains("art") && !art.isEmpty
     showMask = wearArt || effects.contains("mask")
+    // Shiv's fire mask comes with its flame crown and the flames off the top of the head. The 3D
+    // fire character has its own crown, so a face worn on it gets nothing extra.
     showFire = !wearArt && effects.contains("mask")
+    wearsAvatar = !rear && effects.contains("avatar")
+    // The eye and mouth windows show the person's own eyes and mouth through the character's head:
+    // only with no face worn. A worn face (a mask, the fire face) covers the face completely, so
+    // the character's face stays on.
+    if wearsAvatar && !showMask {
+      for hole in eyeHoles {
+        hole.model = ModelComponent(mesh: .generateSphere(radius: 0.0115), materials: [OcclusionMaterial()])
+      }
+      mouthHole.model = ModelComponent(mesh: .generateSphere(radius: 0.028), materials: [OcclusionMaterial()])
+    }
     let holdProp = effects.contains("prop") && !prop.isEmpty
-    showBall = holdProp || effects.contains("fireball")
+    // No flames out of the 3D fire character's hands: it holds props only.
+    showBall = holdProp || (effects.contains("fireball") && !effects.contains("avatar"))
     holdingProp = holdProp
     // "…#hang": carried, not held up (a bag hangs below the hand, the arm down or up).
     hangProp = holdProp && prop.hasSuffix("#hang")
@@ -174,6 +207,7 @@ final class FaceHandFx {
       let texture = try? TextureResource.load(contentsOf: texURL)
     else { return }
     self.meta = meta
+    restUVs = []
     maskMaterial = Self.cutout(texture, alpha: "fire-mask-alpha")
 
     // The flames above the forehead, beyond the face mesh: the top of the same artwork on a flat card.
@@ -206,12 +240,28 @@ final class FaceHandFx {
       faceID = anchor.identifier
       let root = AnchorEntity(anchor: anchor)
       if showMask { root.addChild(maskModel) }
+      if bareFace {
+        for hole in eyeHoles { root.addChild(hole) }
+        root.addChild(mouthHole)
+      }
+      if bareFace { root.addChild(faceWindow) }
       if showFire {
         root.addChild(crown)
         if #available(iOS 18.0, *) { root.addChild(Self.makeHeadFlames()) }
       }
       arView.scene.addAnchor(root)
       faceRoot = root
+    }
+    if bareFace { placeHoles(anchor) }
+    if bareFace {
+      let geometry = anchor.geometry
+      if triangles.isEmpty { triangles = geometry.triangleIndices.map { UInt32($0) } }
+      var descriptor = MeshDescriptor(name: "face-window")
+      descriptor.positions = MeshBuffer(geometry.vertices)
+      descriptor.primitives = .triangles(triangles)
+      if let mesh = try? MeshResource.generate(from: [descriptor]) {
+        faceWindow.model = ModelComponent(mesh: mesh, materials: [OcclusionMaterial()])
+      }
     }
     guard showMask, let meta, let maskMaterial else { return }
 
@@ -227,14 +277,27 @@ final class FaceHandFx {
     let midU = (imageLeft.x + imageRight.x) / 2, eyeV = (imageLeft.y + imageRight.y) / 2
 
     let geometry = anchor.geometry
-    let positions = geometry.vertices
-    var uvs = [SIMD2<Float>]()
-    uvs.reserveCapacity(positions.count)
-    for p in positions {
-      let u = midU + (p.x - midX) * uPerMetre
-      let v = eyeV - (p.y - eyeY) * vPerMetre
-      uvs.append([u, 1 - v])  // RealityKit texture rows start at the bottom
+    var positions = geometry.vertices
+    // The artwork is pinned to the face's own points, laid out while the face is at rest. Then a smile
+    // pulls the painted mouth up with the real one, raised eyebrows lift the painted brows, an open jaw
+    // opens the painted mouth. (Projecting it afresh every frame would hold it still while the face
+    // moved underneath.) It is laid out again whenever the face comes back to rest.
+    let b = anchor.blendShapes
+    let expression = [ARFaceAnchor.BlendShapeLocation.mouthSmileLeft, .mouthSmileRight, .jawOpen, .browInnerUp,
+                      .browOuterUpLeft, .browOuterUpRight, .browDownLeft, .browDownRight, .mouthPucker, .mouthFunnel,
+                      .mouthFrownLeft, .mouthFrownRight]
+      .map { b[$0]?.floatValue ?? 0 }.max() ?? 0
+    if restUVs.count != positions.count || (expression < 0.15 && frames % 20 == 0) {
+      restPositions = positions
+      restUVs = positions.map { p in
+        let u = midU + (p.x - midX) * uPerMetre
+        let v = eyeV - (p.y - eyeY) * vPerMetre
+        return [u, 1 - v]  // RealityKit texture rows start at the bottom
+      }
     }
+    let uvs = restUVs
+    // A little bigger than life, like a drawn character: every move away from rest is exaggerated.
+    for i in positions.indices { positions[i] = restPositions[i] + (positions[i] - restPositions[i]) * 1.4 }
     if triangles.isEmpty { triangles = geometry.triangleIndices.map { UInt32($0) } }
     if frames % 60 == 0 {
       let us = uvs.map(\.x), vs = uvs.map(\.y)
@@ -244,10 +307,25 @@ final class FaceHandFx {
     var descriptor = MeshDescriptor(name: "fire-mask")
     descriptor.positions = MeshBuffer(positions)
     descriptor.textureCoordinates = MeshBuffer(uvs)
-    descriptor.primitives = .triangles(triangles)
+    var material = maskMaterial
+    if wearsAvatar, #available(iOS 18.0, *) {
+      // Worn on the 3D character: the mask is drawn over it at every angle (the character's head,
+      // fitted round the face, would otherwise poke through it as the head turns). Without the
+      // depth test its own triangles go far-to-near, so the nose still covers the far cheek.
+      material.readsDepth = false
+      let camera = (anchor.transform.inverse * arView.cameraTransform.matrix).columns.3
+      let eye = SIMD3<Float>(camera.x, camera.y, camera.z) / 1.02
+      descriptor.primitives = .triangles(Self.farToNear(triangles, positions, from: eye))
+      if maskModel.components[ModelSortGroupComponent.self] == nil {
+        maskModel.components.set(ModelSortGroupComponent(group: FxDrawOrder.group, order: 1))
+      }
+    } else {
+      descriptor.primitives = .triangles(triangles)
+    }
     if let mesh = try? MeshResource.generate(from: [descriptor]) {
-      maskModel.model = ModelComponent(mesh: mesh, materials: [maskMaterial])
+      maskModel.model = ModelComponent(mesh: mesh, materials: [material])
       maskModel.scale = [1.02, 1.02, 1.02]  // sit just on top of the skin
+      if preparing { shown() }
     }
 
     guard showFire else { return }
@@ -257,26 +335,79 @@ final class FaceHandFx {
     crown.position = [midX + (0.5 - midU) / uPerMetre, eyeY + (eyeV - 0.21) / vPerMetre, 0.035]
   }
 
+  // The triangles ordered farthest first from `eye` (by their middles), for drawing without depth.
+  private static func farToNear(_ triangles: [UInt32], _ positions: [SIMD3<Float>], from eye: SIMD3<Float>) -> [UInt32] {
+    let count = triangles.count / 3
+    var order = [(Float, Int)]()
+    order.reserveCapacity(count)
+    for t in 0..<count {
+      let a = positions[Int(triangles[t * 3])], b = positions[Int(triangles[t * 3 + 1])], c = positions[Int(triangles[t * 3 + 2])]
+      order.append((simd_distance_squared((a + b + c) / 3, eye), t))
+    }
+    order.sort { $0.0 > $1.0 }
+    var sorted = [UInt32]()
+    sorted.reserveCapacity(triangles.count)
+    for (_, t) in order { sorted.append(contentsOf: triangles[(t * 3)..<(t * 3 + 3)]) }
+    return sorted
+  }
+
+  // The character's head sits just behind the face: the eyeballs, and the mouth (about an
+  // eye-span below the eyes, behind the lips, lower as the exaggerated jaw opens), hide it there.
+  private func placeHoles(_ anchor: ARFaceAnchor) {
+    let left = anchor.leftEyeTransform.columns.3
+    let right = anchor.rightEyeTransform.columns.3
+    eyeHoles[0].position = [left.x, left.y, left.z]
+    eyeHoles[1].position = [right.x, right.y, right.z]
+    let noseZ = anchor.geometry.vertices.map(\.z).max() ?? 0.06
+    let span = simd_distance(SIMD2(left.x, left.y), SIMD2(right.x, right.y))
+    let jaw = anchor.blendShapes[.jawOpen]?.floatValue ?? 0
+    let drop: Float = showMask ? 0.03 : 0.02  // the worn face's jaw moves 1.4 times as far
+    mouthHole.position = [(left.x + right.x) / 2, (left.y + right.y) / 2 - span * 1.1 - jaw * drop, noseZ - 0.05]
+  }
+
   // MARK: - The user's artwork as a mask
 
   // The art can be a file:// URI (uploaded or saved), a data: URI (made with Describe) or a web link.
   // It becomes two PNG files loaded exactly like the bundled fire mask (the path known to draw).
   // Each load gets new file names: RealityKit caches textures by file.
   private func loadArt(_ uri: String) {
+    // On the character no eye holes are cut: nothing of the real face shows through.
+    let eyeHoles = !wearsAvatar
+    let key = "\(uri)|\(eyeHoles)"
+    preparing = true
+    if let (meta, material) = Self.prepared[key] {
+      self.meta = meta
+      maskMaterial = material
+      artStatus = "ready (prepared before)"
+      return
+    }
     artStatus = "loading"
     // lift: a picture with a plain background (a made prop worn on the face) is cut out first.
-    Self.loadArtMaterial(uri, eyeHoles: true, lift: true) { [weak self] result in
+    Self.loadArtMaterial(uri, eyeHoles: eyeHoles, lift: true) { [weak self] result in
       guard let self else { return }
       switch result {
       case .failure(let why):
         self.artStatus = "failed: " + why.message
+        self.shown()
       case .success(let (art, material)):
-        self.meta = MaskMeta(width: Float(art.width), height: Float(art.height),
-                             leftEye: [Float(art.leftEye.x), Float(art.leftEye.y)],
-                             rightEye: [Float(art.rightEye.x), Float(art.rightEye.y)])
+        let meta = MaskMeta(width: Float(art.width), height: Float(art.height),
+                            leftEye: [Float(art.leftEye.x), Float(art.leftEye.y)],
+                            rightEye: [Float(art.rightEye.x), Float(art.rightEye.y)])
+        if Self.prepared.count > 8 { Self.prepared.removeAll() }
+        Self.prepared[key] = (meta, material)
+        self.meta = meta
         self.maskMaterial = material
+        self.restUVs = []  // lay the new picture out on the face afresh
         self.artStatus = "ready (\(art.foundFace ? "eyes found" : "no face found, centred"), \(Int(art.solid * 100))% solid, \(art.width)x\(art.height))"
       }
+    }
+  }
+
+  private func shown() {
+    preparing = false
+    if let done = onShown {
+      onShown = nil
+      done()
     }
   }
 
@@ -676,4 +807,10 @@ final class FaceHandFx {
     faceCamera()
     ball.isEnabled = true
   }
+}
+
+// Draw order shared by the 3D character and the face worn on it: the character first, then the face.
+enum FxDrawOrder {
+  @available(iOS 18.0, *)
+  static let group = ModelSortGroup()
 }

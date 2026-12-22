@@ -20,15 +20,16 @@ Anima is an [Expo](https://expo.dev) SDK 58 app (React Native 0.88, Expo Router)
 
 | | iPhone | Android | Web |
 | --- | --- | --- | --- |
-| Camera, Artwork, Animate, Storyboard | Yes **(not verified)** | In the code **(not verified)** | Yes, but no recording (only the Camera page load was checked) |
-| AR camera and Live FX | Yes, needs a real iPhone **(not verified)** | No | No |
+| Collection and Shots | Yes **(not verified)** | In the code **(not verified)** | Yes (only page loads were checked, not every feature) |
+| Camera (the 3D avatar) and Live FX | Yes, needs a real iPhone with Face ID **(not verified)** | No | No, the Camera page opens but can't film |
+| AR camera (`src/app/ar.tsx`) | Yes, needs a real iPhone **(not verified)** | No | No |
 
 Expo Go is not enough on iPhone: it does not contain the `ArCamera` Swift module, so the app needs its own native build **(not verified)**.
 
 ### You need
 
 - Node.js 22.13 or later in the 22 line, 24.3 or later in the 24 line, or 26 and later
-- For iPhone: a Mac with Xcode 26.4 or later and CocoaPods, an iPhone on iOS 16.4 or later, and an Apple account for signing **(not verified)**
+- For iPhone: a Mac with Xcode 26.4 or later and CocoaPods, an iPhone with Face ID on iOS 16.4 or later, and an Apple account for signing **(not verified)**
 - Optional: `ffmpeg` and `ffprobe` on the computer running the server. **Make it real** uses them to change only part of a Live FX take and put it back into the full take. Without them, the whole take is sent and changed instead.
 
 ### 1. Install
@@ -48,11 +49,12 @@ Fill in `.env.local`, which is git-ignored. Restart the server after changing it
 | Variable | Needed for | Notes |
 | --- | --- | --- |
 | `FAL_KEY` | **Make it real** (AR camera takes and the AI suit in Live FX), and describing something with a picture attached | Key from [fal](https://fal.ai). Read only by the server. Also makes images from text when `REPLICATE_API_TOKEN` is empty, and names what was made. |
-| `REPLICATE_API_TOKEN` | Optional. Making images from a text description on Replicate | Token from [Replicate](https://replicate.com). Read only by the server. Used instead of fal when both are set. |
+| `REPLICATE_API_TOKEN` | Adding a prop from a photo (cut-out and voice name), and turning a prop into 3D | Token from [Replicate](https://replicate.com). Read only by the server and `scripts/make-fire-pose.mjs`. Also makes images from text, instead of fal when both are set. |
 | `EXPO_PUBLIC_API_URL` | Standalone (Release) builds, and test reports | Address of the server that runs the API routes. Leave it empty in development. |
 | `EXPO_PUBLIC_FX_REPORT` | Testing only | `1` sends Live FX stats and a copy of each recording to the server, which saves them in `fx-takes/`. Needs `EXPO_PUBLIC_API_URL` too. |
+| `TRIPO_API_KEY` | Only for remaking the 3D fire character with `scripts/make-fire-model.mjs` | Key from [Tripo](https://developers.tripo3d.ai). The finished model is already in the repository, so the app doesn't need this. |
 
-Anything starting with `EXPO_PUBLIC_` is built into the app, so never put a secret in one. fal and Replicate charge for use.
+Anything starting with `EXPO_PUBLIC_` is built into the app, so never put a secret in one. fal, Replicate and Tripo charge for use.
 
 ### 3. Run on an iPhone
 
@@ -86,6 +88,17 @@ The API routes in `src/app/api` hold the keys and run on the Expo server, not on
 2. Set `EXPO_PUBLIC_API_URL` in `.env.local` to that address.
 3. Build with `npx expo run:ios --device --configuration Release`.
 
+Turning a prop into 3D does not use `EXPO_PUBLIC_API_URL` yet (`src/props/make-splat.ts`), so expect that feature to fail in a Release build **(not verified)**.
+
+### Remake the fire character (optional)
+
+```bash
+node --env-file=.env.local scripts/make-fire-pose.mjs    # redraws the character in an A-pose
+node --env-file=.env.local scripts/make-fire-model.mjs   # makes the rigged 3D model
+```
+
+Both cost money to run and were not run here **(not verified)**. The comments at the top of each script explain the steps between them.
+
 ### Checks
 
 ```bash
@@ -98,6 +111,7 @@ On a fresh clone, run `npx expo start` once before the type check. It creates `e
 ## Where things are
 
 - `src/app`: screens, and the API routes in `src/app/api`
-- `src/ar`, `src/fx`: AR camera and Live FX code that talks to the Swift module
+- `src/ar`, `src/fx`: AR camera, avatar camera and Live FX code that talks to the Swift module
+- `src/props`: turning props into 3D
 - `modules/ar-camera`: the Swift module
 - `app.json`: app name, permissions and other native settings

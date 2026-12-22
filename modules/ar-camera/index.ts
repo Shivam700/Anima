@@ -38,7 +38,9 @@ export type ArCameraViewProps = ViewProps & {
   onSpeechState?: (event: { nativeEvent: { state: string } }) => void;
 };
 
-export type FxEffect = 'mask' | 'fireball' | 'art' | 'shirt' | 'suit' | 'prop';
+// 'avatar': the rigged 3D fire character (assets/fire-figure.usdz) moving with the person's body:
+// ARKit body tracking on the back camera, Vision's 3D body pose on the front (iOS 17).
+export type FxEffect = 'mask' | 'fireball' | 'art' | 'shirt' | 'suit' | 'prop' | 'avatar';
 export type FxStats = {
   fps: number;
   handsPerSecond: number;
@@ -57,6 +59,8 @@ export type FxStats = {
   recorder?: string;
   // The camera the AR session is running: 'front', 'back' or 'world'.
   camera?: string;
+  // The 3D character: 'loading', 'ready', 'failed: …', with how many body poses were read.
+  avatar?: string;
 };
 
 // iOS only. Import this file from `.ios.tsx` code so other platforms never load it.

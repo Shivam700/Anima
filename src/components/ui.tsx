@@ -40,7 +40,7 @@ export function Glass({
 }) {
   if (GLASS) {
     return (
-      <GlassView style={style} glassEffectStyle="regular" isInteractive={interactive}>
+      <GlassView style={style} glassEffectStyle="regular" colorScheme="dark" isInteractive={interactive}>
         {children}
       </GlassView>
     );

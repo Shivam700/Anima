@@ -1,8 +1,10 @@
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { createVideoPlayer } from 'expo-video';
 
 import { frameTimes, type VideoFrame } from '@/video/timing';
 
-// Frames are native image refs held in memory, ready for expo-image.
+// Frames are written out as JPEG files, so the storyboard can save them and bring them back
+// after a relaunch.
 export async function extractFrames(uri: string): Promise<VideoFrame[]> {
   const player = createVideoPlayer(uri);
   try {
@@ -22,7 +24,13 @@ export async function extractFrames(uri: string): Promise<VideoFrame[]> {
     });
     const times = frameTimes(player.duration);
     const thumbnails = await player.generateThumbnailsAsync(times, { maxWidth: 800 });
-    return thumbnails.map((source, i) => ({ source, time: times[i] }));
+    return await Promise.all(
+      thumbnails.map(async (thumbnail, i) => {
+        const image = await ImageManipulator.manipulate(thumbnail).renderAsync();
+        const file = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.85 });
+        return { source: { uri: file.uri }, time: times[i] };
+      }),
+    );
   } finally {
     player.release();
   }
