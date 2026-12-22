@@ -3,7 +3,7 @@ import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { Directory, File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useFocusEffect, useIsFocused } from 'expo-router';
+import { router, useFocusEffect, useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -632,6 +632,30 @@ export default function CameraScreen() {
         </Pressable>
       )}
 
+      {/* The way into the world AR camera (src/app/ar.tsx): objects placed in the world, not worn.
+          Drops in beside the timer; away while recording, since leaving the tab ends the take. */}
+      {Platform.OS === 'ios' && !recording && (
+        <DropIn active={isFocused} style={[styles.world, { top: insets.top - 8 }]}>
+          <Pressable
+            onPress={() => router.push('/ar')}
+            accessibilityRole="button"
+            accessibilityLabel="AR camera"
+            accessibilityHint="Opens the AR camera, where you can place objects in the world"
+            hitSlop={8}
+            style={({ pressed }) => [styles.worldButton, pressed && styles.pressed]}>
+            <ClearGlass style={StyleSheet.absoluteFill}>
+              <LinearGradient
+                pointerEvents="none"
+                colors={['rgba(255, 255, 255, 0.22)', 'rgba(255, 255, 255, 0)']}
+                locations={[0, 0.6]}
+                style={StyleSheet.absoluteFill}
+              />
+            </ClearGlass>
+            <Icon name="cube" size={20} color={ON_DARK} />
+          </Pressable>
+        </DropIn>
+      )}
+
       {status ? (
         <Animated.View style={[styles.statusRow, { top: controlsTop - 40, transform: [{ translateY: drawerY }] }]}>
           <ThemedText type="caption" accessibilityLiveRegion="polite" style={styles.status}>
@@ -796,6 +820,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: Colors.record,
+  },
+  // Level with the timer's middle, at the left edge.
+  world: {
+    position: 'absolute',
+    left: Spacing.four,
+  },
+  worldButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   timerText: {
     fontFamily: DisplayFont,
