@@ -449,12 +449,14 @@ export default function CreateScreen() {
           onPress={addProps}
           accessibilityRole="button"
           accessibilityLabel="Add a prop"
+          accessibilityHint="Works best with a photo of one thing on a plain surface, not in a hand"
           style={({ pressed }) => [style, styles.addTile, pressed && styles.pressed]}>
           <View style={[styles.dropZone, styles.dropZoneStack]}>
             <View style={styles.tileIcon}>
               <Icon name="add" size={18} color={INK} />
             </View>
             <ThemedText style={styles.tileText}>Add Prop</ThemedText>
+            <ThemedText style={styles.tileHint}>Best: one thing on a plain surface, not in a hand</ThemedText>
           </View>
         </Pressable>
       );
@@ -806,6 +808,13 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     fontFamily: DisplayFont,
     color: MUTED,
+  },
+  tileHint: {
+    fontSize: 12,
+    lineHeight: 15,
+    color: MUTED,
+    textAlign: 'center',
+    paddingHorizontal: Spacing.two,
   },
   cardDelete: {
     position: 'absolute',
