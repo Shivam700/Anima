@@ -1,0 +1,352 @@
+"""Builds Plum: a skinned mesh with shell fur, for the app (USDZ) and for the preview page (JSON).
+
+    python build.py <out folder>
+
+Fur is drawn as SHELLS copies of the skin, each a little further out. All of them wear the same
+picture of hair heights, and each cuts away the hairs shorter than its own height, so no special
+shader is needed: only an opacity threshold per material, which RealityKit and three.js both have.
+"""
+import base64
+import json
+import sys
+from pathlib import Path
+
+import fast_simplification
+import numpy as np
+import xatlas
+from PIL import Image
+from scipy.ndimage import distance_transform_edt, gaussian_filter
+from skimage.measure import marching_cubes
+
+import shape as S
+
+SHELLS = 14
+TEXTURE = 2048
+rng = np.random.default_rng(7)
+
+# --- Skeleton: name, parent, pivot (cm). No joint is turned at rest. ------------------------------
+HEAD_JOINTS = [
+    ('head', None, (0, -11, -2)),
+    ('jaw', 'head', (0, -5.5, 1)),
+    ('smileL', 'head', (4.9, -6.3, 13)), ('smileR', 'head', (-4.9, -6.3, 13)),
+    ('browL', 'head', (6, 6, 10)), ('browR', 'head', (-6, 6, 10)),
+    ('earL', 'head', (10, 9, -1.5)), ('earTipL', 'earL', (17.5, 13.5, -1.5)),
+    ('earR', 'head', (-10, 9, -1.5)), ('earTipR', 'earR', (-17.5, 13.5, -1.5)),
+    ('eyeL', 'head', tuple(S.EYE)), ('eyeR', 'head', tuple(S.EYE * [-1, 1, 1])),
+    ('lidL', 'head', tuple(S.EYE)), ('lidR', 'head', tuple(S.EYE * [-1, 1, 1])),
+]
+BODY_JOINTS = [
+    ('hips', None, (0, 12, 0)), ('spine', 'hips', (0, 18, 0)), ('chest', 'spine', (0, 26, 0)),
+    ('armL', 'chest', (8, 27.5, 0)), ('handL', 'armL', (13, 22, 1)),
+    ('armR', 'chest', (-8, 27.5, 0)), ('handR', 'armR', (-13, 22, 1)),
+    ('legL', 'hips', (5.2, 11, 0)), ('footL', 'legL', (6, 4.2, 0)),
+    ('legR', 'hips', (-5.2, 11, 0)), ('footR', 'legR', (-6, 4.2, 0)),
+    ('tail1', 'hips', (0, 11, -7)), ('tail2', 'tail1', (5, 11, -15)),
+    ('tail3', 'tail2', (12, 17, -19)), ('tail4', 'tail3', (17, 28, -18)),
+]
+
+
+def surface(f, lo, hi, step, faces):
+    axes = [np.arange(a, b, step, np.float32) for a, b in zip(lo, hi)]
+    yz = np.stack(np.meshgrid(axes[1], axes[2], indexing='ij'), -1)
+    vol = np.empty([len(a) for a in axes], np.float32)
+    for i, x in enumerate(axes[0]):
+        vol[i] = f(np.concatenate([np.full((*yz.shape[:2], 1), x, np.float32), yz], -1).reshape(-1, 3)).reshape(yz.shape[:2])
+    v, t, _, _ = marching_cubes(vol, 0)
+    v = v.astype(np.float32) * step + np.array(lo, np.float32)
+    t = t[:, ::-1].astype(np.uint32)
+    v, t = fast_simplification.simplify(v, t.astype(np.int32), target_count=faces, agg=3)
+    # Marching cubes' winding depends on the field's sign: make it face outwards.
+    a, b, c = (v[t[:, i]] for i in range(3))
+    if (np.cross(b - a, c - a) * S.gradient(f, (a + b + c) / 3)).sum() < 0:
+        t = t[:, ::-1]
+    return v.astype(np.float32), t.astype(np.uint32)
+
+
+def ball(center, radii, seg=40, rings=24, keep=None):
+    """A UV sphere; `keep` drops the triangles whose middle direction it refuses."""
+    a = np.linspace(0, np.pi, rings + 1)
+    b = np.linspace(0, 2 * np.pi, seg + 1)
+    A, B = np.meshgrid(a, b, indexing='ij')
+    d = np.stack([np.sin(A) * np.sin(B), np.cos(A), np.sin(A) * np.cos(B)], -1).reshape(-1, 3)
+    i = np.arange(rings)[:, None] * (seg + 1) + np.arange(seg)
+    t = np.concatenate([np.stack([i, i + seg + 1, i + 1], -1).reshape(-1, 3), np.stack([i + 1, i + seg + 1, i + seg + 2], -1).reshape(-1, 3)])
+    if keep is not None:
+        t = t[keep(d[t].mean(1))]
+    n = d / np.asarray(radii)
+    n /= np.linalg.norm(n, axis=-1, keepdims=True)
+    return (d * radii + center).astype(np.float32), n.astype(np.float32), t.astype(np.uint32), d
+
+
+def paint(uv, tris, pos, nrm, color, size):
+    """Colors every texel from the 3D point it lies on."""
+    P = np.zeros((size, size, 3), np.float32)
+    N = np.zeros((size, size, 3), np.float32)
+    on = np.zeros((size, size), bool)
+    px = uv * size - 0.5
+    for t in tris:
+        a, b, c = px[t]
+        x0, y0 = np.floor(np.minimum(np.minimum(a, b), c)).astype(int).clip(0)
+        x1, y1 = np.ceil(np.maximum(np.maximum(a, b), c)).astype(int).clip(None, size - 1)
+        den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+        if abs(den) < 1e-9:
+            continue
+        X, Y = np.meshgrid(np.arange(x0, x1 + 1), np.arange(y0, y1 + 1))
+        u = ((b[1] - c[1]) * (X - c[0]) + (c[0] - b[0]) * (Y - c[1])) / den
+        v = ((c[1] - a[1]) * (X - c[0]) + (a[0] - c[0]) * (Y - c[1])) / den
+        w = np.stack([u, v, 1 - u - v], -1)
+        m = (w > -0.02).all(-1)
+        P[Y[m], X[m]] = w[m] @ pos[t]
+        N[Y[m], X[m]] = w[m] @ nrm[t]
+        on[Y[m], X[m]] = True
+    out = np.zeros((size, size, 3), np.float32)
+    n = N[on]
+    out[on] = color(P[on], n / np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-6))
+    near = distance_transform_edt(~on, return_distances=False, return_indices=True)
+    return out[tuple(near)]
+
+
+def hairs(size, spacing=3.7):
+    """Height of the hair at every texel (0..1), and a random shade per hair."""
+    cells = int(size / spacing)
+    at = rng.random((cells, cells, 2))
+    tall = 0.45 + 0.55 * rng.random((cells, cells))
+    # Hairs clump: neighbours have similar heights.
+    clump = gaussian_filter(rng.random((cells, cells)), 1.6, mode='wrap')
+    clump = (clump - clump.min()) / np.ptp(clump)
+    tall *= 0.55 + 0.45 * clump
+    shade = rng.random((cells, cells))
+    Y, X = np.mgrid[0:size, 0:size].astype(np.float32) / spacing
+    cy, cx = np.floor(Y).astype(int), np.floor(X).astype(int)
+    best = np.zeros((size, size), np.float32)
+    tint = np.full((size, size), 0.5, np.float32)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            j, i = (cy + dy) % cells, (cx + dx) % cells
+            r2 = (cy + dy + at[j, i, 0] - Y) ** 2 + (cx + dx + at[j, i, 1] - X) ** 2
+            h = tall[j, i] * np.clip(1.25 * (1 - r2 / 0.62), 0, 1)
+            m = h > best
+            best[m] = h[m]
+            tint[m] = shade[j, i][m]
+    return best, tint
+
+
+# --- Which joints move each point ------------------------------------------------------------------
+
+def head_weights(p):
+    q = S.mirror(p)
+    x, y, z = q[:, 0], p[:, 1], p[:, 2]
+    w = {}
+    line = S.mouth_line(np.minimum(x, 5.0))
+    soft = 0.12 + 0.9 * np.maximum(x - 4.0, 0)
+    w['jaw'] = S.smoothstep(-soft, soft, line - y) * S.smoothstep(2, 7, z) * S.smoothstep(9.5, 5, x)
+    corner = 0.85 * np.exp(-(((x - 4.9) / 2.4) ** 2 + ((y + 6.3) / 2.2) ** 2)) * (z > 5)
+    brow = 0.9 * np.exp(-(((x - 6) / 3.2) ** 2 + ((y - 6.4) / 2.4) ** 2)) * (z > 3)
+    on_ear, out, _ = S.ear_parts(p)
+    tip = S.smoothstep(6, 13, out)
+    for side, s in (('L', p[:, 0] >= 0), ('R', p[:, 0] < 0)):
+        w['smile' + side] = corner * s
+        w['brow' + side] = brow * s
+        w['ear' + side] = on_ear * (1 - tip) * s
+        w['earTip' + side] = on_ear * tip * s
+    w['jaw'] = w['jaw'] * (1 - corner)
+    w['head'] = np.maximum(1 - sum(w.values()), 0)
+    return w
+
+
+def body_weights(p):
+    joints = {n: np.array(c, np.float32) for n, _, c in BODY_JOINTS}
+    bones = {
+        'hips': ((0, 11, 0), (0, 15, 0), 9), 'spine': ((0, 18, 0), (0, 22, 0), 9), 'chest': ((0, 26, 0), (0, 32, 0), 7),
+        'tail1': ((0, 11, -9), (4, 11, -14), 4), 'tail2': (joints['tail2'], (11, 16, -19), 5),
+        'tail3': (joints['tail3'], (16, 27, -18), 6), 'tail4': (joints['tail4'], (18, 40, -14), 6),
+    }
+    for side, s in (('L', 1), ('R', -1)):
+        m = np.array([s, 1, 1])
+        bones['arm' + side] = (np.array([10, 25.5, 0.5]) * m, np.array([12.5, 22.5, 1]) * m, 3)
+        bones['hand' + side] = (np.array([14, 21, 1.5]) * m, np.array([18, 16, 3]) * m, 3)
+        bones['leg' + side] = (np.array([5.8, 7.5, 0]) * m, np.array([6, 6, 0]) * m, 4)
+        bones['foot' + side] = (np.array([6, 2.6, 0]) * m, np.array([6.3, 2, 7]) * m, 4)
+    return {n: (1 / np.maximum(S.capsule(p, a, b, 0, 0) / r, 0.05)) ** 5 for n, (a, b, r) in bones.items()}
+
+
+def top4(weights, names):
+    W = np.stack([weights.get(n, np.zeros(len(next(iter(weights.values()))))) for n in names], 1)
+    idx = np.argsort(-W, 1)[:, :4]
+    w = np.take_along_axis(W, idx, 1)
+    w[w < 0.02 * w[:, :1]] = 0
+    return idx.astype(np.int32), (w / w.sum(1, keepdims=True)).astype(np.float32)
+
+
+# --- Parts -------------------------------------------------------------------------------------------
+
+def furry(name, meshes, color, out):
+    """meshes: (positions, normals, triangles, fur length, lie, weights). One part with all its shells."""
+    pos, nrm, tri, length, lie, weights, base = [], [], [], [], [], [], 0
+    for p, n, t, l, d, w in meshes:
+        pos.append(p); nrm.append(n); tri.append(t + base); length.append(l); lie.append(d); weights.append(w)
+        base += len(p)
+    pos, nrm, tri, length, lie = map(np.concatenate, (pos, nrm, tri, length, lie))
+    names = JOINT_NAMES[name]
+    w = {n: np.concatenate([m.get(n, np.zeros(len(p))) for m, p in zip(weights, [m[0] for m in meshes])]) for n in names}
+    ji, jw = top4(w, names)
+
+    atlas = xatlas.Atlas()
+    atlas.add_mesh(pos, tri, nrm)
+    chart, pack = xatlas.ChartOptions(), xatlas.PackOptions()
+    chart.max_cost = 6.0
+    pack.resolution, pack.padding, pack.bilinear = TEXTURE, 4, True
+    atlas.generate(chart, pack)
+    remap, tri, uv = atlas[0]
+    pos, nrm, length, lie, ji, jw = (a[remap] for a in (pos, nrm, length, lie, ji, jw))
+    size = max(atlas.width, atlas.height)
+    uv = uv * [atlas.width / size, atlas.height / size]
+    print(name, len(pos), 'points', len(tri), 'triangles', atlas.chart_count, 'charts')
+
+    height, tint = hairs(TEXTURE)
+    picture = paint(uv, tri, pos, nrm, color, TEXTURE)
+    picture = picture * (0.86 + 0.26 * tint[..., None])
+    Image.fromarray((picture.clip(0, 1) * 255).astype(np.uint8)).save(out / f'{name}-color.jpg', quality=90)
+    Image.fromarray((height * 255).astype(np.uint8)).save(out / f'{name}-hair.png')
+
+    side = lie - (lie * nrm).sum(-1, keepdims=True) * nrm
+    side /= np.maximum(np.linalg.norm(side, axis=-1, keepdims=True), 0.35)
+    P, N, T, groups = [], [], [], []
+    hairy = tri[length[tri].max(1) > 0.06]
+    for k in range(SHELLS + 1):
+        h = k / SHELLS
+        P.append(pos + length[:, None] * (nrm * (h - 0.22 * h * h) + side * 0.75 * h ** 1.8))
+        n = nrm + side * 0.35 * h
+        N.append(n / np.linalg.norm(n, axis=-1, keepdims=True))
+        t = (tri if k == 0 else hairy) + k * len(pos)
+        groups.append(dict(start=sum(len(x) for x in T) * 3, count=len(t) * 3, h=h))
+        T.append(t)
+    rep = SHELLS + 1
+    return dict(name=name, groups=groups, pos=np.concatenate(P), nrm=np.concatenate(N), uv=np.tile(uv, (rep, 1)),
+                tri=np.concatenate(T), ji=np.tile(ji, (rep, 1)), jw=np.tile(jw, (rep, 1)))
+
+
+def solid(name, pieces, skeleton):
+    """pieces: (positions, normals, triangles, uv, joint)."""
+    P, N, T, U, J, base = [], [], [], [], [], 0
+    for p, n, t, u, j in pieces:
+        P.append(p); N.append(n); T.append(t + base); U.append(u)
+        J.append(np.full(len(p), JOINT_NAMES[skeleton].index(j)))
+        base += len(p)
+    ji = np.zeros((base, 4), np.int32)
+    ji[:, 0] = np.concatenate(J)
+    jw = np.zeros((base, 4), np.float32)
+    jw[:, 0] = 1
+    T = np.concatenate(T)
+    return dict(name=name, groups=[dict(start=0, count=len(T) * 3, h=0)], pos=np.concatenate(P), nrm=np.concatenate(N),
+                uv=np.concatenate(U), tri=T, ji=ji, jw=jw)
+
+
+def eye_picture(size=512):
+    y, x = np.mgrid[0:size, 0:size].astype(np.float32) / size * 2 - 1
+    r = np.hypot(x, y)
+    a = np.arctan2(y, x)
+    c = np.ones((size, size, 3), np.float32) * S.srgb('fffaf5')
+    iris = S.mix(np.broadcast_to(S.srgb('3a1c78'), c.shape), np.broadcast_to(S.srgb('ff9d4d'), c.shape), S.smoothstep(0.15, -0.75, y))
+    iris *= (0.92 + 0.08 * np.sin(a * 46) * S.smoothstep(0.4, 0.7, r))[..., None]
+    iris = S.mix(iris, np.broadcast_to(S.srgb('1c0c3a'), c.shape), S.smoothstep(0.76, 0.9, r))
+    c = S.mix(c, iris, S.smoothstep(0.93, 0.91, r))
+    c = S.mix(c, np.broadcast_to(S.srgb('0c0616'), c.shape), S.smoothstep(0.58, 0.52, r))
+    for cx, cy, cr in ((-0.26, 0.34, 0.17), (0.24, -0.22, 0.075)):
+        c = S.mix(c, np.ones_like(c), S.smoothstep(cr, cr - 0.02, np.hypot(x - cx, y - cy)))
+    return Image.fromarray((c * 255).astype(np.uint8))
+
+
+def swatch(color):
+    return np.zeros(2) + color  # every flat-colored piece picks one texel column of the trim picture
+
+
+LID_REST = np.radians(140)  # which way the open lid's dome points, up from straight ahead
+
+
+def head_parts(out):
+    p, t = surface(S.head, (-32, -17, -17), (32, 29, 19), 0.3, 15000)
+    n = S.gradient(S.head, p)
+    length, lie = S.head_fur(p, n)
+    pieces = [(p, n, t, length, lie, head_weights(p))]
+    eyes = []
+    for side, s in (('L', 1), ('R', -1)):
+        c = S.EYE * [s, 1, 1]
+        lp, ln, lt, _ = ball([0, 0, 0], [S.EYE_R + 0.22] * 3, 36, 32, keep=lambda d: d[:, 1] > 0)
+        back_by = LID_REST - np.pi / 2
+        tilt = np.array([[1, 0, 0], [0, np.cos(back_by), np.sin(back_by)], [0, -np.sin(back_by), np.cos(back_by)]])
+        lp, ln = (lp @ tilt.T + c).astype(np.float32), (ln @ tilt.T).astype(np.float32)
+        used = np.unique(lt)
+        back = np.zeros(len(lp), np.uint32)
+        back[used] = np.arange(len(used))
+        lp, ln, lt = lp[used], ln[used], back[lt]
+        pieces.append((lp, ln, lt, np.full(len(lp), 0.3, np.float32), np.tile([0, -1.0, 0.3], (len(lp), 1)), {'lid' + side: np.ones(len(lp))}))
+        ep, en, et, d = ball(c, [S.EYE_R] * 3, 56, 40)
+        ang = np.radians(7) * s
+        dx = d[:, 0] * np.cos(ang) - d[:, 2] * np.sin(ang)
+        # The picture covers the part of the ball that shows.
+        eyes.append((ep, en, et, np.stack([dx, d[:, 1]], -1) / 1.5 + 0.5, 'eye' + side))
+
+    def color(p, n):
+        c = S.head_color(p, n)
+        q = S.mirror(p)
+        away = q - S.EYE
+        far = np.linalg.norm(away, axis=-1)
+        # On the lid's dome and facing straight out of it (the skin around the eye crosses the same dome).
+        lid = (np.abs(far - S.EYE_R - 0.22) < 0.06) & ((n * np.where(p[:, :1] < 0, [[-1, 1, 1]], [[1, 1, 1]]) * away).sum(-1) > 0.97 * far)
+        pole = np.array([0, np.sin(LID_REST), np.cos(LID_REST)])
+        lash = S.smoothstep(0.13, 0.08, (q - S.EYE) @ pole / S.EYE_R)
+        c = np.where(lid[:, None], S.mix(np.broadcast_to(S.FUR, c.shape), S.DEEP, np.full(len(c), 0.25)), c)
+        return S.mix(c, S.srgb('24123f'), lash * lid)
+
+    trims = []
+    np_, nn, nt, nd = ball(S.NOSE, [1.75, 1.15, 1.0], 32, 20)
+    np_[:, 0] *= 1 - 0.28 * S.smoothstep(0.8, -1.2, np_[:, 1] - S.NOSE[1])  # narrower at the bottom
+    trims.append((np_, nn, nt, np.tile([0.125, 0.5], (len(np_), 1)), 'head'))
+    tp, tn, tt, _ = ball([0, -9.7, 10.2], [2.8, 0.8, 3.5], 28, 16)
+    trims.append((tp, tn, tt, np.tile([0.375, 0.5], (len(tp), 1)), 'jaw'))
+    for s in (1, -1):
+        hp, hn, ht, hd = ball([0, 0, 0], [1.25, 2.6, 1.25], 24, 24)
+        up = hd[:, 1]
+        hp[:, 0] += s * 0.5 * np.maximum(up, 0) ** 2 * 1.6
+        hp += np.array([s * 5.0, 15.4, 3.4])
+        trims.append((hp, hn, ht, np.stack([np.full(len(hp), 0.75), 0.5 - 0.45 * up], -1), 'head'))
+    return [furry('head', pieces, color, out), solid('eyes', eyes, 'head'), solid('trim', trims, 'head')]
+
+
+def body_parts(out):
+    p, t = surface(S.body, (-25, -2, -30), (30, 46, 15), 0.35, 12000)
+    n = S.gradient(S.body, p)
+    length, lie = S.body_fur(p, n)
+    return [furry('body', [(p, n, t, length, lie, body_weights(p))], S.body_color, out)]
+
+
+def trim_picture():
+    c = np.zeros((64, 128, 3), np.float32)
+    c[:, :32] = S.srgb('3b2036')
+    c[:, 32:64] = S.srgb('f0768c')
+    fade = np.linspace(1, 0, 64)[:, None, None]
+    c[:, 64:] = S.srgb('f08a3c') * (1 - fade) + S.srgb('ffe08a') * fade
+    return Image.fromarray((c * 255).astype(np.uint8))
+
+
+JOINT_NAMES = {'head': [j[0] for j in HEAD_JOINTS], 'body': [j[0] for j in BODY_JOINTS]}
+
+
+def write_json(parts, joints, path):
+    pack = lambda a, k: base64.b64encode(np.ascontiguousarray(a, k).tobytes()).decode()
+    path.write_text(json.dumps(dict(joints=[dict(name=n, parent=q, at=[float(v) / 100 for v in c]) for n, q, c in joints], parts=[
+        dict(name=p['name'], groups=p['groups'], pos=pack(p['pos'] / 100, '<f4'), nrm=pack(p['nrm'], '<f4'), uv=pack(p['uv'], '<f4'),
+             tri=pack(p['tri'], '<u4'), ji=pack(p['ji'], '<u2'), jw=pack(p['jw'], '<f4')) for p in parts])))
+
+
+if __name__ == '__main__':
+    out = Path(sys.argv[1])
+    out.mkdir(parents=True, exist_ok=True)
+    which = sys.argv[2:] or ['head', 'body']
+    eye_picture().save(out / 'eyes-color.png')
+    trim_picture().save(out / 'trim-color.png')
+    if 'head' in which:
+        write_json(head_parts(out), HEAD_JOINTS, out / 'head.json')
+    if 'body' in which:
+        write_json(body_parts(out), BODY_JOINTS, out / 'body.json')
