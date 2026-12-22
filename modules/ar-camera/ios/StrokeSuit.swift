@@ -164,7 +164,7 @@ final class StrokeSuit: StrokeWearing {
     material.emissiveColor = .init(color: .white, texture: .init(texture))
     material.emissiveIntensity = 0.35
     material.roughness = 0.8
-    material.metallic = 0
+    material.metallic = 0.0
     material.faceCulling = .none
     root.addChild(ModelEntity(mesh: try MeshResource(from: mesh), materials: [material]))
 
