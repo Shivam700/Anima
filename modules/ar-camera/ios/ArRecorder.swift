@@ -12,6 +12,7 @@ final class ArRecorder {
   private let input: AVAssetWriterInput
   private let adaptor: AVAssetWriterInputPixelBufferAdaptor
   private let audioInput: AVAssetWriterInput?
+  private let audioFormat: AVAudioFormat?
   private let queue = DispatchQueue(label: "anima.ar-recorder")
   private var textureCache: CVMetalTextureCache?
   private var scaler: MPSImageBilinearScale?
@@ -47,12 +48,14 @@ final class ArRecorder {
       kCVPixelBufferMetalCompatibilityKey as String: true,
     ])
     writer.add(input)
+    self.audioFormat = audioFormat
     if let audioFormat {
       let audio = AVAssetWriterInput(mediaType: .audio, outputSettings: [
         AVFormatIDKey: kAudioFormatMPEG4AAC,
         AVSampleRateKey: audioFormat.sampleRate,
         AVNumberOfChannelsKey: min(Int(audioFormat.channelCount), 2),
-        AVEncoderBitRateKey: 96_000,
+        // Less for a low-quality microphone, which can't have as much.
+        AVEncoderBitRateKey: min(96_000, Int(audioFormat.sampleRate) * 4),
       ])
       audio.expectsMediaDataInRealTime = true
       if writer.canAdd(audio) { writer.add(audio); audioInput = audio } else { audioInput = nil }
@@ -108,7 +111,10 @@ final class ArRecorder {
   // A microphone buffer (audio thread). Copied straight away; written once the video has started,
   // on the same clock as the frames.
   func appendAudio(_ pcm: AVAudioPCMBuffer, _ time: AVAudioTime) {
-    guard let audioInput, !finished, time.isHostTimeValid else { return }
+    // Another microphone took over mid-take: its sound can't go on the same track, and trying would
+    // lose the take.
+    guard let audioInput, !finished, time.isHostTimeValid,
+          pcm.format.sampleRate == audioFormat?.sampleRate, pcm.format.channelCount == audioFormat?.channelCount else { return }
     let seconds = AVAudioTime.seconds(forHostTime: time.hostTime)
     guard let sample = Self.sampleBuffer(pcm) else { return }
     queue.async {

@@ -140,6 +140,15 @@ export default function CameraScreen() {
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [status, setStatus] = useState('');
+  // The microphone can't be used right now (a call, another app). It is tried again by itself, and
+  // on a tap: `voicePaused` turns listening off for a moment.
+  const [voiceDown, setVoiceDown] = useState(false);
+  const [voicePaused, setVoicePaused] = useState(false);
+  useEffect(() => {
+    if (!voicePaused) return;
+    const timer = setTimeout(() => setVoicePaused(false), 150);
+    return () => clearTimeout(timer);
+  }, [voicePaused]);
   const transcript = useRef({ segment: -1, used: 0, text: '' });
   const lastCommand = useRef({ key: '', at: 0 });
   // Words that may go on ("give me a fire…"), held back briefly for the rest.
@@ -270,8 +279,11 @@ export default function CameraScreen() {
       // Voice commands, the same as Live FX's, the whole time the camera is open (recording too):
       // "Hey Anima, put on the mask that Shiv made", "place the red mug on my face", "remove the
       // mask", "flip the camera", "action", "cut".
-      listening: isFocused,
+      listening: isFocused && !voicePaused,
       onState: (state) => {
+        if (__DEV__) console.log(`[voice] ${state}`);
+        if (state.startsWith('listening')) setVoiceDown(false);
+        else if (state === 'unavailable' || state.startsWith('error')) setVoiceDown(true);
         if (state === 'denied') setStatus('Allow the microphone, or tap the words to start.');
       },
       onText: (text, segment) => {
@@ -882,6 +894,19 @@ export default function CameraScreen() {
         <PromptText />
       </Animated.View>
 
+      {voiceDown && (
+        <Pressable
+          onPress={() => setVoicePaused(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Voice isn't available right now. Tap to try again."
+          hitSlop={8}
+          style={({ pressed }) => [styles.voiceDown, { top: insets.top + 48 }, pressed && styles.pressed]}>
+          <ThemedText type="caption" style={styles.status} accessibilityLiveRegion="polite">
+            Voice isn’t available right now. Tap to try again.
+          </ThemedText>
+        </Pressable>
+      )}
+
       {/* First time: what to say. */}
       {showPrompt && (
         <Pressable
@@ -1117,6 +1142,14 @@ const styles = StyleSheet.create({
     fontSize: 24,
     lineHeight: 30,
     textAlign: 'center',
+  },
+  voiceDown: {
+    position: 'absolute',
+    alignSelf: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 20,
+    backgroundColor: 'rgba(0, 0, 0, 0.6)',
   },
   statusRow: {
     position: 'absolute',
