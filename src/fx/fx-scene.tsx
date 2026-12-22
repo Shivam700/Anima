@@ -18,7 +18,7 @@ export function useFxScene(
     supported: false,
     stats: null as FxStats | null,
     throwFireball: async () => {},
-    startRecording: async () => {},
+    startRecording: async (): Promise<boolean | undefined> => undefined,
     stopRecording: async (): Promise<string> => {
       throw new Error('Live FX needs an iPhone.');
     },

@@ -769,7 +769,8 @@ export default function CameraScreen() {
       return;
     }
     try {
-      await startRecording();
+      const sound = await startRecording();
+      if (sound === false) setStatus('Recording without sound: the microphone isn’t available.');
       // Clips stop on their own at 15 seconds.
       take.current = { started: Date.now(), stopping: false, limit: setTimeout(() => void stop(), MAX_SECONDS * 1000) };
       setElapsed(0);

@@ -222,15 +222,18 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   // Why the last take failed (for the dev stats); empty when it worked.
   private var recorderProblem = ""
 
-  func startRecording() throws {
+  // Returns whether the recording has sound.
+  func startRecording() throws -> Bool {
     let size = CGSize(width: bounds.width * contentScaleFactor, height: bounds.height * contentScaleFactor)
     // Sound: the microphone (already on for voice commands, or started now).
     listener.startCapture()
-    let next = try ArRecorder(sourceSize: size, audioFormat: listener.audioFormat)
+    let sound = listener.audioFormat
+    let next = try ArRecorder(sourceSize: size, audioFormat: sound)
     listener.onAudio = { buffer, time in next.appendAudio(buffer, time) }
     recorderLock.lock()
     recorder = next
     recorderLock.unlock()
+    return sound != nil
   }
 
   // Calls back with the finished .mp4, or nil if nothing was recorded.
