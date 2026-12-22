@@ -369,6 +369,6 @@ final class StrokeSuit: StrokeWearing {
       sheet.restoreGState()
     }
     let low = spots.reduce(SIMD2<Float>(1, 1)) { simd_min($0, $1) }, high = spots.reduce(SIMD2<Float>(0, 0)) { simd_max($0, $1) }
-    return sheet.makeImage().map { Paint(picture: $0, spots: spots, box: SIMD4(low, high)) }
+    return sheet.makeImage().map { Paint(picture: $0, spots: spots, box: SIMD4(lowHalf: low, highHalf: high)) }
   }
 }
