@@ -291,8 +291,8 @@ export default function CreateScreen() {
   const titleDrop = entrance.interpolate({ inputRange: [0, 1], outputRange: [-(insets.top + 52), 0] });
 
   // The Add card turns into the picked photo straight away (the Add card moves one place along).
-  // Meanwhile the image service cuts the object out of it, so it works as a prop in the camera,
-  // and names it for voice ("Hey Anima, place the red mug in my hand").
+  // Meanwhile the object is cut out of it, on the phone, so it works as a prop in the camera, and
+  // the image service names it for voice ("Hey Anima, place the red mug in my hand").
   async function addProps() {
     setStatus('');
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -314,7 +314,7 @@ export default function CreateScreen() {
           setProps((existing) => [...existing, clean.uri]);
           // Named for voice; asked again if the cut-out came back without a name.
           const name = clean.name || (await nameProp(clean.uri).catch(() => ''));
-          setStatus(name ? sayHint(name) : 'Added to your props.');
+          setStatus(name ? sayHint(name) : 'Added to your props. Tap its three dots to name it for voice.');
         } catch (problem) {
           // Kept as it is rather than lost, and still named for voice.
           setProps((existing) => [...existing, photo.uri]);

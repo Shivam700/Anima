@@ -13,8 +13,8 @@ storyboard of shots.
 The app has three tabs, with a custom glass tab bar (`src/components/route-tab-bar.tsx`):
 
 - **Collection** (`src/app/(tabs)/create.tsx` → `src/components/create-screen.tsx`): the
-  Midianga painting with a drawer of props over it. "Add prop" sends a photo to the cut-out
-  service and names it for voice. "Describe" makes a prop from words.
+  Midianga painting with a drawer of props over it. "Add prop" cuts the object out
+  of a photo, on the phone, and names it for voice. "Describe" makes a prop from words.
 - **Camera** (`src/app/(tabs)/camera.tsx`): the AR camera. It opens on the person as they
   are; the avatar comes on only when asked for ("put on the fire character"). It has a voice-driven
   shutter, a 15 s countdown, a props drawer, pinning, and the camera flip. The voice commands live
@@ -58,8 +58,8 @@ the Camera tab's top left.
   - The JS side is `src/fx/fx-scene.ios.tsx` (`useFxScene`).
 - **AI services**, called from the API routes:
   - **Replicate:** Google **Nano Banana** cuts a photographed prop out onto black
-    (`/api/cutout`). **Gemini 3 Flash** names it for voice. **FLUX Schnell** makes described
-    images (`/api/generate`). **TRELLIS** turns a prop into a 3D Gaussian splat (`/api/splat`).
+    (`/api/cutout`), only when the phone's own cut-out (`CutOut.swift`) finds no object.
+    **Gemini 3 Flash** names it for voice. **FLUX Schnell** makes described images (`/api/generate`). **TRELLIS** turns a prop into a 3D Gaussian splat (`/api/splat`).
     **Nano Banana Pro** redrew the character into an A-pose (`scripts/make-fire-pose.mjs`).
   - **fal:** FLUX Kontext for style-referenced images, and FLUX video edit for "make it real"
     (`/api/make-real`).
