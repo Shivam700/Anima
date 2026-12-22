@@ -41,12 +41,15 @@ final class Fireball {
   private var stage = Stage.idle
   private var clock = 0.0  // seconds into this stage
   private var wanted = false
-  // Where the ball belongs now; nil while there is no hand (or face) to put it by.
+  // Where the ball belongs: in the hand, or where the hand was last seen. nil before the first hand.
   private var place: SIMD3<Float>?
+  private var inHand = false
+  private var away = 0.0  // seconds since the hand was lost
   private var scale: Float = 1
   private var path: (from: SIMD3<Float>, over: SIMD3<Float>, to: SIMD3<Float>) = (.zero, .zero, .zero)
 
   static let radius: Float = 0.042  // metres
+  private static let headWidth: Float = 0.2  // metres, with the hair
   private static let lampStrength: Float = 3000  // lumens; a guess until seen on a phone
   private static let flight = 0.75  // seconds
   // Loading and colouring take a moment, so they happen here; one at a time, in order.
@@ -94,33 +97,63 @@ final class Fireball {
     if stage == .hold { go(.out) } else if stage == .ignite { go(.idle) }
   }
 
-  // Where the hand holds it, for every camera frame with a hand (or the face, when there is none).
+  // Where the hand holds it, for every camera frame with a hand.
   func hold(at position: SIMD3<Float>, scale: Float) {
     place = position
     self.scale = scale
+    inHand = true
+    away = 0
   }
 
-  func lost() { place = nil }
+  // No hand to be in: it dies down where it was, and lights again when a hand comes back.
+  func lost() { inHand = false }
 
-  // "Throw it": high up on the hand's own side of the picture, bursting there. Never across to the
-  // other side: that is past the face. High is the real world's, also when the phone is held sideways.
-  func launch() {
-    // Just told to go out counts too: the app takes the fireball off as it throws it.
-    guard let arView, stage == .ignite || stage == .hold || stage == .out, let from = place else { return }
+  // "Throw it": high up on the hand's own side, bursting there, clear of the face when one is seen.
+  // High is the real world's, also when the phone is held sideways.
+  func launch(clearOf face: SIMD3<Float>? = nil) {
+    // Just told to go out counts too: the app takes the fireball off as it throws it. So does a hand
+    // that was lost a moment ago: a throwing hand moves fast, and the words are heard late.
+    guard let arView, let from = place, away < 2, stage != .fly, stage != .burst else { return }
+    guard stage != .idle || (wanted && material != nil), let start = arView.project(from) else { return }
     wanted = false
-    let size = arView.bounds.size
-    guard let screen = arView.project(from) else { return }
+    let size = arView.bounds.size, eye = arView.cameraTransform
     let sky = FaceHandFx.sky(in: arView), side = CGPoint(x: -sky.y, y: sky.x)
+    // Screen points are measured from the picture's middle, along `side` and `sky`.
+    func along(_ d: CGPoint, _ p: CGPoint) -> CGFloat { (p.x - size.width / 2) * d.x + (p.y - size.height / 2) * d.y }
     // How far the picture reaches along a direction.
     func reach(_ d: CGPoint) -> CGFloat { abs(d.x) * size.width + abs(d.y) * size.height }
-    let fromMiddle = (screen.x - size.width / 2) * side.x + (screen.y - size.height / 2) * side.y
-    let high = reach(sky) * 0.3, over = reach(side) * (fromMiddle < 0 ? -0.2 : 0.2)
-    let target = CGPoint(x: size.width / 2 + sky.x * high + side.x * over, y: size.height / 2 + sky.y * high + side.y * over)
-    guard let ray = arView.ray(through: target) else { return }
-    let distance = simd_distance(from, ray.origin)
-    let to = ray.origin + simd_normalize(ray.direction) * distance
-    // Lobbed: over a point above the middle of the way.
-    path = (from, (from + to) / 2 + [0, simd_distance(from, to) * 0.35, 0], to)
+    // How big something is on screen at a place.
+    func points(_ metres: Float, at p: SIMD3<Float>) -> CGFloat {
+      guard let a = arView.project(p), let b = arView.project(p + eye.rotation.act([metres, 0, 0])) else { return 0 }
+      return hypot(b.x - a.x, b.y - a.y)
+    }
+    let distance = simd_distance(from, eye.translation)
+    func world(_ across: CGFloat, _ height: CGFloat) -> SIMD3<Float>? {
+      let p = CGPoint(x: size.width / 2 + side.x * across + sky.x * height, y: size.height / 2 + side.y * across + sky.y * height)
+      return arView.ray(through: p).map { $0.origin + simd_normalize($0.direction) * distance }
+    }
+
+    let hand = along(side, start), low = along(sky, start), high = reach(sky) * 0.3
+    var out: CGFloat = hand < 0 ? -1 : 1  // which way along `side`
+    var over = max(reach(side) * 0.2, abs(hand))
+    var handIsClear = true
+    if let face, let spot = arView.project(face) {
+      let middle = along(side, spot), head = points(Self.headWidth / 2, at: face)
+      // Off the side of the face the hand is on; from right in front of it, the side with more room.
+      out = abs(hand - middle) > head * 0.4 ? (hand < middle ? -1 : 1) : (middle > 0 ? -1 : 1)
+      handIsClear = out * (hand - middle) > head + points(Self.radius * scale, at: from)
+      over = max(reach(side) * 0.2, out * hand, out * middle + head + points(Self.radius * scale * 2.6, at: from))
+    }
+    over = out * min(over, reach(side) * 0.4)  // in the picture
+    guard let to = world(over, high) else { return }
+    if handIsClear {
+      // Lobbed: over a point above the middle of the way.
+      path = (from, (from + to) / 2 + [0, simd_distance(from, to) * 0.35, 0], to)
+    } else {
+      // In front of the face: out to the side first, then up past it.
+      guard let turn = world(over, low) else { return }
+      path = (from, turn, to)
+    }
     go(.fly)
   }
 
@@ -129,9 +162,9 @@ final class Fireball {
   func tick(_ seconds: Double) {
     guard material != nil else { return }
     clock += seconds
-    if stage == .idle, wanted, place != nil { go(.ignite) }
-    // The hand went away with it: gone, and lit afresh when a hand comes back.
-    if place == nil, stage == .ignite || stage == .hold || stage == .out { go(.idle) }
+    if !inHand { away += seconds }
+    if stage == .idle, wanted, inHand { go(.ignite) }
+    if !inHand { if stage == .hold { go(.out) } else if stage == .ignite { go(.idle) } }
     if let clip = book.clips[stage.rawValue], clock * book.fps >= Double(clip.count) {
       if stage == .ignite { go(.hold) } else if stage == .out || stage == .burst { go(.idle) }
     }

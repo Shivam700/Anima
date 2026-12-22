@@ -269,7 +269,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     }
   }
 
-  func throwFireball() { fire?.launch() }
+  func throwFireball() { fire?.launch(clearOf: fx?.face ?? outgoing?.face) }
 
   private func swapEffects() {
     updateFire()

@@ -11,8 +11,8 @@ import Vision
 //   face, its eyes are found (Vision) and lined up with the real eyes; eye holes are cut so the
 //   person's eyes show through.
 // - "fireball": Apple's hand-pose model (Vision) finds the open hand; the fireball (Fireball.swift)
-//   floats just above the palm, placed in 3D at the hand's real distance. Without a hand in view
-//   it floats beside the face.
+//   rests on the palm, placed in 3D at the hand's real distance. Without a hand in view it dies down,
+//   and lights again when a hand comes back.
 // - "prop": a prop picture (Jamie's Props tab, or picked in Live FX) held in the hand like the
 //   fireball, standing up from the palm and always facing the camera.
 // - "shirt": artwork (the user's, or the fire artwork) worn on the T-shirt. Placed from the face
@@ -830,8 +830,6 @@ final class FaceHandFx {
     ball.isEnabled = true
   }
 
-  // Every rendered frame: without a hand in view, the fireball floats beside the face (bobbing a
-  // little) until a hand comes up again; with no face either, it hides.
   // What the face mask is doing, for the dev stats.
   var maskState: String {
     if rear {
@@ -842,6 +840,14 @@ final class FaceHandFx {
     return "root \(faceRoot == nil ? "none" : (anchored ? "anchored" : "not anchored")), model \(maskModel.model == nil ? "none" : "set"), parent \(maskModel.parent == nil ? "none" : "yes"), \(uvRange)"
   }
 
+  // Where the face is in the world, while it is seen.
+  var face: SIMD3<Float>? {
+    guard CACurrentMediaTime() - max(lastFaceSeen, lastRearFace) < 1 else { return nil }
+    if rear { return rearPoints.map { $0.reduce(.zero, +) / Float($0.count) } }
+    return faceRoot?.position(relativeTo: nil)
+  }
+
+  // Every rendered frame: what was in the hand goes away when no hand is in view.
   func tick() {
     frames += 1
     if rear, rearModel.isEnabled, CACurrentMediaTime() - lastRearFace > 0.4 { rearModel.isEnabled = false }
@@ -849,8 +855,9 @@ final class FaceHandFx {
     guard showBall else { return }
     let now = CACurrentMediaTime()
     guard now - lastHandSeen > 0.35 else { return }
-    // A prop picture is only ever in the hand: it goes away with the hand (the fireball waits by the face).
-    guard !holdingProp, let root = faceRoot, now - lastFaceSeen < 0.5 else {
+    // The fireball and a prop picture are only ever in the hand: they go away with it. (The fireball
+    // made of particles waits by the face.)
+    guard fire == nil, !holdingProp, let root = faceRoot, now - lastFaceSeen < 0.5 else {
       ball.isEnabled = false
       fire?.lost()
       return
@@ -865,7 +872,6 @@ final class FaceHandFx {
     }
     ball.position = ballPosition!
     ball.scale = [0.85, 0.85, 0.85]
-    fire?.hold(at: ballPosition!, scale: 0.85)
     faceCamera()
     ball.isEnabled = true
   }
