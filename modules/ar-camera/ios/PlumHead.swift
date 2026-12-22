@@ -106,13 +106,20 @@ final class PlumHead {
       if let threshold = material.opacityThreshold, threshold > 0 {
         layers += 1
         height = min(1, threshold / 0.98)
+        // What passes the threshold is still blended by its opacity, so short hairs would be see-through.
+        // Scaled up so that a hair just tall enough for this layer is already solid.
+        if case .transparent(let hairs) = material.blending, let picture = hairs.texture {
+          material.blending = .transparent(opacity: .init(scale: 0.99 / threshold, texture: picture))
+          material.opacityThreshold = 0.98
+        }
+        if #available(iOS 18.0, *) { material.writesDepth = true }
       } else if material.roughness.scale > 0.9 {
         height = 0  // the skin under the fur
       } else {
         material.clearcoat = .init(floatLiteral: 1)  // eyes, nose and horns
       }
       if let height {
-        material.baseColor.tint = UIColor(white: CGFloat(min(1, 0.5 + 0.56 * pow(height, 0.8))), alpha: 1)
+        material.baseColor.tint = UIColor(white: CGFloat(min(1, 0.68 + 0.36 * pow(height, 0.8))), alpha: 1)
       }
       return material
     }
@@ -185,7 +192,7 @@ final class PlumHead {
     let side = simd_cross([0, 1, 0], toCamera)
     let from = toCamera * 0.9 + [0, 0.9, 0] - side * 0.5
     key.orientation = simd_quatf(from: [0, 0, -1], to: -simd_normalize(from))
-    key.light.intensity = 1500 * min(2, max(0.4, Float(light?.ambientIntensity ?? 1000) / 1000))
+    key.light.intensity = 2200 * min(2, max(0.4, Float(light?.ambientIntensity ?? 1000) / 1000))
   }
 
   // Ears trail behind the head's own movement, whichever way up the phone is.
@@ -219,20 +226,28 @@ final class PlumHead {
 
     // Modelled with its lips a little apart: the first angle closes them.
     turn("jaw", -0.135 + 0.36 * min(1, value(.jawOpen) * 1.5))
-    let smile = (value(.mouthSmileLeft) + value(.mouthSmileRight)) / 2, pucker = value(.mouthPucker)
+    // A little bigger than life, like a drawn character.
+    let smile = min(1.3, (value(.mouthSmileLeft) + value(.mouthSmileRight)) * 0.85), pucker = min(1, value(.mouthPucker) * 1.4)
+    // Both lids move together unless it is clearly a wink: a face turned aside reads them unevenly.
+    // Eyes half closed by a smile still read as open.
+    func closed(_ blink: Float) -> Float { min(1, max(0, (blink - 0.35) / 0.3)) }
+    var shutLeft = closed(value(.eyeBlinkLeft)), shutRight = closed(value(.eyeBlinkRight))
+    if abs(value(.eyeBlinkLeft) - value(.eyeBlinkRight)) < 0.4 {
+      shutLeft = closed((value(.eyeBlinkLeft) + value(.eyeBlinkRight)) / 2)
+      shutRight = shutLeft
+    }
     // ARKit's left is the person's own left: +x in the face's space, and in Plum's.
     func half(_ side: String, _ out: Float, outer: ARFaceAnchor.BlendShapeLocation, down: ARFaceAnchor.BlendShapeLocation,
-              blink: ARFaceAnchor.BlendShapeLocation, lookDown: ARFaceAnchor.BlendShapeLocation, lookUp: ARFaceAnchor.BlendShapeLocation, lookSide: Float) {
+              shut: Float, lookDown: ARFaceAnchor.BlendShapeLocation, lookUp: ARFaceAnchor.BlendShapeLocation, lookSide: Float) {
       move("smile" + side, [out * (0.009 * smile - 0.014 * pucker), 0.012 * smile, -0.006 * smile])
-      move("brow" + side, [0, 0.014 * (value(.browInnerUp) * 0.6 + value(outer) * 0.7 - value(down) * 0.8), 0])
-      // Eyes half closed by a smile still read as open.
-      let shut = min(1, max(0, (value(blink) - 0.35) / 0.3)), squint = smile * 0.1 + 0.02
+      move("brow" + side, [0, 0.022 * (value(.browInnerUp) * 0.6 + value(outer) * 0.7 - value(down) * 0.8), 0])
+      let squint = smile * 0.08 + 0.02
       turn("lid" + side, 1.64 * min(1, shut + squint * (1 - shut)))
       turn("eye" + side, 0.35 * (value(lookDown) - value(lookUp)), 0.35 * lookSide)
     }
-    half("L", 1, outer: .browOuterUpLeft, down: .browDownLeft, blink: .eyeBlinkLeft, lookDown: .eyeLookDownLeft, lookUp: .eyeLookUpLeft,
+    half("L", 1, outer: .browOuterUpLeft, down: .browDownLeft, shut: shutLeft, lookDown: .eyeLookDownLeft, lookUp: .eyeLookUpLeft,
          lookSide: value(.eyeLookOutLeft) - value(.eyeLookInLeft))
-    half("R", -1, outer: .browOuterUpRight, down: .browDownRight, blink: .eyeBlinkRight, lookDown: .eyeLookDownRight, lookUp: .eyeLookUpRight,
+    half("R", -1, outer: .browOuterUpRight, down: .browDownRight, shut: shutRight, lookDown: .eyeLookDownRight, lookUp: .eyeLookUpRight,
          lookSide: value(.eyeLookInRight) - value(.eyeLookOutRight))
     for (side, ear) in [("L", ears.left.at), ("R", ears.right.at)] {
       turn("ear" + side, ear.x, ear.y, ear.z)
