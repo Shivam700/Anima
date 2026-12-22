@@ -27,31 +27,6 @@ export type Panel = {
   video?: string;
   note: string;
   takes: Take[];
-  // How the panel plays in the cut; missing means the defaults. Kept apart from the takes so
-  // switching the main take keeps the edit.
-  edit?: PanelEdit;
-};
-
-export type Transition = 'cut' | 'fade' | 'dissolve' | 'wipe';
-export type PanelEdit = {
-  // Seconds the panel stays on screen, before speed.
-  length: number;
-  speed: number;
-  // A film look id from the camera, or null for none.
-  look: string | null;
-  zoom: number;
-  flipped: boolean;
-  // How this panel comes in from the one before.
-  transition: Transition;
-};
-
-export const DEFAULT_EDIT: PanelEdit = {
-  length: 3,
-  speed: 1,
-  look: null,
-  zoom: 1,
-  flipped: false,
-  transition: 'cut',
 };
 
 type Studio = {

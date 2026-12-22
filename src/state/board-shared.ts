@@ -1,6 +1,6 @@
 import type { ImageProps } from 'expo-image';
 
-import type { Panel, PanelEdit } from '@/state/studio';
+import type { Panel } from '@/state/studio';
 
 // What the Storyboard tab saves. Each take's picture is stored by key (a file name on iPhone,
 // a blob id in the browser); `main` says which take the reel shows. `video` is the clip the take
@@ -9,7 +9,6 @@ export type SavedTake = { id: string; image: string; time: number | null; video?
 export type SavedPanel = {
   id: string;
   note: string;
-  edit?: PanelEdit;
   main: number;
   takes: SavedTake[];
 };
@@ -37,7 +36,7 @@ export function toSaved(panels: Panel[], keyOf: (uri: string) => string | undefi
       const video = take.video ? keyOf(take.video) : undefined;
       takes.push({ id: take.id, image, time: take.time, ...(video ? { video } : {}) });
     }
-    if (takes.length) saved.push({ id: panel.id, note: panel.note, edit: panel.edit, main, takes });
+    if (takes.length) saved.push({ id: panel.id, note: panel.note, main, takes });
   }
   return saved;
 }
@@ -60,7 +59,6 @@ export function fromSaved(saved: SavedPanel[], uriFor: (image: string) => string
       video: main.video,
       note: s.note,
       takes,
-      edit: s.edit,
     });
   }
   return panels;
