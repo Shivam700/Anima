@@ -438,7 +438,7 @@ export function findCommands(transcript: string, from: number, settled = false, 
     // Said right after something was asked for: "…my head", "on my shoulder", "and my knee".
     // The first one was done as it was heard; this is the rest of the sentence.
     if (start.bare && from > 0 && /^and\s/i.test(words) && !placeNext(words.slice(4)) && placesIn(words)) {
-      words = `${/\b(off|from)\b/i.test(words) ? 'take' : 'put'} ${words.slice(4)}`;
+      words = `${/\b(off|from)\b/i.test(words) ? 'remove' : 'put'} ${words.slice(4)}`;
     }
     if (start.verb) words = `${start.verb} ${words}`;
     const onlyPlace = start.bare && isOnlyPlace(words);
