@@ -42,6 +42,12 @@ example
 /ios
 /android
 modules/ar-camera/ios/assets/*.usdz
+# The fire character is part of the app (made by scripts/make-fire-model.mjs); its .glb is only a preview.
+!modules/ar-camera/ios/assets/fire-figure.usdz
+modules/ar-camera/ios/assets/*.glb
 
 # Live FX test takes and stats sent from the phone to the dev server
 fx-takes/
+
+# Splat avatar experiments
+/scratch-splat/

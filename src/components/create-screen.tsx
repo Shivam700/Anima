@@ -1,32 +1,37 @@
+import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
+import { LinearGradient } from 'expo-linear-gradient';
 import { router, useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActionSheetIOS, ActivityIndicator, Alert, Animated, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { sampleArtwork } from '@/avatar/sample-artwork';
-import { DEFAULT_STYLE, readStyle, type StyleValues } from '@/avatar/style';
-import { DescribeSheet } from '@/components/describe-sheet';
-import { RecordStage } from '@/components/record-stage';
+import { cleanUpProp, DescribeError, DescribeSheet, nameProp } from '@/components/describe-sheet';
+import { DescribeVoice } from '@/components/describe-voice';
+import { useEntrance } from '@/components/drop-in';
 import { Icon } from '@/components/icon';
+import { SplatView } from '@/components/splat-view';
 import { ThemedText } from '@/components/themed-text';
-import { TickSlider } from '@/components/ui';
 import { BOX, INK, LINE, PAPER, WirePill } from '@/components/wire';
-import { Colors, Gutter, MaxContentWidth, Spacing, TabBarSpace } from '@/constants/theme';
-import { forgetArt, saveArt } from '@/fx/saved-art';
+import { Colors, DisplayFont, Gutter, MaxContentWidth, Spacing, TabBarSpace } from '@/constants/theme';
+import { makeSplat } from '@/props/make-splat';
+import { forgetArt, namesOf, saveArt } from '@/fx/saved-art';
 import { useStudio } from '@/state/studio';
 
 // Saves the picture where Live FX keeps its art, then opens Live FX holding (prop) or wearing
 // (art) it. The saved file:// path is passed, not the picture: generated ones are megabytes.
+// What to say for a newly named prop.
+function sayHint(name: string) {
+  return `Added “${name}”. Say “Hey Anima, put the ${name} on my face”.`;
+}
+
 async function openInLiveFx(uri: string, as: 'prop' | 'art') {
   const saved = await saveArt(uri, as === 'prop' ? 'fx-props' : 'fx-art');
   router.push({ pathname: '/fx', params: { [as]: saved } });
 }
 
-const MAX_ART = 4;
-const MIN_ART = 3;
 
 const CARD_W = 100;
 const CARD_H = 124;
@@ -34,21 +39,6 @@ const CARD_H = 124;
 const SOFT_CARD = '#1C1C1E';
 const SOFT_FRAME = '#2C2C2E';
 const MUTED = '#8E8E93';
-
-// Where each added artwork floats around the figure, like tags on a model.
-const CHIP_SPOTS = [
-  { left: '10%', top: '20%' },
-  { right: '10%', top: '44%' },
-  { left: '12%', top: '66%' },
-  { right: '12%', top: '14%' },
-] as const;
-
-const SECTIONS = [
-  { key: 'character', label: 'Character' },
-  { key: 'props', label: 'Props' },
-  { key: 'set', label: 'Set' },
-] as const;
-type Section = (typeof SECTIONS)[number]['key'];
 
 const LIBRARY = {
   props: {
@@ -82,7 +72,8 @@ function DescribeCard({ onPress }: { onPress: () => void }) {
 }
 
 // Props and sets: a large preview of the chosen drawing over a row of soft cards.
-function Library({
+// Not on a screen yet; kept for when Props and Setting get their own.
+export function Library({
   kind,
   items,
   setItems,
@@ -91,11 +82,35 @@ function Library({
   items: string[];
   setItems: (update: (current: string[]) => string[]) => void;
 }) {
+  const { splats, addSplat, removeSplat } = useStudio();
   const [selected, setSelected] = useState(0);
   const [describing, setDescribing] = useState(false);
+  // Props being turned into 3D splats, and the last thing that went wrong doing it.
+  const [making, setMaking] = useState<string[]>([]);
+  const [failed, setFailed] = useState<{ uri: string; message: string } | null>(null);
+  const [flat, setFlat] = useState(false);
   const copy = LIBRARY[kind];
   const index = Math.min(selected, items.length - 1);
   const current = items[index];
+  const splat = kind === 'props' && current ? splats[current] : undefined;
+  const busy = !!current && making.includes(current);
+  const problem = failed && failed.uri === current ? failed.message : '';
+
+  async function makeThreeD(uri: string) {
+    setFailed(null);
+    setFlat(false);
+    setMaking((list) => [...list, uri]);
+    try {
+      addSplat(uri, await makeSplat(uri));
+    } catch (error) {
+      setFailed({
+        uri,
+        message: error instanceof Error ? error.message : 'The 3D prop could not be made.',
+      });
+    } finally {
+      setMaking((list) => list.filter((u) => u !== uri));
+    }
+  }
 
   async function add() {
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -110,6 +125,7 @@ function Library({
 
   function remove(uri: string) {
     setItems((existing) => existing.filter((item) => item !== uri));
+    removeSplat(uri);
     if (kind === 'props') void forgetArt(uri, 'fx-props').catch(() => {});
     setSelected((i) => Math.max(0, i - 1));
   }
@@ -119,12 +135,20 @@ function Library({
       <View style={styles.stage}>
         {current ? (
           <View style={[styles.preview, kind === 'set' ? styles.previewSet : styles.previewProp]}>
-            <Image
-              source={{ uri: current }}
-              style={StyleSheet.absoluteFill}
-              contentFit={kind === 'set' ? 'cover' : 'contain'}
-              accessibilityLabel={`${copy.noun} ${index + 1}`}
-            />
+            {splat && !flat ? (
+              <SplatView
+                uri={splat}
+                style={StyleSheet.absoluteFill}
+                accessibilityLabel={`${copy.noun} ${index + 1} in 3D`}
+              />
+            ) : (
+              <Image
+                source={{ uri: current }}
+                style={StyleSheet.absoluteFill}
+                contentFit={kind === 'set' ? 'cover' : 'contain'}
+                accessibilityLabel={`${copy.noun} ${index + 1}`}
+              />
+            )}
           </View>
         ) : (
           <>
@@ -144,19 +168,38 @@ function Library({
         <ThemedText type="caption" style={styles.count}>
           {items.length} {items.length === 1 ? copy.noun : `${copy.noun}s`}
         </ThemedText>
-        {current ? (
-          <View style={styles.pillGroup}>
-            {kind === 'props' && (
-              <WirePill icon="sparkles" onPress={() => void openInLiveFx(current, 'prop').catch(() => {})}>
-                Use in Live FX
+        <View style={styles.pillGroup}>
+          {kind === 'props' && current ? (
+            splat ? (
+              <WirePill icon="cube" selected={!flat} onPress={() => setFlat((f) => !f)}>
+                3D
               </WirePill>
-            )}
+            ) : (
+              <WirePill icon="cube" disabled={busy} onPress={() => makeThreeD(current)}>
+                {busy ? 'Making 3D…' : 'Make 3D'}
+              </WirePill>
+            )
+          ) : null}
+          {kind === 'props' && current ? (
+            <WirePill icon="sparkles" onPress={() => void openInLiveFx(current, 'prop').catch(() => {})}>
+              Use in Live FX
+            </WirePill>
+          ) : null}
+          {current ? (
             <WirePill icon="close" onPress={() => remove(current)}>
               Remove
             </WirePill>
-          </View>
-        ) : null}
+          ) : null}
+        </View>
       </View>
+      {busy || problem ? (
+        <ThemedText
+          type="caption"
+          accessibilityLiveRegion="polite"
+          style={[styles.splatNote, problem && !busy ? styles.splatProblem : null]}>
+          {busy ? 'Building a 3D version. This takes about a minute.' : problem}
+        </ThemedText>
+      ) : null}
 
       <ScrollView
         horizontal
@@ -205,300 +248,546 @@ function Library({
         onCreated={(uri) => {
           setSelected(items.length);
           setItems((existing) => [...existing, uri]);
+          // A described prop goes straight on to 3D, and is named for voice.
+          if (kind === 'props') {
+            makeThreeD(uri);
+            void nameProp(uri).catch(() => '');
+          }
         }}
       />
     </>
   );
 }
 
+// Midianga, the fire character, and the props it can hold. From the Figma "Artwork" board
+// (393 x 852): the painting fills the top under its name; the props sit on a glass sheet below in
+// two staggered columns. Scrolling up lifts the sheet all the way to the top to show more props;
+// scrolling back down lowers it again.
 export default function CreateScreen() {
   const insets = useSafeAreaInsets();
-  const { artworks, setArtworks, overrides, setOverrides, props, setProps, sets, setSets } =
-    useStudio();
-  const [section, setSection] = useState<Section>('character');
+  const { width, height } = useWindowDimensions();
+  const { props, setProps, removeSplat } = useStudio();
   const [describing, setDescribing] = useState(false);
   const isFocused = useIsFocused();
   const [status, setStatus] = useState('');
-  const [showStyle, setShowStyle] = useState(false);
+  // Each prop picture's height over width, once it has loaded: its card is sized to fit it.
+  const [ratios, setRatios] = useState<Record<string, number>>({});
+  const [scrollY] = useState(() => new Animated.Value(0));
+  // Photos being cleaned up into props: shown on the Add card's place while it happens.
+  const [adding, setAdding] = useState<{ id: string; uri: string; ratio?: number }[]>([]);
 
-  const samples = artworks.map((a) => a.sample);
-  const analysed = useMemo(
-    () => (samples.length ? readStyle(samples) : DEFAULT_STYLE),
-    // The samples are immutable, so the list of artworks identifies them.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [artworks],
-  );
-  const style = { ...analysed, ...overrides };
+  // Board measurements, scaled to this screen.
+  const scale = width / BOARD_W;
+  const sheetTop = Math.round(height * (SHEET_TOP / BOARD_H));
+  const lifted = Math.max(0, sheetTop - insets.top);
+  const columnWidth = (Math.min(width, MaxContentWidth) - SHEET_PAD * 2 - COLUMN_GAP) / 2;
+  // The name fades as the sheet rises over it.
+  const nameOpacity = scrollY.interpolate({ inputRange: [0, 80], outputRange: [1, 0], extrapolate: 'clamp' });
 
-  async function addArtwork() {
+  // Opening the tab: the drawer bounces up from the bottom while the title drops down from under
+  // the Dynamic Island, both driven by the same spring so they move at the same rate.
+  const entrance = useEntrance(isFocused);
+  const drawerRise = entrance.interpolate({ inputRange: [0, 1], outputRange: [height - sheetTop, 0] });
+  const titleDrop = entrance.interpolate({ inputRange: [0, 1], outputRange: [-(insets.top + 52), 0] });
+
+  // The Add card turns into the picked photo straight away (the Add card moves one place along).
+  // Meanwhile the image service cuts the object out of it, so it works as a prop in the camera,
+  // and names it for voice ("Hey Anima, place the red mug in my hand").
+  async function addProps() {
     setStatus('');
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       allowsMultipleSelection: true,
-      selectionLimit: MAX_ART - artworks.length,
       quality: 0.8,
     });
     if (result.canceled) return;
-    try {
-      const added = await Promise.all(
-        result.assets.map(async ({ uri }) => ({
-          uri,
-          sample: await sampleArtwork(uri),
-        })),
+    const picked = result.assets.map((asset, i) => ({
+      id: `${Date.now()}-${i}`,
+      uri: asset.uri,
+      ratio: asset.width ? asset.height / asset.width : undefined,
+    }));
+    setAdding((current) => [...current, ...picked]);
+    await Promise.all(
+      picked.map(async (photo) => {
+        try {
+          const clean = await cleanUpProp(photo.uri);
+          setProps((existing) => [...existing, clean.uri]);
+          // Named for voice; asked again if the cut-out came back without a name.
+          const name = clean.name || (await nameProp(clean.uri).catch(() => ''));
+          setStatus(name ? sayHint(name) : 'Added to your props.');
+        } catch (problem) {
+          // Kept as it is rather than lost, and still named for voice.
+          setProps((existing) => [...existing, photo.uri]);
+          setStatus(
+            problem instanceof DescribeError
+              ? `${problem.message} Added the photo as it is.`
+              : 'Could not reach the image service, so the photo was added as it is.',
+          );
+          void nameProp(photo.uri).catch(() => '');
+        } finally {
+          setAdding((current) => current.filter((p) => p.id !== photo.id));
+        }
+      }),
+    );
+  }
+
+  // Every prop gets a voice name ("mask") as soon as it is in the collection, so "Hey Anima, put
+  // the mask on my face" finds it on the camera straight away. Props added before naming existed,
+  // or whose naming failed, are named here, one at a time.
+  // Each name shows under its prop (undefined while it is still being asked for).
+  const [names, setNames] = useState<Record<string, string | undefined>>({});
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      const saved = await namesOf(props, 'fx-props').catch(() => props.map(() => ''));
+      if (!alive) return;
+      setNames((current) => {
+        const next = { ...current };
+        props.forEach((uri, i) => {
+          if (saved[i]) next[uri] = saved[i];
+        });
+        return next;
+      });
+      for (const [i, uri] of props.entries()) {
+        if (!alive) return;
+        if (saved[i]) continue;
+        const name = await nameProp(uri).catch(() => '');
+        if (alive) setNames((current) => ({ ...current, [uri]: name }));
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [props]);
+
+  // The three dots on a prop: Delete.
+  function propMenu(uri: string, label: string) {
+    const title = label.replace(/\b\w/g, (c) => c.toUpperCase());
+    if (Platform.OS === 'ios') {
+      ActionSheetIOS.showActionSheetWithOptions(
+        { title, options: ['Delete', 'Cancel'], destructiveButtonIndex: 0, cancelButtonIndex: 1, userInterfaceStyle: 'dark' },
+        (index) => index === 0 && removeProp(uri),
       );
-      setArtworks((current) => [...current, ...added].slice(0, MAX_ART));
-      setOverrides(() => ({}));
-    } catch {
-      setStatus('One of those images could not be read. Try a JPEG or PNG.');
+    } else {
+      Alert.alert(title, undefined, [
+        { text: 'Delete', style: 'destructive', onPress: () => removeProp(uri) },
+        { text: 'Cancel', style: 'cancel' },
+      ]);
     }
   }
 
-  async function addDescribedArtwork(uri: string) {
-    try {
-      const sample = await sampleArtwork(uri);
-      setArtworks((current) => [...current, { uri, sample }].slice(0, MAX_ART));
-      setOverrides(() => ({}));
-    } catch {
-      setStatus('That drawing could not be read. Try describing it again.');
+  // Removed here and from Live FX (its saved copy), with any 3D version.
+  function removeProp(uri: string) {
+    setProps((existing) => existing.filter((item) => item !== uri));
+    removeSplat(uri);
+    void forgetArt(uri, 'fx-props').catch(() => {});
+  }
+
+  // The props, any being cleaned up, then Add and Describe (so a new prop takes the Add card's
+  // place), then numbered empty places; dealt left, right, left…
+  type Tile = {
+    key: string;
+    kind: 'add' | 'describe' | 'prop' | 'adding' | 'empty';
+    uri?: string;
+    number?: number;
+    ratio?: number;
+  };
+  const tiles: Tile[] = [
+    ...props.map((uri, i): Tile => ({ key: uri, kind: 'prop', uri, number: i + 1 })),
+    ...adding.map((photo): Tile => ({ key: photo.id, kind: 'adding', uri: photo.uri, ratio: photo.ratio })),
+    { key: 'add', kind: 'add' },
+    { key: 'describe', kind: 'describe' },
+  ];
+  for (let n = props.length + adding.length + 1; tiles.length < MIN_TILES; n++) {
+    tiles.push({ key: `empty-${n}`, kind: 'empty', number: n });
+  }
+  // A prop's card keeps the column's width and takes its picture's height (within limits); the
+  // other places alternate tall and short, as on the board.
+  function heightOf(tile: Tile, i: number) {
+    const ratio = tile.ratio ?? (tile.uri ? ratios[tile.uri] : undefined);
+    if (ratio) {
+      const inner = columnWidth - TILE_INSET;
+      return Math.max(columnWidth * 0.6, Math.min(columnWidth * 2.2, inner * ratio + TILE_INSET));
     }
+    return columnWidth * (i % 2 === 0 ? TALL : SHORT);
   }
+  // Each card goes into whichever column is shorter so far, so the two stay even.
+  const columns: { tile: Tile; height: number }[][] = [[], []];
+  const columnHeights = [0, 0];
+  tiles.forEach((tile, i) => {
+    const height = heightOf(tile, i);
+    const c = columnHeights[1] < columnHeights[0] ? 1 : 0;
+    columns[c].push({ tile, height });
+    columnHeights[c] += height + CARD_GAP;
+  });
 
-  // Removed here and from Live FX (its saved copy).
-  function removeArtwork(uri: string) {
-    setArtworks((current) => current.filter((a) => a.uri !== uri));
-    void forgetArt(uri).catch(() => {});
-    setOverrides(() => ({}));
+  function renderTile(tile: Tile, height: number) {
+    const style = [styles.tile, { height }];
+    if (tile.kind === 'add') {
+      return (
+        <Pressable
+          key={tile.key}
+          onPress={addProps}
+          accessibilityRole="button"
+          accessibilityLabel="Add a prop"
+          style={({ pressed }) => [style, styles.addTile, pressed && styles.pressed]}>
+          <View style={[styles.dropZone, styles.dropZoneStack]}>
+            <View style={styles.tileIcon}>
+              <Icon name="add" size={18} color={INK} />
+            </View>
+            <ThemedText style={styles.tileText}>Add Prop</ThemedText>
+          </View>
+        </Pressable>
+      );
+    }
+    if (tile.kind === 'describe') {
+      return (
+        <Pressable
+          key={tile.key}
+          onPress={() => setDescribing(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Describe a prop to make it"
+          style={({ pressed }) => [style, pressed && styles.pressed]}>
+          <View style={[styles.dropZone, styles.dropZoneStack]}>
+            <View style={styles.tileIcon}>
+              <Icon name="sparkles" size={18} color={INK} />
+            </View>
+            <ThemedText style={styles.tileText}>Describe</ThemedText>
+          </View>
+        </Pressable>
+      );
+    }
+    if (tile.kind === 'adding' && tile.uri) {
+      return (
+        <View key={tile.key} style={style} accessible accessibilityLabel="Cleaning up the photo into a prop">
+          <View style={styles.tileImage}>
+            <Image source={{ uri: tile.uri }} style={StyleSheet.absoluteFill} contentFit="contain" />
+            <View style={styles.cleaning}>
+              <ActivityIndicator color={INK} />
+              <ThemedText style={styles.cleaningText}>Cleaning up…</ThemedText>
+            </View>
+          </View>
+        </View>
+      );
+    }
+    if (tile.kind === 'prop' && tile.uri) {
+      const uri = tile.uri;
+      return (
+        <Pressable
+          key={tile.key}
+          onPress={() =>
+            void openInLiveFx(uri, 'prop').catch(() => setStatus('That prop could not be opened.'))
+          }
+          accessibilityRole="button"
+          accessibilityLabel={`${names[uri] || `Prop ${tile.number}`}, hold it in Live FX`}
+          style={({ pressed }) => [style, styles.propTile, pressed && styles.pressed]}>
+          <View style={[styles.tileImage, styles.propImage]}>
+            <Image
+              source={{ uri }}
+              style={StyleSheet.absoluteFill}
+              contentFit="contain"
+              onLoad={({ source }) => {
+                if (!source.width || ratios[uri]) return;
+                setRatios((current) => ({ ...current, [uri]: source.height / source.width }));
+              }}
+            />
+            {/* What to call it ("Hey Anima, put the mask on my face"), on the picture's bottom left. */}
+            <ThemedText style={styles.tileLabel} numberOfLines={1}>
+              {names[uri] === undefined ? 'Naming…' : names[uri] || `prop ${tile.number}`}
+            </ThemedText>
+          </View>
+          <Pressable
+            onPress={() => propMenu(uri, names[uri] || `prop ${tile.number}`)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={`More for ${names[uri] || `prop ${tile.number}`}`}
+            style={styles.tileMore}>
+            <Icon name="more" size={14} color="#FFFFFF" />
+          </Pressable>
+        </Pressable>
+      );
+    }
+    return (
+      <View key={tile.key} style={style}>
+        <View style={styles.dropZone}>
+          <ThemedText style={styles.tileText}>{tile.number}</ThemedText>
+        </View>
+      </View>
+    );
   }
-
-  function adjust(key: keyof StyleValues, value: number) {
-    setOverrides((current) => ({ ...current, [key]: value }));
-  }
-
-  // A recorded or uploaded clip goes straight to Animate, which wraps the artwork round you.
-  function animateClip(uri: string) {
-    router.push({ pathname: '/animate', params: { clip: uri } });
-  }
-
-  async function uploadClip() {
-    setStatus('');
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['videos'] });
-    if (!result.canceled) animateClip(result.assets[0].uri);
-  }
-
-  const emptySlots = Math.max(0, MAX_ART - artworks.length - 1);
 
   return (
     <View style={styles.root}>
       {isFocused && <StatusBar style="light" />}
-      <View
-        style={[
-          styles.page,
-          {
-            paddingTop: insets.top + Spacing.two,
-            paddingBottom: TabBarSpace + insets.bottom,
-          },
-        ]}>
-        <View style={styles.top}>
-          <ThemedText type="title" accessibilityRole="header" style={styles.title}>
-            Artwork
+
+      {/* Midianga, a little wider than the screen as on the board, darkened at the top for the title. */}
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <Image
+          source={MIDIANGA}
+          style={{
+            position: 'absolute',
+            left: -52 * scale,
+            top: -13 * scale,
+            width: 503 * scale,
+            height: 603 * scale,
+          }}
+          contentFit="cover"
+          accessibilityLabel="Midianga, the fire character"
+        />
+        <LinearGradient
+          colors={['rgba(0, 0, 0, 0.5)', 'rgba(34, 33, 33, 0)']}
+          style={[styles.heroFade, { height: 425 * scale }]}
+        />
+        <Animated.View style={[styles.collectionTitleWrap, { top: insets.top - 8, transform: [{ translateY: titleDrop }] }]}>
+          <ThemedText accessibilityRole="header" style={styles.collectionTitle}>
+            Collection
           </ThemedText>
-        </View>
-
-        {section === 'props' ? (
-          <Library kind="props" items={props} setItems={setProps} />
-        ) : section === 'set' ? (
-          <Library kind="set" items={sets} setItems={setSets} />
-        ) : (
-          <>
-            <View style={[styles.stage, styles.stageCamera]}>
-              <RecordStage
-                active={isFocused && section === 'character'}
-                ready={artworks.length > 0}
-                onRecorded={animateClip}
-                onStatus={setStatus}
-              />
-
-              {artworks.map((art, i) => (
-                <Pressable
-                  key={art.uri}
-                  onPress={() => removeArtwork(art.uri)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Remove artwork ${i + 1}`}
-                  hitSlop={6}
-                  style={[styles.chip, CHIP_SPOTS[i % CHIP_SPOTS.length]]}>
-                  <Image source={{ uri: art.uri }} style={styles.chipImage} contentFit="cover" />
-                  <View style={styles.chipRemove}>
-                    <Icon name="close" size={10} color={BOX} />
-                  </View>
-                </Pressable>
-              ))}
-
-              {showStyle && (
-                <View style={styles.panel}>
-                  <TickSlider
-                    label="Outline"
-                    low="Soft"
-                    high="Bold"
-                    value={style.line}
-                    onChange={(v) => adjust('line', v)}
-                  />
-                  <TickSlider
-                    label="Detail"
-                    low="Simple"
-                    high="Complex"
-                    value={style.detail}
-                    onChange={(v) => adjust('detail', v)}
-                  />
-                  <TickSlider
-                    label="Texture"
-                    low="Clean"
-                    high="Grainy"
-                    value={style.texture}
-                    onChange={(v) => adjust('texture', v)}
-                  />
-                </View>
-              )}
-            </View>
-
-            {status ? (
-              <ThemedText type="caption" style={styles.status} accessibilityLiveRegion="polite">
-                {status}
-              </ThemedText>
-            ) : null}
-
-            <View style={styles.pills}>
-              <View style={styles.pillGroup}>
-                <WirePill
-                  icon="style"
-                  selected={showStyle}
-                  onPress={() => setShowStyle(!showStyle)}>
-                  Style
-                </WirePill>
-                <WirePill icon="upload" disabled={!artworks.length} onPress={uploadClip}>
-                  Upload video
-                </WirePill>
-                <WirePill
-                  icon="sparkles"
-                  disabled={!artworks.length}
-                  onPress={() =>
-                    void openInLiveFx(artworks[artworks.length - 1].uri, 'art').catch(() =>
-                      setStatus('That artwork could not be saved for Live FX.'),
-                    )
-                  }>
-                  Live FX
-                </WirePill>
-              </View>
-              <ThemedText type="caption" style={styles.count}>
-                {artworks.length} of {MAX_ART} artworks
-              </ThemedText>
-            </View>
-
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={styles.carousel}
-              contentContainerStyle={styles.cards}>
-              {artworks.map((art, i) => (
-                <View key={art.uri} style={styles.card}>
-                  <View style={styles.cardFrame}>
-                    <Image
-                      source={{ uri: art.uri }}
-                      style={StyleSheet.absoluteFill}
-                      contentFit="cover"
-                      accessibilityLabel={`Artwork ${i + 1}, in use`}
-                    />
-                  </View>
-                  <View style={styles.cardBadge}>
-                    <ThemedText type="caption" style={styles.cardBadgeText}>
-                      {i + 1}
-                    </ThemedText>
-                  </View>
-                  <Pressable
-                    onPress={() => removeArtwork(art.uri)}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Delete artwork ${i + 1}`}
-                    style={styles.cardDelete}>
-                    <Icon name="close" size={14} color="#FFFFFF" />
-                  </Pressable>
-                </View>
-              ))}
-              {artworks.length < MAX_ART && (
-                <Pressable
-                  onPress={addArtwork}
-                  accessibilityRole="button"
-                  accessibilityLabel="Add artwork"
-                  style={({ pressed }) => [
-                    styles.card,
-                    styles.cardNext,
-                    pressed && styles.pressed,
-                  ]}>
-                  <View style={[styles.cardFrame, styles.cardDashed]}>
-                    <View style={styles.cardPlus}>
-                      <Icon name="add" size={18} color={INK} />
-                    </View>
-                    <ThemedText type="caption" style={styles.muted}>
-                      {artworks.length < MIN_ART ? `${MIN_ART - artworks.length} more` : 'Add'}
-                    </ThemedText>
-                  </View>
-                </Pressable>
-              )}
-              {artworks.length < MAX_ART && <DescribeCard onPress={() => setDescribing(true)} />}
-              {Array.from({ length: emptySlots }, (_, i) => (
-                <View key={i} style={[styles.card, styles.cardNext]}>
-                  <View style={[styles.cardFrame, styles.cardDashed]}>
-                    <ThemedText type="caption" style={styles.muted}>
-                      {artworks.length + i + 2}
-                    </ThemedText>
-                  </View>
-                </View>
-              ))}
-            </ScrollView>
-
-            <DescribeSheet
-              kind="character"
-              visible={describing}
-              onClose={() => setDescribing(false)}
-              onCreated={(uri, as) => {
-                // "…give me it as a prop": goes to Props, shown there.
-                if (as === 'props') {
-                  setProps((existing) => [...existing, uri]);
-                  setSection('props');
-                  return;
-                }
-                return addDescribedArtwork(uri);
-              }}
-            />
-          </>
-        )}
-
-        {/* Sits just above the tab bar, so the sections switch within thumb reach. */}
-        <View style={styles.segments} accessibilityRole="tablist">
-          {SECTIONS.map((option) => {
-            const selected = option.key === section;
-            return (
-              <Pressable
-                key={option.key}
-                onPress={() => setSection(option.key)}
-                accessibilityRole="tab"
-                accessibilityState={{ selected }}
-                style={[styles.segment, selected && styles.segmentSelected]}>
-                <ThemedText
-                  type="caption"
-                  maxFontSizeMultiplier={1.3}
-                  style={[styles.segmentText, selected && { color: BOX }]}>
-                  {option.label}
-                </ThemedText>
-              </Pressable>
-            );
-          })}
-        </View>
+        </Animated.View>
+        {/* Black rising to clear behind the name, so white text on the bright painting stays
+            readable (WCAG AA contrast for large text). */}
+        <LinearGradient
+          colors={['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0.7)']}
+          style={[styles.nameShade, { top: sheetTop - 170, height: 170 + 32 }]}
+        />
+        <Animated.Text
+          style={[styles.artName, { top: sheetTop - 64, opacity: nameOpacity }]}
+          numberOfLines={1}>
+          Midianga
+        </Animated.Text>
       </View>
+
+      <Animated.ScrollView
+        style={[StyleSheet.absoluteFill, { transform: [{ translateY: drawerRise }] }]}
+        showsVerticalScrollIndicator={false}
+        // Rests either low (the painting showing) or lifted to the top; past that it scrolls freely.
+        snapToOffsets={[0, lifted]}
+        snapToEnd={false}
+        decelerationRate="fast"
+        scrollEventThrottle={16}
+        onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], {
+          useNativeDriver: true,
+        })}
+        contentContainerStyle={{ paddingTop: sheetTop }}>
+        <View
+          style={[
+            styles.sheet,
+            { minHeight: height - insets.top, paddingBottom: TabBarSpace + insets.bottom + Spacing.three },
+          ]}>
+          {isLiquidGlassAvailable() ? (
+            <GlassView style={StyleSheet.absoluteFill} glassEffectStyle="regular" colorScheme="dark" />
+          ) : (
+            <View style={[StyleSheet.absoluteFill, styles.sheetFill]} />
+          )}
+          <View style={styles.grabber} accessible accessibilityLabel="Scroll up to see more props" />
+          <View style={styles.columns}>
+            {columns.map((column, c) => (
+              <View key={c} style={[styles.column, { width: columnWidth }]}>
+                {column.map(({ tile, height }) => renderTile(tile, height))}
+              </View>
+            ))}
+          </View>
+          {status ? (
+            <ThemedText type="caption" style={styles.status} accessibilityLiveRegion="polite">
+              {status}
+            </ThemedText>
+          ) : null}
+        </View>
+      </Animated.ScrollView>
+
+      <DescribeVoice
+        kind="props"
+        visible={describing}
+        onClose={() => setDescribing(false)}
+        onCreated={(uri) => {
+          setProps((existing) => [...existing, uri]);
+          setStatus('Added to your props.');
+          void nameProp(uri)
+            .catch(() => '')
+            .then((name) => name && setStatus(sayHint(name)));
+        }}
+      />
     </View>
   );
 }
 
+// Artwork screen sizes, from the Figma board (393 x 852).
+const MIDIANGA = require('@/assets/images/fire/midianga.png');
+const BOARD_W = 393;
+const BOARD_H = 852;
+// The drawer rests halfway up the screen (it covers the lower 50%).
+const SHEET_TOP = BOARD_H / 2;
+// One gap everywhere in the props grid: between the columns, between cards, and at the sheet's
+// edges, so the cards run nearly edge to edge, evenly spaced.
+const CARD_GAP = 5;
+const SHEET_PAD = CARD_GAP;
+const COLUMN_GAP = CARD_GAP;
+// Place heights over widths: 185 x 255 on the left, 172 x 214 on the right.
+const TALL = 255 / 185;
+const SHORT = 214 / 172;
+// A card's padding and border, around its picture (7 + 1 on each side).
+const TILE_INSET = 16;
+// At least this many places on the sheet, so it never looks bare.
+const MIN_TILES = 6;
+const SLOT_FILL = '#121212';
+const RAISED = '#2A2A2A';
+
 const styles = StyleSheet.create({
+  heroFade: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+  },
+  collectionTitleWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+  },
+  collectionTitle: {
+    textAlign: 'center',
+    fontSize: 18,
+    lineHeight: 44,
+    fontFamily: DisplayFont,
+    color: INK,
+  },
+  nameShade: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+  },
+  artName: {
+    position: 'absolute',
+    left: 24,
+    right: Gutter,
+    fontSize: 42,
+    lineHeight: 53,
+    fontFamily: DisplayFont,
+    color: INK,
+  },
+  sheet: {
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    alignSelf: 'center',
+    borderTopLeftRadius: 32,
+    borderTopRightRadius: 32,
+    overflow: 'hidden',
+    paddingHorizontal: SHEET_PAD,
+  },
+  sheetFill: {
+    backgroundColor: 'rgba(40, 40, 40, 0.92)',
+  },
+  grabber: {
+    alignSelf: 'center',
+    width: 36,
+    height: 5,
+    borderRadius: 2.5,
+    marginTop: 9,
+    marginBottom: 17,
+    backgroundColor: 'rgba(255, 255, 255, 0.3)',
+  },
+  columns: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+  },
+  column: {
+    gap: CARD_GAP,
+  },
+  tile: {
+    padding: 7,
+    borderRadius: 16,
+    backgroundColor: SLOT_FILL,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  tileImage: {
+    flex: 1,
+    borderRadius: 11,
+    overflow: 'hidden',
+    backgroundColor: RAISED,
+  },
+  cleaning: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+  },
+  cleaningText: {
+    fontFamily: DisplayFont,
+    fontSize: 13,
+    color: INK,
+  },
+  // Add Prop: a darker black than the other empty places.
+  addTile: {
+    backgroundColor: '#000000',
+  },
+  // A prop's card: black all round, no grey frame.
+  propTile: {
+    backgroundColor: '#000000',
+    borderColor: '#000000',
+  },
+  propImage: {
+    backgroundColor: '#000000',
+  },
+  tileLabel: {
+    position: 'absolute',
+    left: 7,
+    bottom: 6,
+    right: 30, // clear of the three dots
+    fontSize: 10,
+    lineHeight: 12,
+    fontFamily: DisplayFont,
+    color: '#FFFFFF',
+    textTransform: 'capitalize',
+    // Readable on a bright picture too.
+    textShadowColor: 'rgba(0, 0, 0, 0.6)',
+    textShadowOffset: { width: 0, height: 0.5 },
+    textShadowRadius: 3,
+  },
+  // The three dots, on the picture's bottom right (level with the name on its left).
+  tileMore: {
+    position: 'absolute',
+    bottom: 9,
+    right: 10,
+    width: 24,
+    height: 18,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+  },
+  dropZone: {
+    flex: 1,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    // A faint dotted line.
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dropZoneStack: {
+    gap: Spacing.two,
+  },
+  tileIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: RAISED,
+  },
+  tileText: {
+    fontSize: 15,
+    lineHeight: 19,
+    fontFamily: DisplayFont,
+    color: MUTED,
+  },
   cardDelete: {
     position: 'absolute',
     top: 6,
@@ -529,11 +818,31 @@ const styles = StyleSheet.create({
     paddingHorizontal: Gutter,
   },
   title: {
+    alignSelf: 'center',
+    fontSize: 24,
+    lineHeight: 44,
+    fontWeight: 500,
     color: INK,
   },
-  stageCamera: {
-    marginHorizontal: Gutter,
-    paddingHorizontal: 0,
+  backdrop: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    height: '61%',
+  },
+  fadeTop: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+  },
+  fadeBottom: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: '48%',
   },
   stage: {
     flex: 1,
@@ -551,31 +860,6 @@ const styles = StyleSheet.create({
   },
   muted: {
     color: MUTED,
-  },
-  segments: {
-    alignSelf: 'center',
-    flexDirection: 'row',
-    padding: 2,
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.5)',
-    backgroundColor: BOX,
-  },
-  segment: {
-    minHeight: 26,
-    paddingHorizontal: Spacing.three - 4,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  segmentSelected: {
-    backgroundColor: INK,
-  },
-  segmentText: {
-    color: INK,
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: 600,
   },
   preview: {
     width: '100%',
@@ -669,16 +953,20 @@ const styles = StyleSheet.create({
   },
   count: {
     color: INK,
+    fontSize: 15,
+    fontWeight: 500,
   },
   ink: {
     color: INK,
   },
+  // Lifted off the tab bar so the slots sit just under the backdrop, as on the board.
   carousel: {
     flexGrow: 0,
+    marginBottom: 80,
   },
   cards: {
-    gap: Spacing.three - 4,
-    paddingHorizontal: Gutter,
+    gap: 20,
+    paddingHorizontal: 29,
     // Room for the cards' soft shadows, which the scroll view would otherwise clip.
     paddingVertical: Spacing.two,
   },
@@ -748,6 +1036,13 @@ const styles = StyleSheet.create({
   },
   disabled: {
     opacity: 0.35,
+  },
+  splatNote: {
+    color: MUTED,
+    textAlign: 'center',
+  },
+  splatProblem: {
+    color: '#FF6961',
   },
   pressed: {
     opacity: 0.6,
