@@ -26,12 +26,14 @@ struct FaceTemplate: Decodable {
 }
 
 enum RearFace {
-  // How to turn the camera buffer upright for Vision, from ARKit's display transform: where the
-  // buffer's "up" ends up on screen.
+  // How to turn the camera buffer upright for Vision, from ARKit's display transform: which side of
+  // the buffer is at the top of the screen. (Asked this way round, a display transform that also
+  // mirrors, as a selfie view does, can't give an upside-down picture.)
   static func orientation(_ display: CGAffineTransform) -> CGImagePropertyOrientation {
-    let a = CGPoint(x: 0.5, y: 0.5).applying(display), b = CGPoint(x: 0.5, y: 0.4).applying(display)
+    let toBuffer = display.inverted()
+    let a = CGPoint(x: 0.5, y: 0.5).applying(toBuffer), b = CGPoint(x: 0.5, y: 0.4).applying(toBuffer)
     let dx = b.x - a.x, dy = b.y - a.y
-    if abs(dx) > abs(dy) { return dx > 0 ? .right : .left }
+    if abs(dx) > abs(dy) { return dx < 0 ? .right : .left }
     return dy < 0 ? .up : .down
   }
 

@@ -47,7 +47,7 @@ const SHUTTER_ORB = require('@/assets/images/orb/shutter-orb.png');
 
 // The fire character. On the camera it is worn with Shiv's AR effects:
 // - 'avatar': the rigged 3D character (modules/ar-camera/ios/assets/fire-figure.usdz) whose bones
-//   follow the person's (ARKit body tracking on the back camera, Vision 3D pose on the front),
+//   follow the person's (ARKit body tracking on the back camera, Vision body pose on the front),
 //   stretched to their own height and limb lengths.
 // - 'art': its face wrapped onto ARKit's live face mesh, which moves with every expression (a smile
 //   is the character smiling); eye holes let the person's own eyes, blinks and glances show.

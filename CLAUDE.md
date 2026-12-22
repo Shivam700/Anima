@@ -39,7 +39,7 @@ the Camera tab's top left.
   - **ARKit + RealityKit:** face tracking (`ARFaceTrackingConfiguration`); body tracking on the
     back camera.
   - **The avatar:** `FireAvatar.swift` drives the rigged USDZ (`assets/fire-figure.usdz`, Mixamo
-    skeleton) with the solver in `AvatarRig.swift`. Joints come from Vision body pose on the
+    skeleton) with the solver in `AvatarRig.swift`. Joints come from Vision body pose (2D arms, 3D body) on the
     front camera, and from ARKit body anchors on the back camera.
   - **Faces worn on the face:** `FaceHandFx.swift` maps a picture onto the live ARKit face mesh,
     with its eyes lined up to the real eyes. This is Shiv's fire-mask technique, also used for

@@ -382,3 +382,157 @@ struct AvatarRig {
     return points
   }
 }
+
+// Front camera: where the person's body is, from the tracked face and what Vision sees of them.
+// Pure maths, like AvatarRig. Shapes are in the person's own frame (x their left, y up, z the way
+// they face), in metres from the centre of the head.
+enum SelfieBody {
+  typealias Key = AvatarRig.Key
+  static let arms: [(shoulder: Key, elbow: Key, wrist: Key)] = [
+    (.leftShoulder, .leftElbow, .leftWrist), (.rightShoulder, .rightElbow, .rightWrist),
+  ]
+  static let otherSide: [Key: Key] = [
+    .leftShoulder: .rightShoulder, .leftElbow: .rightElbow, .leftWrist: .rightWrist,
+    .leftHip: .rightHip, .leftKnee: .rightKnee, .leftAnkle: .rightAnkle, .leftToe: .rightToe,
+    .rightShoulder: .leftShoulder, .rightElbow: .leftElbow, .rightWrist: .leftWrist,
+    .rightHip: .leftHip, .rightKnee: .leftKnee, .rightAnkle: .leftAnkle, .rightToe: .leftToe,
+  ]
+
+  // Someone of average size, standing with their arms down.
+  static let standing: [Key: SIMD3<Float>] = [
+    .head: [0, 0, 0], .neck: [0, -0.23, -0.02], .spine: [0, -0.48, -0.02], .hips: [0, -0.74, -0.02],
+    .leftShoulder: [0.18, -0.24, -0.02], .leftElbow: [0.23, -0.52, -0.03], .leftWrist: [0.25, -0.77, 0.03],
+    .rightShoulder: [-0.18, -0.24, -0.02], .rightElbow: [-0.23, -0.52, -0.03], .rightWrist: [-0.25, -0.77, 0.03],
+    .leftHip: [0.09, -0.74, -0.02], .leftKnee: [0.1, -1.16, -0.01], .leftAnkle: [0.1, -1.56, -0.04],
+    .rightHip: [-0.09, -0.74, -0.02], .rightKnee: [-0.1, -1.16, -0.01], .rightAnkle: [-0.1, -1.56, -0.04],
+  ]
+
+  // What one look at the person showed, in the world, measured from the head's centre.
+  struct Seen {
+    var arms: [Key: SIMD3<Float>] = [:]
+    var neckShift = SIMD3<Float>.zero
+    var hipShift = SIMD3<Float>.zero
+    // How far the shoulders were from where the face says they are.
+    var miss: Float = .infinity
+  }
+
+  static func swapSides<T>(_ joints: [Key: T]) -> [Key: T] {
+    Dictionary(uniqueKeysWithValues: joints.map { (otherSide[$0.key] ?? $0.key, $0.value) })
+  }
+
+  static func mirrored(_ shape: [Key: SIMD3<Float>]) -> [Key: SIMD3<Float>] {
+    swapSides(shape).mapValues { [-$0.x, $0.y, $0.z] }
+  }
+
+  // The same person with their arms hanging, each part keeping its length.
+  static func armsDown(_ shape: [Key: SIMD3<Float>]) -> [Key: SIMD3<Float>] {
+    var out = shape
+    for arm in arms {
+      guard let s = shape[arm.shoulder], let e = shape[arm.elbow], let w = shape[arm.wrist],
+        let s0 = standing[arm.shoulder], let e0 = standing[arm.elbow], let w0 = standing[arm.wrist]
+      else { continue }
+      let elbow = s + simd_normalize(e0 - s0) * simd_distance(s, e)
+      out[arm.elbow] = elbow
+      out[arm.wrist] = elbow + simd_normalize(w0 - e0) * simd_distance(e, w)
+    }
+    return out
+  }
+
+  // Which way the body faces, level. People turn their head without their body, so the body stays
+  // toward the camera for the first 30 degrees and only turns with the rest.
+  static func heading(face: SIMD3<Float>, toCamera: SIMD3<Float>) -> SIMD3<Float>? {
+    let f = SIMD3<Float>(face.x, 0, face.z), c = SIMD3<Float>(toCamera.x, 0, toCamera.z)
+    guard simd_length(f) > 0.01 else { return nil }
+    let facing = simd_normalize(f)
+    guard simd_length(c) > 0.01 else { return facing }
+    let camera = simd_normalize(c)
+    let turn = atan2(simd_cross(camera, facing).y, simd_dot(camera, facing))
+    let free: Float = .pi / 6
+    let kept = turn > free ? turn - free : (turn < -free ? turn + free : 0)
+    return simd_quatf(angle: kept, axis: [0, 1, 0]).act(camera)
+  }
+
+  private static func nearest(to p: SIMD3<Float>, eye: SIMD3<Float>, ray: SIMD3<Float>) -> SIMD3<Float> {
+    eye + ray * max(0.05, simd_dot(p - eye, ray))
+  }
+
+  // Whether Vision's left shoulder is on the person's left (1) or right (-1); 0 when it can't tell.
+  static func sideVote(_ rays: [Key: SIMD3<Float>], body: [Key: SIMD3<Float>], eye: SIMD3<Float>) -> Int {
+    guard let l = rays[.leftShoulder], let r = rays[.rightShoulder],
+      let bl = body[.leftShoulder], let br = body[.rightShoulder]
+    else { return 0 }
+    let middle = (bl + br) / 2
+    let across = simd_dot(nearest(to: middle, eye: eye, ray: l) - nearest(to: middle, eye: eye, ray: r), simd_normalize(bl - br))
+    return across > 0.12 ? 1 : (across < -0.12 ? -1 : 0)
+  }
+
+  // The end of a limb of this length from `start`, seen along `ray`. Where it looks shorter than it
+  // is, it points partly toward or away from the camera, and both fit: the one nearer the 3D
+  // pose's direction (`hint`) wins, or without one, the one more level with the body, and
+  // the nearer to the camera when they are about equal.
+  static func reach(from start: SIMD3<Float>, length: Float, eye: SIMD3<Float>, ray: SIMD3<Float>, forward: SIMD3<Float>,
+                    hint: SIMD3<Float>?) -> SIMD3<Float> {
+    let middle = nearest(to: start, eye: eye, ray: ray)
+    let depth = length * length - simd_length_squared(middle - start)
+    guard depth > 0 else { return middle }
+    let near = middle - ray * depth.squareRoot(), far = middle + ray * depth.squareRoot()
+    if let hint {
+      let expected = start + hint
+      return simd_distance(near, expected) <= simd_distance(far, expected) ? near : far
+    }
+    return abs(simd_dot(near - start, forward)) <= abs(simd_dot(far - start, forward)) + length * 0.15 ? near : far
+  }
+
+  // The joints seen on screen (as directions from the camera) set in the world around the body.
+  // `known`: the body's arms come from a fresh 3D pose, so they say which way a limb points.
+  static func place(_ rays: [Key: SIMD3<Float>], body: [Key: SIMD3<Float>], eye: SIMD3<Float>, head: SIMD3<Float>, known: Bool) -> Seen {
+    var out = Seen()
+    guard let l = body[.leftShoulder], let r = body[.rightShoulder] else { return out }
+    let forward = simd_normalize(simd_cross(l - r, [0, 1, 0]))
+    var shifts: [SIMD3<Float>] = []
+    for arm in arms {
+      guard let ray = rays[arm.shoulder], let s = body[arm.shoulder], let e = body[arm.elbow], let w = body[arm.wrist] else { continue }
+      let shoulder = nearest(to: s, eye: eye, ray: ray)
+      shifts.append(shoulder - s)
+      out.arms[arm.shoulder] = shoulder - head
+      guard let elbowRay = rays[arm.elbow] else { continue }
+      let elbow = reach(from: shoulder, length: simd_distance(s, e), eye: eye, ray: elbowRay, forward: forward, hint: known ? e - s : nil)
+      out.arms[arm.elbow] = elbow - head
+      guard let wristRay = rays[arm.wrist] else { continue }
+      out.arms[arm.wrist] = reach(from: elbow, length: simd_distance(e, w), eye: eye, ray: wristRay, forward: forward, hint: known ? w - e : nil) - head
+    }
+    guard !shifts.isEmpty else { return out }
+    out.miss = shifts.map(simd_length).max()!
+    if shifts.count == 2 { out.neckShift = (shifts[0] + shifts[1]) / 2 }
+    out.hipShift = out.neckShift
+    // Hips in view: the body leans between them and the shoulders.
+    if shifts.count == 2, let l = rays[.leftHip], let r = rays[.rightHip], let bl = body[.leftHip], let br = body[.rightHip] {
+      let shift = (nearest(to: bl, eye: eye, ray: l) - bl + nearest(to: br, eye: eye, ray: r) - br) / 2
+      if simd_length(shift) < 0.5 { out.hipShift = shift }
+    }
+    return out
+  }
+
+  // The body moved to what was seen. What wasn't seen moves with the joint it hangs from.
+  static func apply(_ seen: Seen, to body: [Key: SIMD3<Float>], head: SIMD3<Float>) -> [Key: SIMD3<Float>] {
+    var out = body
+    for (key, p) in body {
+      switch key {
+      case .head: continue
+      case .neck: out[key] = p + seen.neckShift
+      case .spine: out[key] = p + (seen.neckShift + seen.hipShift) / 2
+      case .leftShoulder, .leftElbow, .leftWrist, .rightShoulder, .rightElbow, .rightWrist: continue
+      default: out[key] = p + seen.hipShift
+      }
+    }
+    for arm in arms {
+      guard let s = body[arm.shoulder], let e = body[arm.elbow], let w = body[arm.wrist] else { continue }
+      let shoulder = seen.arms[arm.shoulder].map { $0 + head } ?? s + seen.neckShift
+      let elbow = seen.arms[arm.elbow].map { $0 + head } ?? shoulder + e - s
+      out[arm.shoulder] = shoulder
+      out[arm.elbow] = elbow
+      out[arm.wrist] = seen.arms[arm.wrist].map { $0 + head } ?? elbow + w - e
+    }
+    return out
+  }
+}

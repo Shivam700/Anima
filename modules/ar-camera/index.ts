@@ -41,7 +41,7 @@ export type ArCameraViewProps = ViewProps & {
 };
 
 // 'avatar': the rigged 3D fire character (assets/fire-figure.usdz) moving with the person's body:
-// ARKit body tracking on the back camera, Vision's 3D body pose on the front (iOS 17).
+// ARKit body tracking on the back camera, Vision's 2D and 3D body pose on the front.
 export type FxEffect = 'mask' | 'fireball' | 'art' | 'shirt' | 'suit' | 'prop' | 'avatar';
 export type FxStats = {
   fps: number;
@@ -61,7 +61,7 @@ export type FxStats = {
   recorder?: string;
   // The camera the AR session is running: 'front', 'back' or 'world'.
   camera?: string;
-  // The 3D character: 'loading', 'ready', 'failed: …', with how many body poses were read.
+  // The 3D character: 'loading', 'ready', 'failed: …', with how often the arms and body were seen.
   avatar?: string;
 };
 

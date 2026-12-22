@@ -364,7 +364,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
         "camera": self.activeCamera,
         "suit": self.suit?.state ?? "",
         "recorder": self.recorderProblem,
-        "avatar": self.avatar.map { "\($0.status), \($0.poses) poses" } ?? "",
+        "avatar": self.avatar?.report ?? "",
       ])
       fx.resetCounts()
       self.suit?.resetCounts()
