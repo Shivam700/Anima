@@ -14,7 +14,7 @@ The original project is at [jamiepark92-alt/Anima](https://github.com/jamiepark9
 
 Anima is an [Expo](https://expo.dev) SDK 58 app (React Native 0.88, Expo Router). It includes a local Swift module, [`modules/ar-camera`](modules/ar-camera), built on ARKit and RealityKit.
 
-> Steps marked **(not verified)** were written from the code and the Expo CLI's help, and have not been run on a Mac or an iPhone.
+> Steps marked **(not verified)** come from the code and the Expo SDK 58 docs, and have not been run on a Mac, an iPhone or an Android device.
 
 ### What runs where
 
@@ -28,7 +28,7 @@ Expo Go is not enough on iPhone: it does not contain the `ArCamera` Swift module
 ### You need
 
 - Node.js 22.13 or later in the 22 line, 24.3 or later in the 24 line, or 26 and later
-- For iPhone: a Mac with Xcode and CocoaPods, an iPhone on iOS 16.4 or later, and an Apple account for signing **(not verified)**
+- For iPhone: a Mac with Xcode 26.4 or later and CocoaPods, an iPhone on iOS 16.4 or later, and an Apple account for signing **(not verified)**
 - Optional: `ffmpeg` and `ffprobe` on the computer running the server. **Make it real** uses them to change only part of a Live FX take and put it back into the full take. Without them, the whole take is sent and changed instead.
 
 ### 1. Install
@@ -64,10 +64,12 @@ npx expo run:ios --device
 
 This generates the `ios/` folder, installs the pods (including the Swift module and MediaPipe), builds the app, installs it and starts the dev server. Generating `ios/` and finding the Swift module were checked on Linux. The pod install, Swift build, signing and install are **(not verified)**.
 
-- **Signing:** the bundle identifier is `com.jamiepark.anima`. If your Apple team can't sign it, change `ios.bundleIdentifier` in `app.json` to your own **(not verified)**.
+- **Signing:** the bundle identifier is `com.jamiepark.anima`. If your Apple team can't sign it, change `ios.bundleIdentifier` in `app.json` to your own **(not verified)**. If the Mac has no signing set up yet, follow [Set up Xcode signing](https://expo.fyi/setup-xcode-signing).
+- **Developer Mode:** the iPhone must have it [turned on](https://docs.expo.dev/guides/ios-developer-mode/) to open the app.
+- **After changing `app.json` or adding native files:** run `npx expo prebuild --clean -p ios` first. An existing `ios/` folder is otherwise reused as it is.
 - **Swift changes:** edit the files in `modules/ar-camera/ios` and run the command again. Don't edit `ios/`, which is generated and git-ignored.
-- **JavaScript changes only:** once the app is installed, `npx expo start` is enough **(not verified)**.
-- **Pigeon model:** its `.usdz` file is not in the repository, so choosing Pigeon in the AR camera places the plane. To use your own, add `modules/ar-camera/ios/assets/pigeon.usdz` and build again **(not verified)**.
+- **JavaScript changes only:** once the app is installed, `npx expo start` is enough.
+- **Pigeon model:** its `.usdz` file is not in the repository, so choosing Pigeon in the AR camera places the plane. To use your own, add `modules/ar-camera/ios/assets/pigeon.usdz`, regenerate `ios/` as above and build again **(not verified)**.
 
 ### Run on the web or Android
 
