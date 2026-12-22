@@ -21,6 +21,8 @@ export type VoiceCommand =
   | { kind: 'camera'; to: 'front' | 'back' | 'flip' }
   // "Throw it": the fireball in the hand flies off.
   | { kind: 'throw' }
+  // "Take everything off": the person as they are.
+  | { kind: 'clear' }
   | { kind: 'action' }
   | { kind: 'cut' };
 
@@ -29,8 +31,9 @@ const WAKE = /\b(anima|animal|anime|animo|an ima|in ima|enema)\b[,.!]?\s*/gi;
 export function hasWake(text: string) {
   return new RegExp(WAKE.source, 'i').test(text);
 }
-const VERB = /\b(put|set|place|stick|add|give|wear|show|make|take|hold|grab|switch|flip|use|turn on|switch on|remove|take off|turn off|switch off|hide|get rid of|turn|change|dress|paint|cover|throw|launch|hurl|toss)\b/gi;
-const OFF_VERB = /\b(remove|take off|turn off|switch off|hide|get rid of)\b|\btake\b.*\boff\b/;
+const VERB = /\b(put|set|place|stick|add|give|wear|show|make|take|hold|grab|switch|flip|use|turn on|switch on|remove|take off|turn off|switch off|hide|get rid of|turn|change|dress|paint|cover|throw|launch|hurl|toss|clear|extinguish|blow out|stop(?= (?:the |that |this |my )?(?:fire|flame)))\b/gi;
+const OFF_VERB = /\b(remove|take off|turn off|switch off|hide|get rid of|clear|extinguish|blow out|stop the)\b|\btake\b.*\boff\b|\bput\b.*\bout\b/;
+const EVERYTHING = /\b(everything|it all|all of (it|them|this|that))\b/;
 
 // What speech recognition writes for "fireball" when it mishears it.
 const heard = (phrase: string) =>
@@ -232,6 +235,7 @@ function cameraIn(phrase: string): VoiceCommand | null {
 // After "Anima": effects on/off, camera, action, cut.
 function parseWake(phrase: string, names: string[]): VoiceCommand | null {
   const p = phrase.toLowerCase();
+  if (EVERYTHING.test(p) && OFF_VERB.test(p)) return { kind: 'clear' };
   const thrown = throwIn(heard(phrase));
   if (thrown !== undefined) return thrown;
   const camera = cameraIn(p);
@@ -251,6 +255,7 @@ function parseWake(phrase: string, names: string[]): VoiceCommand | null {
 // Starting with a verb, no wake word: effects and the camera.
 function parseVerb(phrase: string, names: string[]): VoiceCommand | null {
   const p = phrase.toLowerCase();
+  if (EVERYTHING.test(p) && OFF_VERB.test(p)) return { kind: 'clear' };
   const thrown = throwIn(heard(phrase));
   if (thrown !== undefined) return thrown;
   const camera = cameraIn(p);
@@ -266,9 +271,10 @@ function parseVerb(phrase: string, names: string[]): VoiceCommand | null {
 }
 
 // The words so far may go on to change what they ask for: "give me a fire…" (ball), "put fire on…"
-// (my head). Worth a short wait.
+// (my head), "set Plum…" (on fire). Worth a short wait.
+const PLUM_MORE = new RegExp(`\\b(put|set)\\s+(?:the\\s+|an?\\s+)?(?:${PLUM.source})(\\s+on)?\\s*$`, 'i');
 export function unfinished(text: string) {
-  return /\bfire\s*$/i.test(text) || /\b(put|set|place|add|stick)\b(?:\s+\S+){0,3}\s+(fire|fire ?ball|flames?)(\s+(on|in|to|onto))?(\s+(my|the|his|her|their))?\s*$/i.test(text);
+  return PLUM_MORE.test(text) || /\bfire\s*$/i.test(text) || /\b(put|set|place|add|stick)\b(?:\s+\S+){0,3}\s+(fire|fire ?ball|flames?)(\s+(on|in|to|onto))?(\s+(my|the|his|her|their))?\s*$/i.test(text);
 }
 
 // Finds the commands in the new part of a running transcript. Returns them and how much of the

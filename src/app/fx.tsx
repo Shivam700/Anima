@@ -468,6 +468,9 @@ export default function FxScreen() {
         if (command.effect === 'prop') setOn((list) => list.filter((x) => x !== 'art' || !faceProp));
         setOn((list) => list.filter((x) => x !== command.effect));
         showDid(`${name(command.effect)} off`);
+      } else if (command.kind === 'clear') {
+        setOn([]);
+        showDid('Everything off');
       } else if (command.kind === 'throw') {
         if (!on.includes('fireball') && !on.includes('headfire')) {
           showDid('No fireball to throw yet');

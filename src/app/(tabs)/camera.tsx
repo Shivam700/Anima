@@ -415,6 +415,15 @@ export default function CameraScreen() {
       setStatus('');
       return;
     }
+    if (command.kind === 'clear') {
+      setPlumOn(false);
+      setCharacterOn(false);
+      setFace('bare');
+      setFireball(null);
+      void hold(null);
+      setStatus('');
+      return;
+    }
     if (command.kind === 'action') {
       if (!recording) record();
       return;
