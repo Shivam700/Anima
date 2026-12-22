@@ -163,14 +163,51 @@ static inline void tube(device Part *parts, int i, float3 a, float3 b, float3 si
   parts[i].end = f4(w1 * size, d1 * size, 0, 0);
 }
 
+static inline float ramp(float from, float to, float v) { float t = clamp((v - from) / (to - from), 0.0f, 1.0f); return t * t * (3 - 2 * t); }
+
+// What is at a point in the world (0-1 each), blended between the outline's pixels: clothes, bare
+// skin, face and hair. Past the picture's edge the outline carries on.
+static inline float4 seenAt(device const uchar *outline, constant float4 *in, float3 point) {
+  float3 ray = point - in[30].xyz;
+  float k = dot(in[26].xyz, ray);
+  if (k < 0.01f) return f4(0, 0, 0, 0);
+  float x = dot(in[24].xyz, ray) / k, y = dot(in[25].xyz, ray) / k, w = in[29].x, h = in[29].y;
+  int row = int(in[29].z);
+  float px = clamp(in[27].x * x + in[27].y * y + in[27].z - 0.5f, 0.0f, w - 1.001f);
+  float py = clamp(in[28].x * x + in[28].y * y + in[28].z - 0.5f, 0.0f, h - 1.001f);
+  int x0 = int(px), y0 = int(py);
+  float fx = px - float(x0), fy = py - float(y0), at[3];
+  for (int c = 0; c < 3; c++) {
+    int i = y0 * row + x0 * 4 + c;
+    at[c] = mix(mix(float(outline[i]), float(outline[i + 4]), fx), mix(float(outline[i + row]), float(outline[i + row + 4]), fx), fy) / 255.0f;
+  }
+  return f4(at[0], at[1], at[2], 0);
+}
+
+// 0 on a hand, as the camera sees it, 1 away from both.
+static inline float offHands(device const Part *parts, float3 point) {
+  float off = 1;
+  float3 view = parts[SHEET].b.xyz;
+  for (int k = 6; k < 8; k++) {
+    if (parts[k].a.w < 0.5f) continue;
+    float3 hand = point - parts[k].b.xyz - (parts[k].b.xyz - parts[k].a.xyz) * 0.3f;
+    hand = hand - view * dot(hand, view);
+    off = min(off, ramp(0.11f, 0.14f, length(hand) / parts[SHEET].b.w));
+  }
+  return off;
+}
+
 kernel void fit(constant float4 *in [[buffer(0)]], device float4 *state [[buffer(1)]], device Part *parts [[buffer(2)]],
-                uint only [[thread_position_in_grid]]) {
+                device const uchar *outline [[buffer(3)]], uint only [[thread_position_in_grid]]) {
   float dt = clamp(in[22].y, 0.004f, 0.05f);
-  bool inView = in[22].z > 0.5f;
+  bool inView = in[22].z > 0.5f, known = in[22].w > 0.5f && in[29].w > 0.5f;
   float4 suit = state[2 * JOINTS];  // how grown its body strokes and outline strokes are, 1 = the body has been seen, the person's size
   float grown = suit.x;
   bool fresh = grown <= 0;
 
+  // How sure each forearm is, 0-1, kept beside its wrist's speed.
+  float sure[2] = { state[JOINTS + L_WRIST].w, state[JOINTS + R_WRIST].w };
+  bool leapt[2] = { false, false };
   if (inView) {
     // Each joint keeps its own speed, so it glides between looks at the body and does not stall.
     // The same feel at any frame rate.
@@ -178,6 +215,7 @@ kernel void fit(constant float4 *in [[buffer(0)]], device float4 *state [[buffer
     for (int j = 0; j < JOINTS; j++) {
       if (in[j].w < 0.5f) continue;
       float3 seen = in[j].xyz, was = state[j].xyz, speed = state[JOINTS + j].xyz;
+      if (!fresh && length(seen - was) > 0.3f && ((j >= L_ELBOW && j <= L_WRIST) || (j >= R_ELBOW && j <= R_WRIST))) leapt[j >= R_ELBOW ? 1 : 0] = true;
       if (fresh || length(seen - was) > 0.6f) { state[j] = v4(seen, 1); state[JOINTS + j] = f4(0, 0, 0, 0); continue; }
       float3 ahead = was + speed * dt, now = ahead + (seen - ahead) * take;
       speed = speed + ((now - was) / dt - speed) * learn;
@@ -213,8 +251,23 @@ kernel void fit(constant float4 *in [[buffer(0)]], device float4 *state [[buffer
     tube(parts, 2 + s, throat + out * 0.05f * size, shoulder + out * 0.02f * size, forward, up, grown, size, 0.06f, 0.05f, 0.065f, 0.06f);
     // An arm that isn't tracked is left to the outline strokes.
     float arm = in[s == 0 ? L_ELBOW : R_ELBOW].w > 0.5f && in[s == 0 ? L_WRIST : R_WRIST].w > 0.5f ? grown : 0.0f;
+    // A guessed forearm would splash paint over a hand or the face. It counts only while all of it is
+    // on the person, it hasn't just leapt, and it isn't right at the lens.
+    if (known) {
+      float3 late = state[JOINTS + (s == 0 ? L_WRIST : R_WRIST)].xyz * in[30].w;
+      float on = 0;
+      for (int k = 0; k < 6; k++) {
+        float4 here = seenAt(outline, in, mix(elbow, wrist, float(k) / 5) - late * (float(k) / 5));
+        on += min(1.0f, here.x + here.y) / 6;
+      }
+      float away = min(dot(wrist - in[23].xyz, in[31].xyz), dot(elbow - in[23].xyz, in[31].xyz));
+      float now = leapt[s] ? 0.0f : ramp(0.5f, 0.8f, on) * ramp(0.16f, 0.24f, away);
+      sure[s] = leapt[s] ? 0.0f : clamp(now, sure[s] - dt / 0.08f, sure[s] + dt / 0.35f);
+    } else sure[s] = 1;
+    state[JOINTS + (s == 0 ? L_WRIST : R_WRIST)].w = sure[s];
+    float fore = arm * sure[s];
     tube(parts, 4 + s, shoulder, elbow, out, forward, arm, size, 0.064f, 0.064f, 0.050f, 0.050f);
-    tube(parts, 6 + s, elbow, wrist, out, forward, arm, size, 0.052f, 0.052f, 0.036f, 0.036f);
+    tube(parts, 6 + s, elbow, wrist, out, forward, fore, size, 0.052f, 0.052f, 0.036f, 0.036f);
     float4 shoulderGo = state[JOINTS + (s == 0 ? L_SHOULDER : R_SHOULDER)], elbowGo = state[JOINTS + (s == 0 ? L_ELBOW : R_ELBOW)];
     parts[4 + s].goA = shoulderGo; parts[4 + s].goB = elbowGo;
     parts[6 + s].goA = elbowGo; parts[6 + s].goB = state[JOINTS + (s == 0 ? L_WRIST : R_WRIST)];
@@ -222,8 +275,9 @@ kernel void fit(constant float4 *in [[buffer(0)]], device float4 *state [[buffer
     tube(parts, 10 + s, knee, ankle, out, forward, grown, size, 0.062f, 0.062f, 0.044f, 0.044f);
   }
 
-  // The torso moves as one.
+  // The torso moves as one. Faster than a person moves is the tracker jumping, not them.
   float4 bodyGo = (state[JOINTS + L_SHOULDER] + state[JOINTS + R_SHOULDER]) * 0.5f;
+  bodyGo = bodyGo * ramp(2.2f, 1.4f, length(bodyGo.xyz));
   for (int i = 0; i < PARTS; i++) { if (i < 4 || i > 7) { parts[i].goA = bodyGo; parts[i].goB = bodyGo; } }
 
   // The sheet for the outline strokes: through the shoulders' middle, facing the camera, upright.
@@ -256,40 +310,6 @@ kernel void fit(constant float4 *in [[buffer(0)]], device float4 *state [[buffer
   // How far down the ankles are: the shoes stay real.
   float down = max(dot(top - steadied(state, L_ANKLE), parts[SHEET].front.xyz), dot(top - steadied(state, R_ANKLE), parts[SHEET].front.xyz));
   parts[SHEET].end = v4(head, inView ? fabs(down) / size : 99.0f);
-}
-
-static inline float ramp(float from, float to, float v) { float t = clamp((v - from) / (to - from), 0.0f, 1.0f); return t * t * (3 - 2 * t); }
-
-// What is at a point in the world (0-1 each), blended between the outline's pixels: clothes, bare
-// skin, face and hair. Past the picture's edge the outline carries on.
-static inline float4 seenAt(device const uchar *outline, constant float4 *in, float3 point) {
-  float3 ray = point - in[30].xyz;
-  float k = dot(in[26].xyz, ray);
-  if (k < 0.01f) return f4(0, 0, 0, 0);
-  float x = dot(in[24].xyz, ray) / k, y = dot(in[25].xyz, ray) / k, w = in[29].x, h = in[29].y;
-  int row = int(in[29].z);
-  float px = clamp(in[27].x * x + in[27].y * y + in[27].z - 0.5f, 0.0f, w - 1.001f);
-  float py = clamp(in[28].x * x + in[28].y * y + in[28].z - 0.5f, 0.0f, h - 1.001f);
-  int x0 = int(px), y0 = int(py);
-  float fx = px - float(x0), fy = py - float(y0), at[3];
-  for (int c = 0; c < 3; c++) {
-    int i = y0 * row + x0 * 4 + c;
-    at[c] = mix(mix(float(outline[i]), float(outline[i + 4]), fx), mix(float(outline[i + row]), float(outline[i + row + 4]), fx), fy) / 255.0f;
-  }
-  return f4(at[0], at[1], at[2], 0);
-}
-
-// 0 on a hand, as the camera sees it, 1 away from both.
-static inline float offHands(device const Part *parts, float3 point) {
-  float off = 1;
-  float3 view = parts[SHEET].b.xyz;
-  for (int k = 6; k < 8; k++) {
-    if (parts[k].a.w < 0.5f) continue;
-    float3 hand = point - parts[k].b.xyz - (parts[k].b.xyz - parts[k].a.xyz) * 0.3f;
-    hand = hand - view * dot(hand, view);
-    off = min(off, ramp(0.11f, 0.14f, length(hand) / parts[SHEET].b.w));
-  }
-  return off;
 }
 
 // How far a point is from the middle of the head, as the camera sees it: across, and up.
@@ -345,8 +365,10 @@ kernel void paint(constant float4 *in [[buffer(0)]], device const Part *parts [[
   if (known) {
     float4 here = seenAt(outline, in, root - back);
     // Bare arms and legs are painted too, but not the hands.
-    float skin = limb && here.y > 0 ? here.y * offHands(parts, root) : 0.0f;
+    float skin = limb && here.y > 0 ? here.y * offHands(parts, root) * ramp(0.75f, 1.0f, part.a.w) : 0.0f;
     shows = sorted ? ramp(0.3f, 0.55f, here.x + skin) : ramp(0.35f, 0.65f, here.x);
+    // Nor where the face was, in case the speed is wrong.
+    if (sorted) shows *= 1 - ramp(0.4f, 0.7f, seenAt(outline, in, root).z);
   }
   if (in[22].z > 0.5f && (flat || which < 4)) {
     float2 off = fromHead(in, sheet, root);

@@ -244,6 +244,8 @@ final class StrokeSuit: StrokeWearing {
     encoder.setBytes(inputs, length: length, index: 0)
     encoder.setBuffer(state, offset: 0, index: 1)
     encoder.setBuffer(parts, offset: 0, index: 2)
+    // Something must be bound even while there is no outline; it isn't read then.
+    encoder.setBuffer(outline.look?.buffer ?? parts, offset: 0, index: 3)
     Self.run(steps.fit, encoder, 1)
 
     encoder.setComputePipelineState(steps.paint)
@@ -252,7 +254,6 @@ final class StrokeSuit: StrokeWearing {
     encoder.setBuffer(strokes, offset: 0, index: 2)
     encoder.setBuffer(tips, offset: 0, index: 3)
     encoder.setBuffer(vertices, offset: 0, index: 4)
-    // Something must be bound even while there is no outline; it isn't read then.
     encoder.setBuffer(outline.look?.buffer ?? parts, offset: 0, index: 5)
     Self.run(steps.paint, encoder, StrokeShader.strokes)
     encoder.endEncoding()
