@@ -7,17 +7,19 @@
 // - Body strokes sit on the tubes, so they turn and swing with the arms and chest in 3D.
 // - Outline strokes are spread over a sheet through the body. They fill whatever the tubes miss
 //   (a baggy sleeve, an arm whose elbow is out of the picture).
-// Every stroke shows only while it is on the person's outline, so nothing floats beside them when
-// the joints are late or a little off. The head, neck and hands stay real.
+// Every stroke shows only while it is on the person's clothes (PersonOutline; the arm strokes also
+// on bare arms), so nothing floats beside them when the joints are late or a little off, and it is
+// cut short where its tip would cover the face, hair or a hand.
+// What PersonOutline knows was seen a moment ago: each stroke looks up where it was at that time.
 // Only plain maths on numbered buffers, so scripts/strokes can run this same source off the phone.
 enum StrokeShader {
   // Must match the numbers in the source.
   static let strokes = 14000
-  static let levels = 5                    // points along a stroke, each a left and a right vertex
+  static let levels = 7                    // points along a stroke, each a left and a right vertex
   static let vertexBytes = 32              // position (3 floats), normal (3), picture point (2)
-  static let inputs = 32                   // float4s given to `fit` and `paint` each frame
-  static let stateFloat4s = 2 * 18 + 1     // smoothed joints, their speeds, how grown the suit is
-  static let partFloat4s = 5 * 13
+  static let inputs = 34                   // float4s given to `fit` and `paint` each frame
+  static let stateFloat4s = 2 * 18 + 2     // smoothed joints, their speeds, how grown the suit is, the sheet
+  static let partFloat4s = 7 * 13
   static let strokeFloat4s = 3
   static let tipFloat4s = 2
 
@@ -26,7 +28,7 @@ enum StrokeShader {
 using namespace metal;
 
 constant int BODY_STROKES = 8000;  // the rest are outline strokes
-constant int LEVELS = 5;
+constant int LEVELS = 7;
 constant int JOINTS = 18;
 constant int PARTS = 12;
 
@@ -36,8 +38,11 @@ constant int PARTS = 12;
 // 22 time, seconds since the last frame, 1 = body in view, 1 = the outline is known
 // 23 the camera
 // 24-26 world to picture: rows taking (point - camera) to (x * k, y * k, k), x and y 0-1 from the
-//       picture's top left
-// 27-28 picture to outline: rows taking (x, y, 1) to a pixel. 29 the outline's width, height, bytes per row
+//       picture's top left, as the camera was when the outline was seen
+// 27-28 picture to outline: rows taking (x, y, 1) to a pixel. 29 the outline's width, height, bytes per row,
+//       1 = it tells clothes, skin and hair apart (0 = only the whole person)
+// 30 the camera when the outline was seen, and how many seconds before the picture on screen that was
+// 31-33 the camera's own ahead, right and up
 constant int HIPS = 0, SPINE = 1, NECK = 2, HEAD = 3, L_SHOULDER = 4, L_ELBOW = 5, L_WRIST = 6,
   R_SHOULDER = 7, R_ELBOW = 8, R_WRIST = 9, L_HIP = 10, L_KNEE = 11, L_ANKLE = 12, R_HIP = 14, R_KNEE = 15, R_ANKLE = 16;
 constant int CHEST = 0, BELLY = 1, SHEET = 12;
@@ -48,6 +53,8 @@ struct Part {
   float4 side;   // w: half width at the start
   float4 front;  // w: half depth at the start
   float4 end;    // half width and half depth at the end
+  float4 goA;    // how fast the start and the end move, metres a second
+  float4 goB;
 };
 struct Stroke {
   float4 place;  // body part, how far along it, angle round it, how far out (1 = on the body)
@@ -80,14 +87,17 @@ static inline int partOf(float r) {
   return CHEST;
 }
 
+// Past the painting's edge it carries on mirrored.
+static inline float folded(float x) { x = fabs(x); return x > 1 ? max(2 - x, 0.0f) : x; }
+
 kernel void seed(device Stroke *strokes [[buffer(0)]], device Tip *tips [[buffer(1)]],
-                 device const float2 *spots [[buffer(2)]], constant int &spotCount [[buffer(3)]],
+                 device const float2 *spots [[buffer(2)]], constant int &spotCount [[buffer(3)]], constant float4 &box [[buffer(4)]],
                  uint i [[thread_position_in_grid]]) {
   int part = int(i) < BODY_STROKES ? partOf(chance(i, 0)) : SHEET;
   float along = chance(i, 1), angle = chance(i, 2) * 6.2831853f;
   // Off the body by different amounts, as loose clothes are.
   float out = mix(0.95f, 1.3f, chance(i, 3));
-  float len = mix(0.045f, 0.095f, chance(i, 4)), wide = mix(0.0075f, 0.0135f, chance(i, 5));
+  float len = mix(0.05f, 0.1f, chance(i, 4)), wide = mix(0.009f, 0.016f, chance(i, 5));
   if (part == SHEET) {
     // Metres from the shoulders' middle: across, and down. Denser near the body than out where
     // only a stretched arm reaches.
@@ -95,29 +105,31 @@ kernel void seed(device Stroke *strokes [[buffer(0)]], device Tip *tips [[buffer
     along = r * (0.45f + 0.5f * r * r);
     float d = chance(i, 2);
     angle = -0.55f + d * (0.95f + 1.2f * d * d);
-    len = mix(0.055f, 0.1f, chance(i, 4)); wide = mix(0.014f, 0.022f, chance(i, 5));
+    len = mix(0.06f, 0.11f, chance(i, 4)); wide = mix(0.016f, 0.025f, chance(i, 5));
   } else if (part >= 2) {
     along = mix(-0.06f, 1.0f, along);
     if (part >= 4 && part <= 7) out = mix(0.95f, 1.5f, chance(i, 3));
   }
 
-  // The paint: where this stroke sits on a standing body picks where in the picture it comes from,
-  // so the picture's own layout shows on the person. The nearest of a few spots that have paint.
+  // The paint: where this stroke sits on a standing body picks where in the painting it comes from,
+  // so the painting shows on the person as a whole, its middle on the chest. About 1.4 paintings to
+  // a metre. The nearest of many spots that have paint.
   float across = cos(angle), x = 0.5f, y = 0.5f;
-  if (part == CHEST) { x = 0.5f + across * 0.2f; y = mix(0.28f, 0.47f, along); }
-  else if (part == BELLY) { x = 0.5f + across * 0.17f; y = mix(0.47f, 0.58f, along); }
-  else if (part == SHEET) { x = 0.5f + along * 0.55f; y = 0.27f + angle * 0.5f; }
+  if (part == CHEST) { x = 0.5f + across * 0.26f; y = mix(0.12f, 0.5f, along); }
+  else if (part == BELLY) { x = 0.5f + across * 0.24f; y = mix(0.5f, 0.68f, along); }
+  else if (part == SHEET) { x = folded(0.5f + along * 1.4f); y = folded(0.12f + angle * 1.36f); }
   else {
     float hand = (part % 2 == 0) ? 1.0f : -1.0f;  // even parts are on the person's left
-    if (part < 4) { x = 0.5f + hand * mix(0.06f, 0.2f, along); y = 0.27f; }
-    else if (part < 6) { x = 0.5f + hand * mix(0.22f, 0.32f, along); y = mix(0.3f, 0.42f, along); }
-    else if (part < 8) { x = 0.5f + hand * mix(0.32f, 0.42f, along); y = mix(0.42f, 0.55f, along); }
-    else if (part < 10) { x = 0.5f + hand * 0.12f + across * 0.07f; y = mix(0.58f, 0.76f, along); }
-    else { x = 0.5f + hand * 0.14f + across * 0.05f; y = mix(0.76f, 0.96f, along); }
+    if (part < 4) { x = 0.5f + hand * mix(0.07f, 0.26f, along); y = 0.1f; }
+    else if (part < 6) { x = 0.5f + hand * mix(0.28f, 0.36f, along); y = mix(0.12f, 0.4f, along); }
+    else if (part < 8) { x = 0.5f + hand * mix(0.36f, 0.46f, along); y = mix(0.4f, 0.66f, along); }
+    else if (part < 10) { x = 0.5f + hand * 0.14f + across * 0.1f; y = mix(0.68f, 0.84f, along); }
+    else { x = 0.5f + hand * 0.15f + across * 0.07f; y = mix(0.84f, 0.98f, along); }
   }
+  x = mix(box.x, box.z, x); y = mix(box.y, box.w, y);
   float2 best = spots[0];
   float nearest = 1e9f;
-  for (uint k = 0; k < 64; k++) {
+  for (uint k = 0; k < 400; k++) {
     float2 spot = spots[min(spotCount - 1, int(chance(i, 20 + k) * float(spotCount)))];
     float dx = spot.x - x, dy = spot.y - y, d = dx * dx + dy * dy;
     if (d < nearest) { nearest = d; best = spot; }
@@ -155,13 +167,14 @@ kernel void fit(constant float4 *in [[buffer(0)]], device float4 *state [[buffer
                 uint only [[thread_position_in_grid]]) {
   float dt = clamp(in[22].y, 0.004f, 0.05f);
   bool inView = in[22].z > 0.5f;
-  float grown = state[2 * JOINTS].x;
+  float4 suit = state[2 * JOINTS];  // how grown its body strokes and outline strokes are, 1 = the body has been seen, the person's size
+  float grown = suit.x;
   bool fresh = grown <= 0;
 
   if (inView) {
     // Each joint keeps its own speed, so it glides between looks at the body and does not stall.
     // The same feel at any frame rate.
-    float take = 1 - exp(-26 * dt), learn = 1 - exp(-7 * dt);
+    float take = 1 - exp(-26 * dt), learn = 1 - exp(-14 * dt);
     for (int j = 0; j < JOINTS; j++) {
       if (in[j].w < 0.5f) continue;
       float3 seen = in[j].xyz, was = state[j].xyz, speed = state[JOINTS + j].xyz;
@@ -176,7 +189,6 @@ kernel void fit(constant float4 *in [[buffer(0)]], device float4 *state [[buffer
   }
   // Strokes grow in when the body is found and shrink away when it is lost.
   grown = clamp(grown + (inView ? dt / 0.5f : -dt / 0.3f), 0.0f, 1.0f);
-  state[2 * JOINTS].x = grown;
 
   float3 lS = steadied(state, L_SHOULDER), rS = steadied(state, R_SHOULDER), neck = steadied(state, NECK), hips = steadied(state, HIPS);
   float3 left = unit(lS - rS, v3(1, 0, 0));
@@ -203,39 +215,95 @@ kernel void fit(constant float4 *in [[buffer(0)]], device float4 *state [[buffer
     float arm = in[s == 0 ? L_ELBOW : R_ELBOW].w > 0.5f && in[s == 0 ? L_WRIST : R_WRIST].w > 0.5f ? grown : 0.0f;
     tube(parts, 4 + s, shoulder, elbow, out, forward, arm, size, 0.064f, 0.064f, 0.050f, 0.050f);
     tube(parts, 6 + s, elbow, wrist, out, forward, arm, size, 0.052f, 0.052f, 0.036f, 0.036f);
+    float4 shoulderGo = state[JOINTS + (s == 0 ? L_SHOULDER : R_SHOULDER)], elbowGo = state[JOINTS + (s == 0 ? L_ELBOW : R_ELBOW)];
+    parts[4 + s].goA = shoulderGo; parts[4 + s].goB = elbowGo;
+    parts[6 + s].goA = elbowGo; parts[6 + s].goB = state[JOINTS + (s == 0 ? L_WRIST : R_WRIST)];
     tube(parts, 8 + s, hip, knee, out, forward, grown, size, 0.090f, 0.090f, 0.064f, 0.064f);
     tube(parts, 10 + s, knee, ankle, out, forward, grown, size, 0.062f, 0.062f, 0.044f, 0.044f);
   }
 
+  // The torso moves as one.
+  float4 bodyGo = (state[JOINTS + L_SHOULDER] + state[JOINTS + R_SHOULDER]) * 0.5f;
+  for (int i = 0; i < PARTS; i++) { if (i < 4 || i > 7) { parts[i].goA = bodyGo; parts[i].goB = bodyGo; } }
+
   // The sheet for the outline strokes: through the shoulders' middle, facing the camera, upright.
-  float3 toCamera = unit(in[23].xyz - top, forward);
+  // While the body is lost (too close, face out of the picture) but its clothes are still seen, the
+  // sheet stays where it was in the picture.
+  bool alone = !inView && suit.z > 0.5f && in[22].w > 0.5f && in[29].w > 0.5f;
+  float3 middle = top, eye = in[23].xyz, ahead = in[31].xyz, right = in[32].xyz, over = in[33].xyz;
+  if (inView) {
+    float3 from = top - eye;
+    state[2 * JOINTS + 1] = f4(dot(from, right), dot(from, over), dot(from, ahead), 0);
+    suit.z = 1; suit.w = size;
+  } else {
+    float4 was = state[2 * JOINTS + 1];
+    middle = eye + right * was.x + over * was.y + ahead * was.z;
+    size = suit.w > 0 ? suit.w : size;
+    bodyGo = f4(0, 0, 0, 0);
+  }
+  suit.x = grown;
+  suit.y = clamp(suit.y + (inView || alone ? dt / 0.5f : -dt / 0.3f), 0.0f, 1.0f);
+  state[2 * JOINTS] = suit;
+  float3 toCamera = unit(in[23].xyz - middle, forward);
   float3 across = unit(cross(v3(0, 1, 0), toCamera), left);
-  parts[SHEET].a = v4(top, grown);
+  parts[SHEET].a = v4(middle, suit.y);
   parts[SHEET].b = v4(toCamera, size);
   parts[SHEET].side = v4(across, 0);
   parts[SHEET].front = v4(cross(toCamera, across), 0);
+  parts[SHEET].goA = bodyGo; parts[SHEET].goB = bodyGo;
   // The middle of the head, for keeping it clear.
   float3 head = in[18].w > 0.5f ? in[18].xyz - in[21].xyz * 0.1f + in[20].xyz * 0.03f : steadied(state, HEAD);
   // How far down the ankles are: the shoes stay real.
   float down = max(dot(top - steadied(state, L_ANKLE), parts[SHEET].front.xyz), dot(top - steadied(state, R_ANKLE), parts[SHEET].front.xyz));
-  parts[SHEET].end = v4(head, down / size);
+  parts[SHEET].end = v4(head, inView ? fabs(down) / size : 99.0f);
 }
 
-// How much of the person is at a point of the picture (0-1), blended between the outline's pixels.
-// Past the picture's edge the outline carries on.
-static inline float personAt(device const uchar *outline, constant float4 *in, float x, float y) {
-  float w = in[29].x, h = in[29].y;
+static inline float ramp(float from, float to, float v) { float t = clamp((v - from) / (to - from), 0.0f, 1.0f); return t * t * (3 - 2 * t); }
+
+// What is at a point in the world (0-1 each), blended between the outline's pixels: clothes, bare
+// skin, face and hair. Past the picture's edge the outline carries on.
+static inline float4 seenAt(device const uchar *outline, constant float4 *in, float3 point) {
+  float3 ray = point - in[30].xyz;
+  float k = dot(in[26].xyz, ray);
+  if (k < 0.01f) return f4(0, 0, 0, 0);
+  float x = dot(in[24].xyz, ray) / k, y = dot(in[25].xyz, ray) / k, w = in[29].x, h = in[29].y;
   int row = int(in[29].z);
   float px = clamp(in[27].x * x + in[27].y * y + in[27].z - 0.5f, 0.0f, w - 1.001f);
   float py = clamp(in[28].x * x + in[28].y * y + in[28].z - 0.5f, 0.0f, h - 1.001f);
   int x0 = int(px), y0 = int(py);
-  float fx = px - float(x0), fy = py - float(y0);
-  float top = mix(float(outline[y0 * row + x0]), float(outline[y0 * row + x0 + 1]), fx);
-  float bottom = mix(float(outline[(y0 + 1) * row + x0]), float(outline[(y0 + 1) * row + x0 + 1]), fx);
-  return mix(top, bottom, fy) / 255.0f;
+  float fx = px - float(x0), fy = py - float(y0), at[3];
+  for (int c = 0; c < 3; c++) {
+    int i = y0 * row + x0 * 4 + c;
+    at[c] = mix(mix(float(outline[i]), float(outline[i + 4]), fx), mix(float(outline[i + row]), float(outline[i + row + 4]), fx), fy) / 255.0f;
+  }
+  return f4(at[0], at[1], at[2], 0);
 }
 
-static inline float ramp(float from, float to, float v) { float t = clamp((v - from) / (to - from), 0.0f, 1.0f); return t * t * (3 - 2 * t); }
+// 0 on a hand, as the camera sees it, 1 away from both.
+static inline float offHands(device const Part *parts, float3 point) {
+  float off = 1;
+  float3 view = parts[SHEET].b.xyz;
+  for (int k = 6; k < 8; k++) {
+    if (parts[k].a.w < 0.5f) continue;
+    float3 hand = point - parts[k].b.xyz - (parts[k].b.xyz - parts[k].a.xyz) * 0.3f;
+    hand = hand - view * dot(hand, view);
+    off = min(off, ramp(0.11f, 0.14f, length(hand) / parts[SHEET].b.w));
+  }
+  return off;
+}
+
+// How far a point is from the middle of the head, as the camera sees it: across, and up.
+static inline float2 fromHead(constant float4 *in, Part sheet, float3 point) {
+  float3 ray = point - in[23].xyz, away = sheet.end.xyz - in[23].xyz;
+  float3 seen = ray * (dot(away, away) / max(dot(ray, away), 0.001f)) - away;
+  return v2(dot(seen, sheet.side.xyz) / sheet.b.w, dot(seen, sheet.front.xyz) / sheet.b.w);
+}
+
+// 0 on the face, 1 clear of it. The tracked face is newer than the outline.
+static inline float offFace(constant float4 *in, Part sheet, float3 point) {
+  float2 p = fromHead(in, sheet, point);
+  return ramp(1.0f, 1.2f, sqrt(p.x * p.x / (0.08f * 0.08f) + p.y * p.y / (0.115f * 0.115f)));
+}
 
 kernel void paint(constant float4 *in [[buffer(0)]], device const Part *parts [[buffer(1)]], device const Stroke *strokes [[buffer(2)]],
                   device Tip *tips [[buffer(3)]], device Vertex *out [[buffer(4)]], device const uchar *outline [[buffer(5)]],
@@ -245,81 +313,122 @@ kernel void paint(constant float4 *in [[buffer(0)]], device const Part *parts [[
   int which = int(s.place.x);
   Part part = parts[which];
   float along = s.place.y, c = cos(s.place.z), n = sin(s.place.z), grown = part.a.w;
-  float3 root, normal;
+  float3 root, normal, go = mix(part.goA.xyz, part.goB.xyz, along);
   Part sheet = parts[SHEET];
   bool flat = which == SHEET;
   if (flat) {
     root = sheet.a.xyz + (sheet.side.xyz * along - sheet.front.xyz * s.place.z) * sheet.b.w - sheet.b.xyz * 0.04f;
     normal = sheet.b.xyz;
+    // Over an arm, it is the arm that moves.
+    float closest = 0.13f * sheet.b.w;
+    for (int k = 4; k < 8; k++) {
+      if (parts[k].a.w < 0.5f) continue;
+      float3 bone = parts[k].b.xyz - parts[k].a.xyz, to = root - parts[k].a.xyz;
+      bone = bone - normal * dot(bone, normal); to = to - normal * dot(to, normal);
+      float u = clamp(dot(to, bone) / max(dot(bone, bone), 1e-5f), 0.0f, 1.0f), away = length(to - bone * u);
+      if (away < closest) { closest = away; go = mix(parts[k].goA.xyz, parts[k].goB.xyz, u); }
+    }
   } else {
     float w = mix(part.side.w, part.end.x, along), d = mix(part.front.w, part.end.y, along);
     root = mix(part.a.xyz, part.b.xyz, along) + (part.side.xyz * c * w + part.front.xyz * n * d) * s.place.w;
     normal = unit(part.side.xyz * c / w + part.front.xyz * n / d, part.front.xyz);
   }
 
-  // Whether it is on the person's clothes. Without an outline yet, only the body strokes show.
-  float shows = flat ? 0.0f : 1.0f;
-  float3 fromCamera = root - in[23].xyz;
-  if (in[22].w > 0.5f) {
-    float k = dot(in[26].xyz, fromCamera);
-    shows = k > 0.01f ? ramp(0.35f, 0.65f, personAt(outline, in, dot(in[24].xyz, fromCamera) / k, dot(in[25].xyz, fromCamera) / k)) : 0.0f;
-  }
-  if (flat || which < 4) {
-    // The head and neck as the camera sees them stay clear, with a soft edge. An arm raised in
-    // front of the face keeps its body strokes.
-    float3 away = sheet.end.xyz - in[23].xyz;
-    float3 seen = fromCamera * (dot(away, away) / max(dot(fromCamera, away), 0.001f)) - away;
-    float x = dot(seen, sheet.side.xyz) / sheet.b.w, y = dot(seen, sheet.front.xyz) / sheet.b.w;
-    float round = sqrt(x * x / (0.125f * 0.125f) + y * y / (0.155f * 0.155f));
-    float throat = dot(sheet.a.xyz - sheet.end.xyz, sheet.front.xyz) / sheet.b.w;
-    float beside = ramp(0.05f, 0.075f, abs(x)), below = ramp(throat + 0.095f, throat + 0.045f, y);
-    shows *= ramp(1.0f, 1.15f, round) * max(beside, below);
-    if (flat && s.place.z > sheet.end.w - 0.02f) shows = 0;
-  }
+  // Where it was when the outline was seen.
+  float3 back = go * in[30].w;
+  float moved = length(back);
+  if (moved > 0.15f) back = back * (0.15f / moved);
 
-  // Strokes lick upward whichever way the limb points, leaning off the body, each with its own sway.
-  float3 skyward = v3(0, 1, 0);
-  float3 flow = skyward - normal * normal.y;
+  // Whether it is on the person's clothes. Without an outline yet, only the body strokes show.
+  bool known = in[22].w > 0.5f, sorted = in[29].w > 0.5f, limb = which >= 4 && which < SHEET;
+  float shows = flat ? 0.0f : 1.0f;
+  if (known) {
+    float4 here = seenAt(outline, in, root - back);
+    // Bare arms and legs are painted too, but not the hands.
+    float skin = limb && here.y > 0 ? here.y * offHands(parts, root) : 0.0f;
+    shows = sorted ? ramp(0.3f, 0.55f, here.x + skin) : ramp(0.35f, 0.65f, here.x);
+  }
+  if (in[22].z > 0.5f && (flat || which < 4)) {
+    float2 off = fromHead(in, sheet, root);
+    float x = off.x, y = off.y;
+    if (sorted) {
+      // Hats and scarves are clothes too: nothing on the head.
+      shows *= max(ramp(0.17f, 0.21f, sqrt(x * x + y * y * 0.6f)), ramp(0.02f, -0.04f, y));
+    } else {
+      // Only the whole person is known: the head and neck stay clear, with a soft edge and room for
+      // hair. An arm raised in front of the face keeps its body strokes.
+      float throat = dot(sheet.a.xyz - sheet.end.xyz, sheet.front.xyz) / sheet.b.w;
+      float reachX = mix(0.125f, 0.2f, ramp(throat, throat + 0.08f, y));
+      float round = sqrt(x * x / (reachX * reachX) + y * y / (0.21f * 0.21f));
+      float beside = ramp(0.05f, 0.075f, fabs(x)), below = ramp(throat + 0.095f, throat + 0.045f, y);
+      shows *= ramp(1.0f, 1.15f, round) * max(beside, below);
+    }
+  }
+  // Only a forearm may pass in front of the face.
+  bool faced = in[22].z > 0.5f && in[18].w > 0.5f && which != 6 && which != 7;
+  if (faced) shows *= offFace(in, sheet, root);
+  if (flat && s.place.z > sheet.end.w - 0.02f) shows = 0;
+
+  // Strokes lick upward on the screen whichever way the limb points, leaning off the body, each with
+  // its own sway.
+  float3 skyward = v3(0, 1, 0), view = sheet.b.xyz;
+  float3 flow = skyward - view * view.y;
   flow = flow / (length(flow) + 0.15f);
   float phase = s.shape.z, beat = t * s.shape.w;
   float3 sway = v3(sin(phase + beat), 0.3f * sin(phase * 2.3f + beat), cos(phase * 1.7f + beat * 0.8f)) * 0.2f;
-  float3 aim = unit(normal * (flat ? 0.12f : 0.38f) + flow + sway, skyward);
+  float3 aim = unit(normal * (flat ? 0.12f : 0.22f) + flow + sway, skyward);
   Tip tip = tips[i];
   float shown = tip.speed.w;
-  shown += clamp(shows * grown - shown, -dt / 0.09f, dt / 0.08f);
-  float len = s.shape.x * sheet.b.w * shown, wide = s.shape.y * sheet.b.w * min(1.0f, shown * 1.5f);
+  shown += clamp(shows * grown - shown, -dt / 0.05f, dt / 0.05f);
+  // An arm held out to the camera keeps the same size of stroke as the chest, as painted on.
+  float near = limb ? min(1.0f, length(root - in[23].xyz) / max(length(sheet.a.xyz - in[23].xyz), 0.1f)) : 1.0f;
+  float len = s.shape.x * sheet.b.w * shown * near;
+  if (known && sorted && shown > 0) {
+    // Cut short where it would cover the face, hair or a hand.
+    float4 a = seenAt(outline, in, root - back + aim * len), b = seenAt(outline, in, root - back + aim * len * 0.5f);
+    float real = max(a.z, b.z);
+    if (limb) real = max(real, a.y * (1 - offHands(parts, root + aim * len)));
+    else real = max(real, max(a.y, b.y));
+    if (faced) real = max(real, 1 - min(offFace(in, sheet, root + aim * len), offFace(in, sheet, root + aim * len * 0.5f)));
+    len *= 1 - 0.85f * ramp(0.25f, 0.6f, real);
+  }
+  float wide = s.shape.y * sheet.b.w * near * min(1.0f, shown * 1.5f);
   // An outline stroke is centred on the spot it was tested at, so the outline's lower edges are covered too.
   if (flat) root -= skyward * len * 0.4f;
   float3 rest = root + aim * len * (1 + 0.18f * sin(phase * 3 + beat));
 
   // The tip is on a spring, so a moving arm trails its strokes behind it.
   float3 at = tip.at.xyz, speed = tip.speed.xyz;
-  if (tip.at.w < 0.5f || length(at - rest) > 0.6f) { at = rest; speed = v3(0, 0, 0); }
+  if (tip.at.w < 0.5f || shown < 0.02f || length(at - rest) > 0.6f) { at = rest; speed = v3(0, 0, 0); }
   int steps = int(ceil(dt / 0.006f));
   float h = dt / float(steps);
-  for (int k = 0; k < steps; k++) { speed += ((rest - at) * 620.0f - speed * 26.0f) * h; at += speed * h; }
+  for (int k = 0; k < steps; k++) { speed += ((rest - at) * 1100.0f - speed * 44.0f) * h; at += speed * h; }
   float3 reach = at - root;
-  float l = length(reach), most = len * 1.9f;
+  float l = length(reach), most = len * 1.3f;
   if (l > most) { reach = reach * (most / max(l, 1e-6f)); at = root + reach; }
   tips[i].at = v4(at, 1);
   tips[i].speed = v4(speed, shown);
 
-  // A ribbon that bends from the body to the tip, wide low down and pointed at the end.
+  // A dab that bends from the body to the tip, blunt like a brush's.
   float3 across = unit(cross(reach, normal), part.side.xyz);
-  float3 bend = root + normal * len * 0.2f + aim * len * 0.45f;
-  // Each stroke catches the light a little differently.
-  float3 lit = unit(normal + across * s.paint.z * 0.45f + skyward * s.paint.w * 0.3f, normal);
-  float profile[5] = { 0.45f, 1.0f, 0.88f, 0.52f, 0.0f };
+  float3 bend = root + normal * len * 0.15f + aim * len * 0.45f;
+  float profile[7] = { 0.3f, 0.7f, 0.95f, 1.0f, 0.92f, 0.66f, 0.26f }, spacing[7] = { 0.0f, 0.05f, 0.18f, 0.5f, 0.82f, 0.95f, 1.0f };
+  // Each dab is a little lighter or darker, and darker where the body turns away: one of the four
+  // copies of the painting (dark to light) that StrokeSuit lays out.
+  float facing = flat ? 0.75f : clamp(dot(normal, unit(in[23].xyz - root, normal)), 0.0f, 1.0f);
+  int shade = int(clamp((0.55f * facing + 0.45f * (s.paint.z * 0.5f + 0.5f)) * 4.0f, 0.0f, 3.0f));
+  float left = float(shade % 2), top = float(shade / 2), slant = s.paint.w * 0.006f;
   for (int j = 0; j < LEVELS; j++) {
-    float u = float(j) / float(LEVELS - 1);
+    float u = spacing[j];
     float3 middle = root * (1 - u) * (1 - u) + bend * 2 * u * (1 - u) + at * u * u;
     float3 edge = across * wide * profile[j];
-    float y = s.paint.y + (0.5f - u) * 0.03f;
+    float y = s.paint.y + (0.5f - u) * 0.05f;
     device Vertex &a = out[(int(i) * LEVELS + j) * 2];
     device Vertex &b = out[(int(i) * LEVELS + j) * 2 + 1];
     a.position = packed_float3(middle - edge); b.position = packed_float3(middle + edge);
-    a.normal = packed_float3(lit); b.normal = packed_float3(lit);
-    a.uv = packed_float2(v2(s.paint.x - 0.008f, 1 - y)); b.uv = packed_float2(v2(s.paint.x + 0.008f, 1 - y));
+    a.normal = packed_float3(normal); b.normal = packed_float3(normal);
+    a.uv = packed_float2(v2((left + clamp(s.paint.x - 0.011f, 0.004f, 0.996f)) * 0.5f, 1 - (top + clamp(y - slant, 0.004f, 0.996f)) * 0.5f));
+    b.uv = packed_float2(v2((left + clamp(s.paint.x + 0.011f, 0.004f, 0.996f)) * 0.5f, 1 - (top + clamp(y + slant, 0.004f, 0.996f)) * 0.5f));
   }
 }
 """#

@@ -61,6 +61,7 @@ final class FireAvatar {
   private let queue = DispatchQueue(label: "anima.avatar-pose", qos: .userInteractive)
   private var busy = false
   private var frameIndex = 0
+  private var turn = PictureTurn()
 
   // Front camera: who finds the body's joints in the picture.
   var source = BodySource.apple {
@@ -196,7 +197,7 @@ final class FireAvatar {
     let viewSize = arView.bounds.size
     let orientation = arView.window?.windowScene?.interfaceOrientation ?? .portrait
     let display = frame.displayTransform(for: orientation, viewportSize: viewSize)
-    let upright = RearFace.orientation(display)
+    let upright = turn.orientation(frame: frame, display: display)
     let want3D = looks % 4 == 0
     let source = self.source, marks = self.marks, time = frame.timestamp
     queue.async { [weak self] in
