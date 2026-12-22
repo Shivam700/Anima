@@ -1,4 +1,4 @@
-import type { FxEffect, FxStats } from '../../modules/ar-camera';
+import type { BodyTracker, FxEffect, FxStats } from '../../modules/ar-camera';
 
 // Live FX uses ARKit face tracking, so it only exists on iPhone.
 export function useFxScene(
@@ -10,6 +10,8 @@ export function useFxScene(
   _prop?: string,
   _camera?: 'front' | 'back',
   _fireColors?: string,
+  _strokesArt?: string,
+  _bodyTracker?: BodyTracker,
 ) {
   return {
     scene: null,

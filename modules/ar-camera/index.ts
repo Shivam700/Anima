@@ -13,6 +13,9 @@ export type ArCameraViewRef = {
   stopRecording: () => Promise<string>;
 };
 
+// Who finds the body's joints on the front camera: Apple's Vision or Google's MediaPipe.
+export type BodyTracker = 'apple' | 'mediapipe';
+
 export type ArCameraViewProps = ViewProps & {
   ref?: Ref<ArCameraViewRef>;
   // What a tap places: 'plane', or the name of a model file in the module's assets.
@@ -26,6 +29,10 @@ export type ArCameraViewProps = ViewProps & {
   art?: string;
   // The artwork the 'shirt' effect wears on the T-shirt; empty = the fire artwork.
   shirtArt?: string;
+  // The painting (file:// URI) the 'strokes' effect covers the body with.
+  strokesArt?: string;
+  // Who finds the body's joints on the front camera, for 'avatar' and 'strokes' (default Apple's Vision).
+  bodyTracker?: BodyTracker;
   // The prop picture the 'prop' effect holds in the hand.
   prop?: string;
   // The fireball's colours, "core,start,end" in hex; empty = natural orange fire.
@@ -44,7 +51,9 @@ export type ArCameraViewProps = ViewProps & {
 
 // 'avatar': the rigged 3D fire character (assets/fire-figure.usdz) moving with the person's body:
 // ARKit body tracking on the back camera, Vision's 2D and 3D body pose on the front.
-export type FxEffect = 'mask' | 'fireball' | 'art' | 'shirt' | 'suit' | 'prop' | 'avatar';
+// 'strokes': the painted body. Brushstrokes from a painting cover the clothes from the neck down;
+// the face, hair, hands and shoes stay real. Needs iOS 18.
+export type FxEffect = 'mask' | 'fireball' | 'art' | 'shirt' | 'suit' | 'prop' | 'avatar' | 'strokes';
 export type FxStats = {
   fps: number;
   handsPerSecond: number;
@@ -67,6 +76,8 @@ export type FxStats = {
   camera?: string;
   // The 3D character: 'loading', 'ready', 'failed: …', with how often the arms and body were seen.
   avatar?: string;
+  // The painted body: 'strokes loading', '… ready' or '… failed: …', with how often the body was seen.
+  strokes?: string;
 };
 
 // iOS only. Import this file from `.ios.tsx` code so other platforms never load it.

@@ -642,6 +642,9 @@ final class FaceHandFx {
     let display = frame.displayTransform(for: orientation, viewportSize: viewSize)
     let request = self.request
     let faceRequest = self.faceRequest, template = self.template, wantHand = showBall, hang = hangProp, tray = fire != nil
+    let sky = Self.sky(in: arView)
+    // How much a hand points up: 1 straight up, -1 hanging straight down.
+    func lift(_ up: CGPoint) -> CGFloat { (up.x * sky.x + up.y * sky.y) / max(hypot(up.x, up.y), 1) }
     // The hand that had it last (screen points): it stays in that hand while that hand is seen.
     let lastPalm = CACurrentMediaTime() - lastHandSeen < 0.5 ? self.lastPalm : nil
 
@@ -718,24 +721,24 @@ final class FaceHandFx {
           }
           let depth = min(1.2, max(0.15, fx / Float(max(perMetre, 1))))
           // A hand with its fingers pointing down is hanging by the side, not holding anything.
-          let length = max(hypot(up.x, up.y), 1)
-          let pointingDown = up.y / length >= 0.5
+          let pointingDown = lift(up) <= -0.5
           if let lastPalm {
             let d = hypot(palm.x - lastPalm.x, palm.y - lastPalm.y)
             if d < viewSize.width * 0.25, near == nil || d < near!.distance { near = (palm, up, depth, d) }
           }
           // A carried bag hangs from a lowered hand (preferred); anything else needs a raised one.
           if hang {
-            let foundDown = found.map { $0.up.y / max(hypot($0.up.x, $0.up.y), 1) >= 0.5 } ?? false
+            let foundDown = found.map { lift($0.up) <= -0.5 } ?? false
             if found == nil || (pointingDown && !foundDown) { found = (palm, up, depth) }
             continue
           }
           guard !pointingDown else { continue }
-          // Of two raised hands, the higher one on screen.
-          if found == nil || palm.y < found!.palm.y { found = (palm, up, depth) }
+          // Of two raised hands, the higher one.
+          func height(_ p: CGPoint) -> CGFloat { p.x * sky.x + p.y * sky.y }
+          if found == nil || height(palm) > height(found!.palm) { found = (palm, up, depth) }
         }
       }
-      if let near, hang || near.up.y / max(hypot(near.up.x, near.up.y), 1) < 0.5 { found = (near.palm, near.up, near.depth) }
+      if let near, hang || lift(near.up) > -0.5 { found = (near.palm, near.up, near.depth) }
       let ms = (CACurrentMediaTime() - t0) * 1000
       DispatchQueue.main.async {
         guard let self else { return }
@@ -797,6 +800,18 @@ final class FaceHandFx {
       rearModel.model = ModelComponent(mesh: mesh, materials: [maskMaterial])
       rearModel.isEnabled = true
     }
+  }
+
+  // Which way is up in the real world, on the screen (length 1): the phone is often held sideways
+  // while the picture stays upright.
+  static func sky(in arView: ARView) -> CGPoint {
+    let up = arView.cameraTransform.rotation.inverse.act([0, 1, 0])  // the camera's own axes
+    guard let ahead = arView.ray(through: CGPoint(x: arView.bounds.midX, y: arView.bounds.midY)),
+          simd_length(SIMD2(up.x, up.y)) > 0.2 else { return CGPoint(x: 0, y: -1) }  // pointed at the sky or floor
+    let at = ahead.origin + simd_normalize(ahead.direction) * 0.5
+    guard let a = arView.project(at), let b = arView.project(at + [0, 0.05, 0]) else { return CGPoint(x: 0, y: -1) }
+    let length = hypot(b.x - a.x, b.y - a.y)
+    return length > 1 ? CGPoint(x: (b.x - a.x) / length, y: (b.y - a.y) / length) : CGPoint(x: 0, y: -1)
   }
 
   private func place(_ palm: CGPoint, _ up: CGPoint, _ depth: Float) {

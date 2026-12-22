@@ -102,15 +102,21 @@ final class Fireball {
 
   func lost() { place = nil }
 
-  // "Throw it": across the picture to the top corner on the other side, bursting there.
+  // "Throw it": across the picture to high up on the other side, bursting there. High is the real
+  // world's, also when the phone is held sideways.
   func launch() {
     // Just told to go out counts too: the app takes the fireball off as it throws it.
     guard let arView, stage == .ignite || stage == .hold || stage == .out, let from = place else { return }
     wanted = false
     let size = arView.bounds.size
-    guard let screen = arView.project(from),
-          let ray = arView.ray(through: CGPoint(x: size.width * (screen.x < size.width / 2 ? 0.74 : 0.26), y: size.height * 0.2))
-    else { return }
+    guard let screen = arView.project(from) else { return }
+    let sky = FaceHandFx.sky(in: arView), side = CGPoint(x: -sky.y, y: sky.x)
+    // How far the picture reaches along a direction.
+    func reach(_ d: CGPoint) -> CGFloat { abs(d.x) * size.width + abs(d.y) * size.height }
+    let fromMiddle = (screen.x - size.width / 2) * side.x + (screen.y - size.height / 2) * side.y
+    let high = reach(sky) * 0.3, over = reach(side) * (fromMiddle < 0 ? 0.24 : -0.24)
+    let target = CGPoint(x: size.width / 2 + sky.x * high + side.x * over, y: size.height / 2 + sky.y * high + side.y * over)
+    guard let ray = arView.ray(through: target) else { return }
     let distance = simd_distance(from, ray.origin)
     let to = ray.origin + simd_normalize(ray.direction) * distance
     // Lobbed: over a point above the middle of the way.
@@ -225,6 +231,9 @@ final class Fireball {
               let soft = try? TextureResource.generate(from: halo, withName: nil, options: .init(semantic: .scalar))
         else { return }
         var material = UnlitMaterial()
+        // Always in front of the body: a hand's distance is only a guess, and a wrong one would hide
+        // the fire inside the painted body or the character.
+        if #available(iOS 18.0, *) { material.readsDepth = false }
         material.color = .init(tint: .white, texture: .init(color))
         material.blending = .transparent(opacity: .init(scale: 1, texture: .init(opacity)))
         self.material = material

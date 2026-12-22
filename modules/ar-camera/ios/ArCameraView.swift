@@ -66,7 +66,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
 
   private func effectsConfig() -> ARConfiguration {
     // The 3D fire character on the back camera: ARKit's full-body tracking.
-    if rear && effects.contains("avatar") && ARBodyTrackingConfiguration.isSupported {
+    if rear && (effects.contains("avatar") || effects.contains("strokes")) && ARBodyTrackingConfiguration.isSupported {
       let config = ARBodyTrackingConfiguration()
       config.automaticSkeletonScaleEstimationEnabled = true
       return config
@@ -110,6 +110,17 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       swapEffects()
     }
   }
+  // The painting the "strokes" effect covers the body with.
+  var strokesArt = "" {
+    didSet {
+      guard strokesArt != oldValue, running, effects.contains("strokes") else { return }
+      swapAvatar()
+    }
+  }
+  // Who finds the body on the front camera, for the character and the strokes: "apple" or "mediapipe".
+  var bodyTracker = "apple" {
+    didSet { avatar?.source = BodySource(rawValue: bodyTracker) ?? .apple }
+  }
   private var fx: FaceHandFx?
   private var fire: Fireball?
   // The face effect being replaced: kept on (and moving) until the new one has its face drawn, so
@@ -117,6 +128,9 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   private var outgoing: FaceHandFx?
   // The "avatar" effect: the rigged 3D fire character moving with the person.
   private var avatar: FireAvatar?
+  // The "strokes" effect: the painted body. It follows the same body tracking, without the character.
+  private var strokes: StrokeWearing?
+  private var strokesWorn = ""
   // Which AR configuration is running, so a change of effects that needs another one restarts it.
   private var configKind = ""
   private func configName(_ config: ARConfiguration) -> String { String(describing: type(of: config)) }
@@ -179,6 +193,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       // The character waits for the face it wears, so its bare head never shows first.
       self?.avatar?.waiting = self?.fx?.preparing == true && self?.outgoing == nil
       self?.avatar?.tick()
+      self?.strokes?.tick(event.deltaTime)
     }
 
     // Every frame: show it as usual, and hand it to the recorder while one is running.
@@ -309,11 +324,24 @@ class ArCameraView: ExpoView, ARSessionDelegate {
 
   private func swapAvatar() {
     // Loading the character takes a moment: keep it when only other effects changed.
-    if effects.contains("avatar"), avatar != nil, avatarRear == rear { return }
-    avatar?.remove()
-    avatar = effects.contains("avatar") ? FireAvatar(arView: arView, rear: rear) : nil
-    avatarRear = rear
+    let painted = effects.contains("strokes")
+    let kind = painted ? "strokes" : (effects.contains("avatar") ? "avatar" : "")
+    if kind.isEmpty || avatar == nil || avatarRear != rear || avatarKind != kind {
+      avatar?.remove()
+      avatar = kind.isEmpty ? nil : FireAvatar(arView: arView, rear: rear, showsCharacter: !painted)
+      avatar?.source = BodySource(rawValue: bodyTracker) ?? .apple
+      avatarRear = rear
+      avatarKind = kind
+    }
+    if !painted || strokes == nil || strokesWorn != strokesArt {
+      strokes?.remove()
+      strokes = nil
+      if painted, #available(iOS 18.0, *) { strokes = StrokeSuit(arView: arView, art: strokesArt) }
+      strokesWorn = strokesArt
+    }
+    avatar?.onBody = strokes == nil ? nil : { [weak self] body in self?.strokes?.wear(body) }
   }
+  private var avatarKind = ""
   private var avatarRear = false
   private var suitKind = ""
 
@@ -356,6 +384,8 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     fire = nil
     avatar?.remove()
     avatar = nil
+    strokes?.remove()
+    strokes = nil
     configKind = ""
     suit = nil
     statsTimer?.invalidate()
@@ -388,6 +418,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
         "suit": self.suit?.state ?? "",
         "recorder": self.recorderProblem,
         "avatar": self.avatar?.report ?? "",
+        "strokes": self.strokes?.report ?? "",
       ])
       fx.resetCounts()
       self.suit?.resetCounts()
@@ -509,6 +540,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     outgoing?.update(frame: frame)
     suit?.update(frame: frame, view: arView)
     avatar?.update(frame: frame)
+    strokes?.update(frame: frame)
   }
 
   func session(_ session: ARSession, didAdd anchors: [ARAnchor]) {

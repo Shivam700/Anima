@@ -6,9 +6,10 @@ import Vision
 // person, moving with them joint by joint.
 // - Back camera: ARKit's 3D body tracking (ARBodyAnchor) gives the person's joints in the world.
 // - Front camera: the tracked face places the body, so the character's neck meets the real head.
-//   The arms, shoulders and lean come from Vision's 2D body pose, which also works when only the
-//   upper body is in view (a selfie). Vision's 3D pose (iOS 17), when it finds one, gives the
-//   person's proportions, legs, and the arms the 2D pose can't see.
+//   The arms, shoulders and lean come from a 2D body pose, which also works when only the upper
+//   body is in view (a selfie): Apple's Vision or Google's MediaPipe (`source`). Vision's 3D pose
+//   (iOS 17), when it finds one, gives the person's proportions, legs, and the arms the 2D pose
+//   can't see.
 // AvatarRig fits the skeleton to them: every bone turns so its joints land on the person's, elbows
 // and knees fold as hinges in the person's own plane, the spine bends along its length, and bones
 // grow evenly to the person's lengths so the body stays one smooth piece.
@@ -34,18 +35,21 @@ final class FireAvatar {
   // when it was last seen. Until there is one, a standing person of average size.
   private var bodyShape = SelfieBody.standing
   private var shapeAt: TimeInterval = 0
+  // The person's arm lengths, held once measured: the 3D pose's change from look to look.
+  private var armLengths = SelfieBody.ArmLengths()
+  private var faceAt: TimeInterval = 0
   // What the 2D pose last showed, from the head's centre (world axes, metres).
   private var seen = SelfieBody.Seen()
   private var seenBodyAt: TimeInterval = 0
   private var armSeenAt: [Key: TimeInterval] = [:]
-  // Whether Vision's left is the person's right (a mirrored picture): decided by several looks.
+  // Whether the pose's left is the person's right (a mirrored picture): decided by several looks.
   private var sideVotes = 0
   // Turns the directions Vision's points give so its face lands on the tracked face: takes out the
   // time a look takes while the phone moves, and any steady offset between the two.
   private var aim = simd_quatf(angle: 0, axis: [0, 1, 0])
   private var eyes: [SIMD3<Float>] = []
 
-  // What Vision saw of one person, on screen (points).
+  // What a look saw of one person, on screen (points).
   private struct Person {
     var joints: [Key: CGPoint] = [:]
     var face: CGPoint?  // the middle of the nose and both eyes
@@ -57,6 +61,19 @@ final class FireAvatar {
   private let queue = DispatchQueue(label: "anima.avatar-pose", qos: .userInteractive)
   private var busy = false
   private var frameIndex = 0
+
+  // Front camera: who finds the body's joints in the picture.
+  var source = BodySource.apple {
+    didSet {
+      guard source != oldValue else { return }
+      sideVotes = 0
+      aim = simd_quatf(angle: 0, axis: [0, 1, 0])
+      (looks, armLooks, handLooks, poses, lookMs) = (0, 0, 0, 0, 0)
+      sourceName = ""
+    }
+  }
+  private var sourceName = ""
+  private let marks = BodyMarks()  // used on `queue`
 
   // Kept hidden until the face it wears is ready.
   var waiting = false
@@ -70,15 +87,19 @@ final class FireAvatar {
   var report: String {
     if rear { return "\(status), back camera, \(poses) bodies" }
     let ms = looks > 0 ? Int(lookMs / Double(looks)) : 0
-    return "\(status), arms in \(armLooks)/\(looks) looks, 3D body in \(poses), \(ms) ms, hands in \(handLooks), sides \(sideVotes < 0 ? "swapped" : "as seen"), aim off \(String(format: "%.1f", aim.angle * 180 / .pi))°"
+    return "\(status), \(sourceName), arms in \(armLooks)/\(looks) looks, 3D body in \(poses), \(ms) ms, arm lengths \(armLengths.report), hands in \(handLooks), sides \(sideVotes < 0 ? "swapped" : "as seen"), aim off \(String(format: "%.1f", aim.angle * 180 / .pi))°"
   }
 
-  init(arView: ARView, rear: Bool) {
+  // Told where the body is each time it is placed (what else is worn on the body follows it).
+  var onBody: ((TrackedBody) -> Void)?
+
+  // showsCharacter: false only tracks the body, for something else to be worn on it.
+  init(arView: ARView, rear: Bool, showsCharacter: Bool = true) {
     self.arView = arView
     self.rear = rear
     root.isEnabled = false
     arView.scene.addAnchor(root)
-    load()
+    if showsCharacter { load() } else { status = "tracking only" }
   }
 
   func remove() {
@@ -146,6 +167,10 @@ final class FireAvatar {
   func update(face anchor: ARFaceAnchor) {
     guard !rear, anchor.isTracked else { return }
     face = anchor.transform
+    // Gone for a while: it may be someone else now.
+    let now = CACurrentMediaTime()
+    if now - faceAt > 3 { armLengths = SelfieBody.ArmLengths() }
+    faceAt = now
     let vertices = anchor.geometry.vertices
     if noseVertex == nil || noseVertex! >= vertices.count {
       noseVertex = vertices.indices.max(by: { vertices[$0].z < vertices[$1].z })
@@ -173,18 +198,26 @@ final class FireAvatar {
     let display = frame.displayTransform(for: orientation, viewportSize: viewSize)
     let upright = RearFace.orientation(display)
     let want3D = looks % 4 == 0
+    let source = self.source, marks = self.marks, time = frame.timestamp
     queue.async { [weak self] in
       let started = CACurrentMediaTime()
       let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: upright)
-      let flat = VNDetectHumanBodyPoseRequest()
       let handRequest = VNDetectHumanHandPoseRequest()
       handRequest.maximumHandCount = 2
-      try? handler.perform([flat, handRequest])
       func onScreen(_ p: CGPoint) -> CGPoint {
         let n = RearFace.toBuffer(p, upright).applying(display)
         return CGPoint(x: n.x * viewSize.width, y: n.y * viewSize.height)
       }
-      let people = (flat.results ?? []).map { Self.person($0, onScreen: onScreen) }
+      let people: [Person]
+      if source == .mediapipe, let found = marks.people(in: buffer, orientation: upright, time: time) {
+        people = found.map { Self.person($0, onScreen: onScreen) }
+        try? handler.perform([handRequest])
+      } else {
+        let flat = VNDetectHumanBodyPoseRequest()
+        try? handler.perform([flat, handRequest])
+        people = (flat.results ?? []).map { Self.person($0, onScreen: onScreen) }
+      }
+      let name = source == .mediapipe ? marks.name : "Apple"
       let hands = (handRequest.results ?? []).compactMap { Self.hand($0, onScreen: onScreen) }
       var shape: [Key: SIMD3<Float>]?
       if want3D, #available(iOS 17.0, *) {
@@ -196,10 +229,13 @@ final class FireAvatar {
       DispatchQueue.main.async {
         guard let self else { return }
         self.busy = false
+        guard source == self.source else { return }  // switched during the look
+        self.sourceName = name
         self.looks += 1
         self.lookMs += ms
         if let shape {
           self.bodyShape = shape
+          self.armLengths.add(shape)
           self.shapeAt = CACurrentMediaTime()
           self.poses += 1
         }
@@ -221,11 +257,18 @@ final class FireAvatar {
       if let p = all[name], p.confidence > 0.3 { out.joints[key] = onScreen(p.location) }
     }
     let faceNames: [VNHumanBodyPoseObservation.JointName] = [.nose, .leftEye, .rightEye]
-    let face = faceNames.compactMap { all[$0] }.filter { $0.confidence > 0.5 }.map { onScreen($0.location) }
-    if face.count == 3 {
-      out.face = CGPoint(x: (face[0].x + face[1].x + face[2].x) / 3, y: (face[0].y + face[1].y + face[2].y) / 3)
-    }
+    out.face = middle(faceNames.compactMap { all[$0] }.filter { $0.confidence > 0.5 }.map { onScreen($0.location) })
     return out
+  }
+
+  // The same from MediaPipe.
+  private static func person(_ body: BodyMarks.Person, onScreen: (CGPoint) -> CGPoint) -> Person {
+    Person(joints: body.joints.mapValues(onScreen), face: middle(body.face.map(onScreen)))
+  }
+
+  private static func middle(_ face: [CGPoint]) -> CGPoint? {
+    guard face.count == 3 else { return nil }
+    return CGPoint(x: (face[0].x + face[1].x + face[2].x) / 3, y: (face[0].y + face[1].y + face[2].y) / 3)
   }
 
   // A hand's wrist, middle knuckle, first-finger knuckle and little-finger knuckle on screen.
@@ -328,7 +371,7 @@ final class FireAvatar {
     let left = simd_cross(up, forward)
     // The head's centre sits a little behind the face anchor (which is at the face's surface).
     let head = at - simd_normalize(facing) * 0.06
-    var shape = sideVotes < 0 ? SelfieBody.mirrored(bodyShape) : bodyShape
+    var shape = armLengths.apply(to: sideVotes < 0 ? SelfieBody.mirrored(bodyShape) : bodyShape)
     // An old 3D pose still gives the person's size, but its arms would be frozen: let them hang.
     if !shapeIsFresh { shape = SelfieBody.armsDown(shape) }
     return (shape.mapValues { head + left * $0.x + up * $0.y + forward * $0.z }, head)
@@ -353,6 +396,7 @@ final class FireAvatar {
     smoothed = smoothed.filter { found[$0.key] != nil }
     joints = smoothed
     seenAt = CACurrentMediaTime()
+    onBody?(TrackedBody(joints: joints, head: rear ? nil : headPose, at: seenAt))
     pose()
   }
 

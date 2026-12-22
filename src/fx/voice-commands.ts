@@ -1,4 +1,4 @@
-import type { FxEffect } from '../../modules/ar-camera';
+import type { BodyTracker, FxEffect } from '../../modules/ar-camera';
 
 // Voice commands for Live FX. Two ways to give one:
 // - "Anima, …": anything after the wake word ("Anima, fireball", "Anima, action", "Anima, cut").
@@ -19,6 +19,7 @@ export type VoiceCommand =
   | { kind: 'on'; effect: FxEffect; color?: string; unnamed?: boolean; source?: 'fire' | 'art'; camera?: 'front' | 'back'; onFace?: boolean; name?: string; index?: number }
   | { kind: 'off'; effect: FxEffect; name?: string; index?: number }
   | { kind: 'camera'; to: 'front' | 'back' | 'flip' }
+  | { kind: 'tracker'; to: BodyTracker | 'flip' }
   // "Throw it": the fireball in the hand flies off.
   | { kind: 'throw' }
   | { kind: 'action' }
@@ -29,11 +30,22 @@ const WAKE = /\b(anima|animal|anime|animo|an ima|in ima|enema)\b[,.!]?\s*/gi;
 export function hasWake(text: string) {
   return new RegExp(WAKE.source, 'i').test(text);
 }
-const VERB = /\b(put|place|stick|add|give|wear|show|make|take|hold|grab|switch|flip|use|turn on|switch on|remove|take off|turn off|switch off|hide|get rid of|turn|change|dress|paint|cover|throw|launch|hurl|toss)\b/gi;
+const VERB = /\b(put|place|stick|add|give|wear|show|make|take|hold|grab|switch|flip|use|turn on|switch on|remove|take off|turn off|switch off|hide|get rid of|turn|change|dress|(?<!\b(?:the|my|this|that|his|her) )paint|cover|throw|launch|hurl|toss)\b/gi;
 const OFF_VERB = /\b(remove|take off|turn off|switch off|hide|get rid of)\b|\btake\b.*\boff\b/;
 
+// The painted body: "paint me", "cover me in brushstrokes", "put my painting on me".
+const STROKES = /\b(brush ?strokes?|strokes?|paint (on )?(me|us|him|her|them)|painted (body|suit)|paint(ed)? (my|his|her|their|the) (whole )?body|paintings?|(the|my|this|that|his|her) paint)\b/;
+
+// What speech recognition writes for "fireball" when it mishears it.
+const heard = (phrase: string) =>
+  phrase
+    .toLowerCase()
+    .replace(/\b(fire|fires|fired|fiery|fibre|fiber|five|flyer|friar|higher)[ -]?(balls?|bowls?|bulls?|bold|bald|bol)\b/g, 'fireball')
+    .replace(/\bfirewalls?\b/g, 'fireball');
+
 export function effectIn(phrase: string): FxEffect | null {
-  const p = phrase.toLowerCase();
+  const p = heard(phrase);
+  if (STROKES.test(p)) return 'strokes';
   // "Make his body art", "put an art suit on him", "turn my clothes into fire".
   if (new RegExp(`\\b${SUIT}\\b`).test(p)) return 'suit';
   if (/\b(t-?shirts?|t shirts?|tshirts?|shirts?|chest|tee)\b/.test(p)) return 'shirt';
@@ -41,6 +53,8 @@ export function effectIn(phrase: string): FxEffect | null {
   // "fireball on my face" means fire on the face.
   const face = /\b(face|head|forehead)\b/.test(p);
   if (!face && /\bfire ?balls?\b|\bball\b|\bin (my|their|his|her) hands?\b/.test(p)) return 'fireball';
+  // "Give me fire", "hold the fire": something for the hand. "Fireball" is often heard as just "fire".
+  if (!face && !/\bmasks?\b/.test(p) && /^(give|hold|grab)\b.*\b(fire|flames?)\b/.test(p)) return 'fireball';
   if (/\b(fire|fire ?balls?|flame|flames|flaming|burning)\b/.test(p)) return 'mask';
   if (/\b(art|arts|artwork|heart|character|drawing)\b/.test(p) || /\bmy mask\b/.test(p)) return 'art';
   if (/\bmask\b/.test(p)) return 'mask';
@@ -178,9 +192,9 @@ function on(effect: FxEffect, phrase: string): VoiceCommand {
   const command: VoiceCommand = { kind: 'on', effect, camera: whoIn(phrase) };
   if (effect === 'shirt' || effect === 'suit') command.source = sourceIn(phrase);
   if (effect === 'fireball') {
-    const color = phrase.toLowerCase().match(FIRE_COLOR)?.[1];
+    const color = heard(phrase).match(FIRE_COLOR)?.[1];
     if (color) command.color = color;
-    if (!/\b(fire|flam|ball|burning)/i.test(phrase)) command.unnamed = true;
+    if (!/\b(fire|flam|ball|burning)/.test(heard(phrase))) command.unnamed = true;
   }
   if (effect === 'prop' && /\b(face|head|forehead)\b/i.test(phrase)) command.onFace = true;
   return command;
@@ -188,7 +202,7 @@ function on(effect: FxEffect, phrase: string): VoiceCommand {
 
 // The phrase says where the effect goes ("…on my face", "…on their T-shirt", "…in my hand"), so it
 // is finished: act on it straight away instead of waiting for a pause.
-const COMPLETE = /\b(face|head|forehead|t-?shirts?|t shirts?|shirts?|chest|tee|hands?|camera|body|suits?|outfits?|clothes|costumes?|(?:throw|launch|hurl|toss) it)\s*[.!?]?\s*$/i;
+const COMPLETE = /\b(face|head|forehead|t-?shirts?|t shirts?|shirts?|chest|tee|hands?|camera|trackers?|tractors?|tracking|body|suits?|outfits?|clothes|costumes?|(?:throw|launch|hurl|toss) it)\s*[.!?]?\s*$/i;
 
 // "Throw it", "launch the fireball". "Throw me a fireball" asks for one instead. null: some other
 // throwing, which is no command. undefined: nothing about throwing.
@@ -207,18 +221,33 @@ function cameraIn(phrase: string): VoiceCommand | null {
   return null;
 }
 
+// "Switch the tracker", "use the Google tracker", "use the Apple tracker": who follows the body.
+function trackerIn(phrase: string): VoiceCommand | null {
+  const p = phrase.toLowerCase();
+  // Speech recognition can hear "tracker" as "tractor".
+  if (!/\b(trackers?|tractors?|tracking)\b/.test(p)) return null;
+  if (/\b(google|media ?pipe|new)\b/.test(p)) return { kind: 'tracker', to: 'mediapipe' };
+  if (/\b(apple|apple's|old)\b/.test(p)) return { kind: 'tracker', to: 'apple' };
+  if (/\b(switch|flip|change|other)\b/.test(p)) return { kind: 'tracker', to: 'flip' };
+  return null;
+}
+
 // After "Anima": effects on/off, camera, action, cut.
 function parseWake(phrase: string, names: string[]): VoiceCommand | null {
   const p = phrase.toLowerCase();
-  const thrown = throwIn(p);
+  const thrown = throwIn(heard(phrase));
   if (thrown !== undefined) return thrown;
   const camera = cameraIn(p);
   if (camera) return camera;
+  const tracker = trackerIn(p);
+  if (tracker) return tracker;
   // Shiv's mask (the fire mask, from his camera) is never one of the user's props.
   const shiv = /\bshiv/.test(p);
   const index = shiv ? undefined : propNumberIn(p);
   const name = shiv ? undefined : (propNameIn(p, names) ?? maskProp(p, names));
-  if (index || (name && !otherColorFireball(p, name))) return named(name, p, index);
+  // "Paint me with the red mug": that prop's picture is the painting.
+  if (STROKES.test(p) && !OFF_VERB.test(p)) return { kind: 'on', effect: 'strokes', camera: whoIn(p), source: sourceIn(p), name, index };
+  if (!STROKES.test(p) && (index || (name && !otherColorFireball(p, name)))) return named(name, p, index);
   const effect = effectIn(p);
   if (effect) return OFF_VERB.test(p) || /\b(off|stop|no more)\b/.test(p) ? { kind: 'off', effect } : on(effect, p);
   if (/\b(action|roll|record|start)\b/.test(p)) return { kind: 'action' };
@@ -229,15 +258,19 @@ function parseWake(phrase: string, names: string[]): VoiceCommand | null {
 // Starting with a verb, no wake word: effects and the camera.
 function parseVerb(phrase: string, names: string[]): VoiceCommand | null {
   const p = phrase.toLowerCase();
-  const thrown = throwIn(p);
+  const thrown = throwIn(heard(phrase));
   if (thrown !== undefined) return thrown;
   const camera = cameraIn(p);
   if (camera) return camera;
+  const tracker = trackerIn(p);
+  if (tracker) return tracker;
   // Shiv's mask (the fire mask, from his camera) is never one of the user's props.
   const shiv = /\bshiv/.test(p);
   const index = shiv ? undefined : propNumberIn(p);
   const name = shiv ? undefined : (propNameIn(p, names) ?? maskProp(p, names));
-  if (index || (name && !otherColorFireball(p, name))) return named(name, p, index);
+  // "Paint me with the red mug": that prop's picture is the painting.
+  if (STROKES.test(p) && !OFF_VERB.test(p)) return { kind: 'on', effect: 'strokes', camera: whoIn(p), source: sourceIn(p), name, index };
+  if (!STROKES.test(p) && (index || (name && !otherColorFireball(p, name)))) return named(name, p, index);
   const effect = effectIn(p);
   if (!effect) return null;
   return OFF_VERB.test(p) ? { kind: 'off', effect } : on(effect, p);
