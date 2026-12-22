@@ -10,6 +10,8 @@ export function useFxScene(
   _prop?: string,
   _camera?: 'front' | 'back',
   _fireColors?: string,
+  _pins?: string,
+  _handSize?: number,
 ) {
   return {
     scene: null,

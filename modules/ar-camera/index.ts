@@ -31,6 +31,10 @@ export type ArCameraViewProps = ViewProps & {
   prop?: string;
   // The fireball's colours, "core,start,end" in hex; empty = natural orange fire.
   fireColors?: string;
+  // Things worn on parts of the body: a JSON list of BodyPin.
+  pins?: string;
+  // How big what is in the hand is, 1 = as usual.
+  handSize?: number;
   // Which camera the effects use: 'front' (selfie) or 'back' (on the person in front of the phone).
   camera?: 'front' | 'back';
   // Every 2 s while effects are on.
@@ -47,6 +51,9 @@ export type ArCameraViewProps = ViewProps & {
 // ARKit body tracking on the back camera, Vision's 3D body pose on the front (iOS 17).
 // 'plum': the furry head of Plum (assets/plum-head.usdz) worn over the person's head (front camera).
 export type FxEffect = 'plum' | 'mask' | 'fireball' | 'headfire' | 'art' | 'shirt' | 'suit' | 'prop' | 'avatar';
+// `thing`: 'fire', or a picture's file:// URI. `colors`: the fire's, like `fireColors`. `size`: 1 = the
+// usual size for that part of the body.
+export type BodyPin = { id: string; place: string; thing: string; colors: string; size: number };
 export type FxStats = {
   fps: number;
   handsPerSecond: number;
@@ -58,6 +65,8 @@ export type FxStats = {
   prop?: string;
   // The fireball: '' (off), 'loading', or what it is doing ('hold', 'fly', …).
   fireball?: string;
+  // Each thing worn and whether its part of the body is seen: 'head:on leftKnee:unseen'.
+  pins?: string;
   bodiesPerSecond?: number;
   // Dev: what the face mask entity is doing.
   maskState?: string;

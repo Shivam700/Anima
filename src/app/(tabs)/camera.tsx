@@ -26,11 +26,12 @@ import { ThemedText } from '@/components/themed-text';
 import { Colors, DisplayFont, Spacing, TabBarSpace } from '@/constants/theme';
 import { fireColors } from '@/fx/fire-colors';
 import { useFxScene } from '@/fx/fx-scene';
+import { placeLabel, type Place } from '@/fx/places';
 import { namesOf, saveArt } from '@/fx/saved-art';
-import { carryUsed, findCommands, hasWake, unfinished, type VoiceCommand } from '@/fx/voice-commands';
+import { carryUsed, findCommands, hasWake, unfinished, type Thing, type VoiceCommand } from '@/fx/voice-commands';
 import { makeId, newPanel, useStudio } from '@/state/studio';
 import { extractFrames } from '@/video/frames';
-import type { FxEffect } from '../../../modules/ar-camera';
+import type { BodyPin, FxEffect } from '../../../modules/ar-camera';
 
 // Clips are capped at 15 seconds; the timer counts down to show what's left.
 const MAX_SECONDS = 15;
@@ -102,6 +103,11 @@ async function markOnboarded() {
 }
 
 type Pin = { id: string; uri: string; x: number; y: number };
+// Fire or a prop on a part of the body, by voice. `source`: the prop it is ('' for fire).
+type Worn = BodyPin & { source: string };
+// The most that can be on at once; the first one put on makes way.
+const MAX_WORN = 8;
+const clampSize = (size: number) => Math.min(3, Math.max(0.4, size));
 const PIN_SIZE = 84;
 
 export default function CameraScreen() {
@@ -125,7 +131,12 @@ export default function CameraScreen() {
   const [heldProp, setHeldProp] = useState<string | null>(null);
   const [heldUri, setHeldUri] = useState('');
   // The fireball in the hand, asked for by voice, and its colours. One thing in the hand at a time.
-  const [fireball, setFireball] = useState<'hand' | 'head' | null>(null);
+  const [fireball, setFireball] = useState(false);
+  const [handSize, setHandSize] = useState(1);
+  // What is on the rest of the body, the last one put on (what "it" means) at the end.
+  const [worn, setWorn] = useState<Worn[]>([]);
+  // "It" is in the hand, or on the body; and when it was asked for.
+  const latest = useRef<{ where: 'hand' | 'body'; at: number }>({ where: 'hand', at: 0 });
   const [ballColors, setBallColors] = useState(() => fireColors(undefined, artworks.at(-1)?.sample));
   const [pinning, setPinning] = useState(false);
   const [pins, setPins] = useState<Pin[]>([]);
@@ -240,9 +251,14 @@ export default function CameraScreen() {
     if (characterOn) list.push('avatar');
     if (plumOn) list.push('plum');
     if (heldUri) list.push('prop');
-    else if (fireball) list.push(fireball === 'head' ? 'headfire' : 'fireball');
+    else if (fireball) list.push('fireball');
     return list;
   }, [characterOn, plumOn, face, faceProp, fire, heldUri, fireball]);
+
+  const wornList = useMemo(
+    () => JSON.stringify(worn.map(({ id, place, thing, colors, size }) => ({ id, place, thing, colors, size }))),
+    [worn],
+  );
 
   // Remember that the first-time prompt is done.
   function endPrompt() {
@@ -295,6 +311,8 @@ export default function CameraScreen() {
     heldUri || undefined,
     camera,
     ballColors,
+    wornList,
+    handSize,
   );
 
   // Does what the new words in the transcript ask for. `settled`: the last phrase is finished.
@@ -313,7 +331,9 @@ export default function CameraScreen() {
     for (const command of found.commands) {
       // A rewritten transcript can bring back a command already done: once is enough.
       const key = JSON.stringify(command), now = Date.now();
-      if (key === lastCommand.current.key && now - lastCommand.current.at < 4000) continue;
+      // ("Bigger, bigger" is meant.)
+      const again = command.kind === 'size' ? 900 : 4000;
+      if (key === lastCommand.current.key && now - lastCommand.current.at < again) continue;
       lastCommand.current = { key, at: now };
       void obey(command, text);
     }
@@ -356,7 +376,7 @@ export default function CameraScreen() {
       setHeldUri('');
       return;
     }
-    setFireball(null);
+    setFireball(false);
     try {
       setHeldUri(await saveArt(uri, 'fx-props'));
     } catch {
@@ -381,19 +401,139 @@ export default function CameraScreen() {
 
   // Drawn on the phone, so it is there at once: in the colour asked for, else the colours of the
   // newest painting, else natural fire. It goes in the person's own hand, so the character comes off.
-  function lightFireball(color?: string, where: 'hand' | 'head' = 'hand') {
+  function lightFireball(color?: string) {
     if (characterOn) {
       setCharacterOn(false);
       setFace('bare');
     }
     setBallColors(fireColors(color, artworks.at(-1)?.sample));
-    // Only ARKit's own face tracking (the front camera) says where the top of the head is.
-    if (where === 'head') setCamera('front');
-    setFireball(where);
     void hold(null);
-    if (where === 'head') setStatus(plumOn ? 'Fire on Plum’s head.' : 'Fire on your head.');
-    else setStatus(color ? `Your ${color} fireball: raise your hand.` : 'Fireball: raise your hand.');
+    setFireball(true);
+    setHandSize(1);
+    latest.current = { where: 'hand', at: Date.now() };
+    setStatus(color ? `Your ${color} fireball: raise your hand.` : 'Fireball: raise your hand.');
   }
+
+  // The picture of a prop as the camera reads it, or fire.
+  async function thingFor(thing: Thing): Promise<Pick<Worn, 'thing' | 'colors' | 'source'> | null> {
+    if (thing.fire) return { thing: 'fire', colors: fireColors(thing.color, artworks.at(-1)?.sample), source: '' };
+    const uri = propMeant(thing);
+    if (!uri) return null;
+    return { thing: await saveArt(uri, 'fx-props'), colors: '', source: uri };
+  }
+  const thingLabel = (source: string) => (source ? propLabel(source) : 'Fire');
+  const isThing = (thing: Thing) => !!(thing.fire || thing.name || thing.index);
+  const isMeant = (w: Worn, thing: Thing) => (thing.fire ? !w.source : w.source === propMeant(thing));
+
+  // Puts things on the body: one thing on a part at a time.
+  function putOn(add: Omit<Worn, 'id'>[]) {
+    const taken = new Set(add.map((w) => w.place));
+    setWorn((list) => [...list.filter((w) => !taken.has(w.place)), ...add.map((w) => ({ ...w, id: makeId() }))].slice(-MAX_WORN));
+    latest.current = { where: 'body', at: Date.now() };
+  }
+  // In the hand that is raised, the way "give me a fireball" and "hold the mug" do it.
+  async function putInHand(what: Pick<Worn, 'thing' | 'source'> & { size?: number }, colors?: string) {
+    if (what.source) {
+      await hold(what.source);
+      setStatus(`Holding ${propLabel(what.source)}.`);
+    } else {
+      lightFireball();
+      if (colors !== undefined) setBallColors(colors);
+    }
+    setHandSize(what.size ?? 1);
+  }
+  function emptyHand() {
+    setFireball(false);
+    void hold(null);
+  }
+  // What "it" is: the last thing asked for, in the hand or on the body.
+  function it(): { where: 'hand' | 'body'; what: Omit<Worn, 'id' | 'place'>; id?: string } | null {
+    const last = worn.at(-1);
+    const inHand = heldProp && heldUri ? { thing: heldUri, colors: '', source: heldProp, size: handSize } : fireball ? { thing: 'fire', colors: ballColors, source: '', size: handSize } : null;
+    if (inHand && (latest.current.where === 'hand' || !last)) return { where: 'hand', what: inHand };
+    return last ? { where: 'body', what: last, id: last.id } : null;
+  }
+  function cantPlace(unknown: { part: string; nearest?: string }) {
+    setStatus(unknown.nearest ? `I can’t follow your ${unknown.part}. Try your ${unknown.nearest}.` : 'I can only put things on you: try your head, shoulder or hand.');
+  }
+  const onPlaces = (places: Place[]) => `on your ${places.map(placeLabel).join(' and ')}`;
+
+  // Things on parts of the body: put on, moved, swapped, resized, coloured, taken off.
+  async function dress(command: Extract<VoiceCommand, { kind: 'pin' | 'move' | 'unpin' | 'swap' | 'size' | 'color' }>) {
+    const current = it();
+    if (command.kind === 'pin') {
+      if (command.unknown) return cantPlace(command.unknown);
+      const what = command.unnamed ? null : await thingFor(command);
+      if (!what) return setStatus('No prop by that name yet: add it on the Collection tab.');
+      if (command.camera) setCamera(command.camera);
+      endPrompt();
+      putOn(command.places.map((place) => ({ ...what, place, size: 1 })));
+      setStatus(`${thingLabel(what.source)} ${onPlaces(command.places)}.`);
+    } else if (command.kind === 'move') {
+      // A place said on its own only means something just after asking for a thing.
+      if (command.late && Date.now() - latest.current.at > 6000) return;
+      if (command.unknown) return cantPlace(command.unknown);
+      const named = isThing(command) ? worn.findLast((w) => isMeant(w, command)) : undefined;
+      const from = named ? { where: 'body' as const, what: named, id: named.id } : current;
+      if (!from || (isThing(command) && !named && !isMeant({ ...from.what, id: '', place: '' }, command))) {
+        return setStatus('Nothing to move yet: say “put fire on my head”.');
+      }
+      if (command.places[0] === 'hand') {
+        if (from.id && !command.also) setWorn((list) => list.filter((w) => w.id !== from.id));
+        await putInHand({ ...from.what, size: 1 }, from.what.colors);
+        return;
+      }
+      if (from.where === 'hand' && !command.also) emptyHand();
+      if (from.id && !command.also) setWorn((list) => list.filter((w) => w.id !== from.id));
+      const { thing, colors, source, size } = from.what;
+      putOn(command.places.map((place) => ({ thing, colors, source, size, place })));
+      setStatus(`${thingLabel(source)} ${onPlaces(command.places)}.`);
+    } else if (command.kind === 'swap') {
+      const what = await thingFor(command);
+      if (!what) return setStatus('No prop by that name yet: add it on the Collection tab.');
+      if (!current || current.where === 'hand') await putInHand(what, what.source ? undefined : what.colors);
+      else {
+        setWorn((list) => list.map((w) => (w.id === current.id ? { ...w, ...what } : w)));
+        latest.current = { where: 'body', at: Date.now() };
+        setStatus(`${thingLabel(what.source)} instead.`);
+      }
+    } else if (command.kind === 'size') {
+      const meant = (w: Worn) => (command.places ? command.places.includes(w.place) : isMeant(w, command));
+      const some = (command.places || isThing(command)) && worn.some(meant);
+      if (!some && !current) return setStatus('Nothing to change yet: say “put fire on my head”.');
+      if (!some && current?.where === 'hand') setHandSize((s) => clampSize(s * command.by));
+      else setWorn((list) => list.map((w) => ((some ? meant(w) : w.id === current?.id) ? { ...w, size: clampSize(w.size * command.by) } : w)));
+      setStatus(command.by > 1 ? 'Bigger.' : 'Smaller.');
+    } else if (command.kind === 'color') {
+      const colors = fireColors(command.color);
+      if (current?.what.source) return setStatus('Only fire can change color.');
+      if (current?.where === 'hand') setBallColors(colors);
+      else if (current) setWorn((list) => list.map((w) => (w.source ? w : { ...w, colors })));
+      else return setStatus('Nothing to color yet: say “give me a fireball”.');
+      setStatus(`${command.color[0].toUpperCase()}${command.color.slice(1)} fire.`);
+    } else {
+      // Off: from the parts named, or the last thing put on.
+      const { places } = command;
+      if (!places && !current) {
+        setFace('bare');
+        return setStatus('');
+      }
+      if (places?.some((p) => /hand/i.test(p)) || (!places && current?.where === 'hand')) emptyHand();
+      setWorn((list) => list.filter((w) => (places ? !places.includes(w.place) : current?.where === 'hand' || w.id !== current?.id)));
+      // A mask is worn on the face, which "off my head" can mean too.
+      if (places?.includes('head') && !worn.some((w) => w.place === 'head')) setFace('bare');
+      setStatus('');
+    }
+  }
+
+  // Development: whether each part of the body with something on it is seen.
+  const fxPins = stats?.pins ?? '';
+  useEffect(() => {
+    if (__DEV__ && fxPins) console.log(`[camera fx] pins ${fxPins}`);
+  }, [fxPins]);
+  // Which one to bring into the picture, when nothing else is being said.
+  const unseen = fxPins.match(/(\w+):unseen/)?.[1];
+  const hint = unseen && worn.some((w) => w.place === unseen) ? `Move back a little: I can’t see your ${placeLabel(unseen)}.` : '';
 
   // One voice command. Everything comes off the same way: "remove / take off / get rid of …".
   async function obey(command: VoiceCommand, said: string) {
@@ -405,13 +545,20 @@ export default function CameraScreen() {
       return;
     }
     if (command.kind === 'throw') {
+      const lit = worn.findLast((w) => !w.source);
+      if (!fireball && lit) {
+        await throwFireball();
+        setWorn((list) => list.filter((w) => w.id !== lit.id));
+        setStatus('');
+        return;
+      }
       if (!fireball) {
         setStatus('Nothing to throw yet: say “give me a fireball”.');
         return;
       }
       // Thrown first, then let go of: it finishes its flight on its own.
       await throwFireball();
-      setFireball(null);
+      setFireball(false);
       setStatus('');
       return;
     }
@@ -419,9 +566,13 @@ export default function CameraScreen() {
       setPlumOn(false);
       setCharacterOn(false);
       setFace('bare');
-      setFireball(null);
-      void hold(null);
+      emptyHand();
+      setWorn([]);
       setStatus('');
+      return;
+    }
+    if (command.kind === 'pin' || command.kind === 'move' || command.kind === 'unpin' || command.kind === 'swap' || command.kind === 'size' || command.kind === 'color') {
+      await dress(command);
       return;
     }
     if (command.kind === 'action') {
@@ -446,14 +597,14 @@ export default function CameraScreen() {
         setPlumOn(false);
         setCharacterOn(true);
         setFace('fire');
-        setFireball(null);
+        setFireball(false);
         setStatus('Fire character on.');
-      } else if (command.effect === 'fireball' || command.effect === 'headfire') {
+      } else if (command.effect === 'fireball') {
         if (command.unnamed) {
           setStatus('No prop by that name yet: add it on the Collection tab.');
           return;
         }
-        lightFireball(command.color, command.effect === 'headfire' ? 'head' : 'hand');
+        lightFireball(command.color);
       } else if (command.effect === 'prop') {
         const uri = command.name || command.index ? propMeant(command) : (heldProp ?? props.at(-1));
         if (!uri) {
@@ -462,6 +613,8 @@ export default function CameraScreen() {
           await wear(uri);
         } else {
           await hold(uri);
+          setHandSize(1);
+          latest.current = { where: 'hand', at: Date.now() };
           setStatus(`Holding ${propLabel(uri)}.`);
         }
       } else if (command.effect === 'mask' && /\bshiv/i.test(said)) {
@@ -499,11 +652,13 @@ export default function CameraScreen() {
       setCharacterOn(false);
       setFace('bare');
       setStatus('Fire character off.');
-    } else if (command.effect === 'fireball' || command.effect === 'headfire') {
-      setFireball(null);
+    } else if (command.effect === 'fireball') {
+      // Every fire, wherever it is.
+      setFireball(false);
+      setWorn((list) => list.filter((w) => w.source));
       // A saved fireball picture held in the hand is "the fireball" too.
       if (heldProp && /\bfire ?ball/i.test(propLabel(heldProp))) void hold(null);
-      setStatus(command.effect === 'headfire' ? 'Fire off.' : 'Fireball off.');
+      setStatus('Fire off.');
     } else if (command.effect === 'prop') {
       // A named or numbered prop comes off wherever it is; "remove the prop" takes off both.
       const meant = propMeant(command);
@@ -511,6 +666,7 @@ export default function CameraScreen() {
       const inHand = heldProp !== null && (!meant || heldProp === meant);
       if (onFace) setFace('bare');
       if (inHand) void hold(null);
+      setWorn((list) => list.filter((w) => (meant ? w.source !== meant : !w.source)));
       // "Remove the mask" with Shiv's mask on (and a prop called mask elsewhere): the face comes clear.
       if (!onFace && !inHand && (face === 'shiv' || face === 'prop')) setFace('bare');
       setStatus(meant ? `${propLabel(meant)} off.` : 'Prop off.');
@@ -779,10 +935,10 @@ export default function CameraScreen() {
         </DropIn>
       )}
 
-      {status ? (
+      {status || hint ? (
         <Animated.View style={[styles.statusRow, { top: controlsTop - 40, transform: [{ translateY: drawerY }] }]}>
           <ThemedText type="caption" accessibilityLiveRegion="polite" style={styles.status}>
-            {status}
+            {status || hint}
           </ThemedText>
         </Animated.View>
       ) : null}

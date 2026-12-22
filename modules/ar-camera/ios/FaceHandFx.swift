@@ -21,6 +21,7 @@ import Vision
 //   face and a little behind it; the art stays upright, faces the camera and follows the person.
 final class FaceHandFx {
   private weak var arView: ARView?
+  private let handSize: Float  // "bigger", "smaller": of what is in the hand
   private let showMask: Bool
   private let showFire: Bool  // the fire mask's crown and head flames (Shiv's mask only)
   // The 3D fire character is on (front camera): its head sits just behind the worn face.
@@ -126,8 +127,9 @@ final class FaceHandFx {
 
   // shirtArt: the artwork worn on the T-shirt; empty = the fire artwork.
   // rear: the back camera (world tracking); effects go on the person in front of it.
-  init(arView: ARView, effects: [String], art: String, shirtArt: String = "", prop: String = "", fireColors: String = "", fire: Fireball? = nil, rear: Bool = false) {
+  init(arView: ARView, effects: [String], art: String, shirtArt: String = "", prop: String = "", fireColors: String = "", fire: Fireball? = nil, rear: Bool = false, handSize: Float = 1) {
     self.arView = arView
+    self.handSize = handSize
     self.rear = rear
     let wearArt = effects.contains("art") && !art.isEmpty
     showMask = wearArt || effects.contains("mask")
@@ -442,10 +444,10 @@ final class FaceHandFx {
     }
   }
 
-  private struct LoadError: Error { let message: String }
+  struct LoadError: Error { let message: String }
 
   // Reads the art, prepares it (off the main thread) and makes its material (on the main thread).
-  private static func loadArtMaterial(_ uri: String, eyeHoles: Bool, lift: Bool = false,
+  static func loadArtMaterial(_ uri: String, eyeHoles: Bool, lift: Bool = false,
                                       done: @escaping (Result<(ArtMask, UnlitMaterial), LoadError>) -> Void) {
     let url = uri.hasPrefix("/") ? URL(fileURLWithPath: uri) : URL(string: uri)
     DispatchQueue.global(qos: .userInitiated).async {
@@ -807,7 +809,7 @@ final class FaceHandFx {
 
   // How the camera's picture must be turned for people to stand upright in it, whichever way the phone
   // is held: Vision finds hands best that way up.
-  private static func turn(for camera: ARCamera) -> CGImagePropertyOrientation {
+  static func turn(for camera: ARCamera) -> CGImagePropertyOrientation {
     // The world's up along the picture's own axes: x to its right, y to its top.
     let up = SIMD2(camera.transform.columns.0.y, camera.transform.columns.1.y)
     if abs(up.x) > abs(up.y) { return up.x > 0 ? .left : .right }
@@ -815,7 +817,7 @@ final class FaceHandFx {
   }
 
   // A joint Vision found in the turned picture, back in the camera's own picture (from its bottom left).
-  private static func unturn(_ p: CGPoint, _ turn: CGImagePropertyOrientation) -> CGPoint {
+  static func unturn(_ p: CGPoint, _ turn: CGImagePropertyOrientation) -> CGPoint {
     switch turn {
     case .down: return CGPoint(x: 1 - p.x, y: 1 - p.y)
     case .right: return CGPoint(x: 1 - p.y, y: p.x)
@@ -847,7 +849,7 @@ final class FaceHandFx {
     let dir = simd_normalize(ray.direction)
     var p = ray.origin + dir * (depth - 0.03)
     // Real size next to the hand, a little bigger far away so it still shows.
-    let fireScale = max(1, min(1.4, depth / 0.6))
+    let fireScale = max(1, min(1.4, depth / 0.6)) * handSize
     if fire != nil { p.y += Fireball.radius * fireScale * 0.9 }
     if let old = ballPosition, simd_distance(old, p) < 0.25 {
       ballPosition = old + (p - old) * (hangProp ? 0.35 : 0.55)
@@ -855,7 +857,7 @@ final class FaceHandFx {
       ballPosition = p
     }
     ball.position = ballPosition!
-    let scale = max(0.6, min(1.6, depth / 0.4))  // keep it about palm-sized as the hand moves away
+    let scale = max(0.6, min(1.6, depth / 0.4)) * handSize  // keep it about palm-sized as the hand moves away
     ball.scale = [scale, scale, scale]
     fire?.hold(at: ballPosition!, scale: fireScale)
     faceCamera()

@@ -53,6 +53,9 @@ class ArCameraView: ExpoView, ARSessionDelegate {
         configKind = ""  // another camera: always restart the session
         swapEffects()
         activeCamera = rear ? "back" : "front"
+        body?.remove()
+        body = nil
+        updatePins()
       } else {
         stop()
         start()
@@ -108,6 +111,18 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     didSet {
       guard fireColors != oldValue, running else { return }
       if burning { swapEffects() } else { fire?.prepare(fireColors) }
+    }
+  }
+  // Things worn on parts of the body (BodyPins.swift), as JSON.
+  var pins = "" {
+    didSet { if pins != oldValue, running { updatePins() } }
+  }
+  private var body: BodyPins?
+  // How big what is in the hand is, 1 = as usual.
+  var handSize: Float = 1 {
+    didSet {
+      guard handSize != oldValue, running, effects.contains("fireball") || effects.contains("prop") else { return }
+      swapEffects()
     }
   }
   // The fire is in the hand or on the head.
@@ -180,6 +195,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       self?.fx?.tick()
       self?.outgoing?.tick()
       self?.fire?.tick(event.deltaTime)
+      self?.body?.tick(event.deltaTime)
       self?.avatar?.tick()
       self?.plum?.tick()
     }
@@ -287,13 +303,27 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     plum?.show(effects.contains("plum"))
   }
 
-  func throwFireball() { fire?.launch(clearOf: fx?.face ?? outgoing?.face) }
+  // Not made until something is worn. The world AR camera has none.
+  private func updatePins() {
+    guard activeCamera != "world" else { return }
+    if body == nil {
+      guard pins.count > 2 else { return }  // "" or "[]"
+      body = BodyPins(arView: arView, rear: rear)
+    }
+    body?.set(pins)
+  }
+
+  // The one in the hand, else the fire put on last.
+  func throwFireball() {
+    if !burning, body?.throwLast() == true { return }
+    fire?.launch(clearOf: fx?.face ?? outgoing?.face)
+  }
 
   private func swapEffects() {
     updateFire()
     updatePlum()
     let old = fx
-    let next = FaceHandFx(arView: arView, effects: effects.filter { $0 != "shirt" }, art: art, shirtArt: shirtArt, prop: prop, fireColors: fireColors, fire: fire, rear: rear)
+    let next = FaceHandFx(arView: arView, effects: effects.filter { $0 != "shirt" }, art: art, shirtArt: shirtArt, prop: prop, fireColors: fireColors, fire: fire, rear: rear, handSize: handSize)
     fx = next
     if let old { next.takeFire(from: old) }
     outgoing?.remove()
@@ -342,7 +372,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       let config = effectsConfig()
       updateFire()
       updatePlum()
-      fx = FaceHandFx(arView: arView, effects: effects.filter { $0 != "shirt" }, art: art, shirtArt: shirtArt, prop: prop, fireColors: fireColors, fire: fire, rear: rear)
+      fx = FaceHandFx(arView: arView, effects: effects.filter { $0 != "shirt" }, art: art, shirtArt: shirtArt, prop: prop, fireColors: fireColors, fire: fire, rear: rear, handSize: handSize)
       suit = makeSuit()
       suitKind = effects.contains("suit") ? "suit" : (effects.contains("shirt") ? "shirt" : "")
       swapAvatar()
@@ -350,6 +380,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       configKind = configName(config)
       arView.session.run(config, options: [.resetTracking, .removeExistingAnchors])
       running = true
+      updatePins()
       startStats()
       return
     }
@@ -372,6 +403,8 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     outgoing = nil
     fire?.remove()
     fire = nil
+    body?.remove()
+    body = nil
     avatar?.remove()
     avatar = nil
     plum?.remove()
@@ -399,6 +432,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
         "art": fx.artStatus,
         "prop": fx.propStatus,
         "fireball": self.fire?.state ?? "",
+        "pins": self.body?.state ?? "",
         "bodiesPerSecond": Double(fx.bodies) / span,
         "maskState": fx.maskState,
         "faceFrames": fx.faces,
@@ -528,6 +562,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   func session(_ session: ARSession, didUpdate frame: ARFrame) {
     fx?.update(frame: frame)
     outgoing?.update(frame: frame)
+    body?.update(frame: frame)
     suit?.update(frame: frame, view: arView)
     avatar?.update(frame: frame)
   }
@@ -547,6 +582,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
         outgoing?.update(face: face)
         avatar?.update(face: face)
         plum?.update(face: face, light: arView.session.currentFrame?.lightEstimate)
+        body?.update(face: face, plum: plum)  // after Plum: things on the head sit on it
       } else if let body = anchor as? ARBodyAnchor {
         avatar?.update(body: body)
       }

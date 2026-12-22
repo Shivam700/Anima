@@ -34,6 +34,21 @@ final class PlumHead {
   // Where a fire on top of the head has its middle, in the face's space.
   static let crown: SIMD3<Float> = [0, 0.245, -0.03]
 
+  // Where things worn on parts of the head go (BodyPins): in the model's centimetres from the middle
+  // of Plum's head, just clear of the fur. `fire`, `card`: the usual sizes there, as in BodyPins.
+  static let parts: [String: (at: SIMD3<Float>, fire: Float, card: Float)] = [
+    "head": ([0, 15.3, -1.3], 2.2, 0.26),  // stands here, between the horns
+    "forehead": ([0, 6.5, 15.5], 1, 0.1),
+    "eyes": ([0, -1, 16], 1.2, 0.23),
+    "leftEye": ([6.7, -1, 15], 0.8, 0.09), "rightEye": ([-6.7, -1, 15], 0.8, 0.09),
+    "nose": ([0, -4.3, 17], 0.7, 0.07),
+    "mouth": ([0, -7.6, 16.8], 0.9, 0.11),
+    "chin": ([0, -11.5, 14.5], 0.9, 0.11),
+    "leftCheek": ([11, -7, 14.3], 0.8, 0.08), "rightCheek": ([-11, -7, 14.3], 0.8, 0.08),
+    "leftEar": ([17.5, 13.5, 1.5], 1.1, 0.12), "rightEar": ([-17.5, 13.5, 1.5], 1.1, 0.12),
+  ]
+  private static let earJoint: SIMD3<Float> = [10, 9, -1.5]  // the left one; HEAD_JOINTS in build.py
+
   private static let size: Float = 0.91
   // From the middle of the eyes to the middle of Plum's head, in metres, in the face's space.
   private static let fromEyes: SIMD3<Float> = [0, -0.0066, -0.045]
@@ -60,6 +75,20 @@ final class PlumHead {
     shown = on
     last = nil
     if !on { root.isEnabled = false }
+  }
+
+  // In the picture now, not only asked for.
+  var isOn: Bool { shown && root.isEnabled }
+
+  // Where that part of Plum is in the world. Things on an ear swing with it.
+  func spot(_ place: String) -> SIMD3<Float>? {
+    guard var at = Self.parts[place]?.at else { return nil }
+    if place.hasSuffix("Ear") {
+      let left = place == "leftEar", swing = left ? ears.left.at : ears.right.at
+      let joint = Self.earJoint * [left ? 1 : -1, 1, 1]
+      at = joint + Self.turned(swing.x, swing.y, swing.z).act(at - joint)
+    }
+    return head.position + head.orientation.act(at * Self.size / 100)
   }
 
   // MARK: - The model
@@ -217,13 +246,17 @@ final class PlumHead {
 
   // MARK: - The face
 
+  private static func turned(_ x: Float, _ y: Float, _ z: Float) -> simd_quatf {
+    simd_quatf(angle: y, axis: [0, 1, 0]) * simd_quatf(angle: x, axis: [1, 0, 0]) * simd_quatf(angle: z, axis: [0, 0, 1])
+  }
+
   private func pose() {
     guard let model else { return }
     var pose = rest
     func value(_ name: ARFaceAnchor.BlendShapeLocation) -> Float { mood[name] ?? 0 }
     func turn(_ joint: String, _ x: Float, _ y: Float = 0, _ z: Float = 0) {
       guard let i = joints[joint] else { return }
-      pose[i].rotation = simd_quatf(angle: y, axis: [0, 1, 0]) * simd_quatf(angle: x, axis: [1, 0, 0]) * simd_quatf(angle: z, axis: [0, 0, 1])
+      pose[i].rotation = Self.turned(x, y, z)
     }
     func move(_ joint: String, _ by: SIMD3<Float>) {
       guard let i = joints[joint] else { return }

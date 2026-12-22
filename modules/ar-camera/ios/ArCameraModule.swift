@@ -85,6 +85,16 @@ public class ArCameraModule: Module {
         view.fireColors = fireColors
       }
 
+      // Things worn on parts of the body, any number: JSON [{id, place, thing, colors, size}].
+      Prop("pins") { (view: ArCameraView, pins: String) in
+        view.pins = pins
+      }
+
+      // How big what is in the hand is, 1 = as usual.
+      Prop("handSize") { (view: ArCameraView, handSize: Double) in
+        view.handSize = Float(handSize)
+      }
+
       // Which object a tap places: "plane" (built in code) or a model file name in the
       // module's assets, e.g. "pigeon".
       Prop("model") { (view: ArCameraView, model: String) in

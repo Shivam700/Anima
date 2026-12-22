@@ -32,6 +32,7 @@ final class Fireball {
 
   private let book: Book
   private let pages: [MeshResource]
+  private static var shared: [MeshResource] = []  // the same for every fire
   private var page = -1
   private var material: UnlitMaterial?
   private var glowMaterial: UnlitMaterial?
@@ -65,7 +66,8 @@ final class Fireball {
           let book = try? JSONDecoder().decode(Book.self, from: data) else { return nil }
     self.arView = arView
     self.book = book
-    pages = (0..<(book.columns * book.rows)).compactMap { Fireball.page($0, of: book) }
+    if Self.shared.isEmpty { Self.shared = (0..<(book.columns * book.rows)).compactMap { Fireball.page($0, of: book) } }
+    pages = Self.shared
     glow.model = ModelComponent(mesh: .generatePlane(width: 1, height: 1), materials: [])
     lamp.light.attenuationRadius = 1.2
     lamp.position = [0, 0, 0.03]
@@ -78,6 +80,9 @@ final class Fireball {
   }
 
   func remove() { root.removeFromParent() }
+
+  // Out, and staying out.
+  var isDone: Bool { stage == .idle && !wanted }
 
   // MARK: - What it is told
 
@@ -253,31 +258,57 @@ final class Fireball {
     return try? MeshResource.generate(from: [square])
   }
 
+  // A colour's pictures, big ones: shared by every fire of that colour, the last two kept.
+  private struct Look {
+    let colors: String, material: UnlitMaterial, spot: MaterialParameters.Texture, light: UIColor
+  }
+  private static var looks: [Look] = []  // main thread
+  private static var waiting: [String: [(Look) -> Void]] = [:]
+
   private func load(_ colors: String) {
     self.colors = colors
-    Self.queue.async { [weak self] in
-      guard let sheet = Self.sheet() else { return }
+    let wear = { [weak self] (look: Look) in
+      // Another colour may have been asked for meanwhile.
+      guard let self, self.colors == colors else { return }
+      self.material = look.material
+      self.glowMaterial = UnlitMaterial(color: look.light)
+      self.glowSpot = look.spot
+      self.lamp.light.color = look.light
+      self.page = -1  // redraw in the new colours
+    }
+    if let look = Self.looks.first(where: { $0.colors == colors }) { return wear(look) }
+    if Self.waiting[colors] != nil {
+      Self.waiting[colors]?.append(wear)
+      return
+    }
+    Self.waiting[colors] = [wear]
+    Self.make(colors) { look in
+      let ready = Self.waiting.removeValue(forKey: colors) ?? []
+      guard let look else { return }
+      Self.looks = Self.looks.suffix(1) + [look]
+      ready.forEach { $0(look) }
+    }
+  }
+
+  // Answers on the main thread; nil when the pictures can't be made.
+  private static func make(_ colors: String, done: @escaping (Look?) -> Void) {
+    queue.async {
       let palette = Palette(colors)
-      guard let picture = palette.paint(heat: sheet.heat, smoke: sheet.smoke, width: sheet.width, height: sheet.height),
-            let halo = Self.halo() else { return }
+      guard let sheet = Self.sheet(), let halo = Self.halo(),
+            let picture = palette.paint(heat: sheet.heat, smoke: sheet.smoke, width: sheet.width, height: sheet.height)
+      else { return DispatchQueue.main.async { done(nil) } }
       DispatchQueue.main.async {
-        // Another colour may have been asked for meanwhile.
-        guard let self, self.colors == colors,
-              let color = try? TextureResource.generate(from: picture.color, withName: nil, options: .init(semantic: .color)),
+        guard let color = try? TextureResource.generate(from: picture.color, withName: nil, options: .init(semantic: .color)),
               let opacity = try? TextureResource.generate(from: picture.opacity, withName: nil, options: .init(semantic: .scalar)),
               let soft = try? TextureResource.generate(from: halo, withName: nil, options: .init(semantic: .scalar))
-        else { return }
+        else { return done(nil) }
         var material = UnlitMaterial()
         // Always in front of the body: a hand's distance is only a guess, and a wrong one would hide
         // the fire inside the painted body or the character.
         if #available(iOS 18.0, *) { material.readsDepth = false }
         material.color = .init(tint: .white, texture: .init(color))
         material.blending = .transparent(opacity: .init(scale: 1, texture: .init(opacity)))
-        self.material = material
-        self.glowMaterial = UnlitMaterial(color: palette.light)
-        self.glowSpot = .init(soft)
-        self.lamp.light.color = palette.light
-        self.page = -1  // redraw in the new colours
+        done(Look(colors: colors, material: material, spot: .init(soft), light: palette.light))
       }
     }
   }
