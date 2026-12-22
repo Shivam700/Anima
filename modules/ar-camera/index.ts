@@ -19,7 +19,8 @@ export type ArCameraViewProps = ViewProps & {
   model?: string;
   onPlaced?: (event: { nativeEvent: { count: number } }) => void;
   onTrackingChange?: (event: { nativeEvent: { state: TrackingState } }) => void;
-  // Selfie effects on the front camera: 'mask' (fire mask on the face), 'fireball' (in the hand).
+  // Selfie effects on the front camera: 'mask' (fire mask on the face), 'fireball' (in the hand),
+  // 'headfire' (the same fire on top of the head).
   // Leave empty for the world AR camera.
   effects?: FxEffect[];
   // The artwork (file:// URI) the 'art' effect wears on the face.
@@ -44,7 +45,7 @@ export type ArCameraViewProps = ViewProps & {
 
 // 'avatar': the rigged 3D fire character (assets/fire-figure.usdz) moving with the person's body:
 // ARKit body tracking on the back camera, Vision's 3D body pose on the front (iOS 17).
-export type FxEffect = 'mask' | 'fireball' | 'art' | 'shirt' | 'suit' | 'prop' | 'avatar';
+export type FxEffect = 'mask' | 'fireball' | 'headfire' | 'art' | 'shirt' | 'suit' | 'prop' | 'avatar';
 export type FxStats = {
   fps: number;
   handsPerSecond: number;

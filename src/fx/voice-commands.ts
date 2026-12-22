@@ -29,7 +29,7 @@ const WAKE = /\b(anima|animal|anime|animo|an ima|in ima|enema)\b[,.!]?\s*/gi;
 export function hasWake(text: string) {
   return new RegExp(WAKE.source, 'i').test(text);
 }
-const VERB = /\b(put|place|stick|add|give|wear|show|make|take|hold|grab|switch|flip|use|turn on|switch on|remove|take off|turn off|switch off|hide|get rid of|turn|change|dress|paint|cover|throw|launch|hurl|toss)\b/gi;
+const VERB = /\b(put|set|place|stick|add|give|wear|show|make|take|hold|grab|switch|flip|use|turn on|switch on|remove|take off|turn off|switch off|hide|get rid of|turn|change|dress|paint|cover|throw|launch|hurl|toss)\b/gi;
 const OFF_VERB = /\b(remove|take off|turn off|switch off|hide|get rid of)\b|\btake\b.*\boff\b/;
 
 // What speech recognition writes for "fireball" when it mishears it.
@@ -51,6 +51,8 @@ export function effectIn(phrase: string): FxEffect | null {
   if (/\bprops?\b/.test(p)) return 'prop';
   // "fireball on my face" means fire on the face.
   const face = /\b(face|head|forehead)\b/.test(p);
+  // "Put fire on my head", "set my hair on fire": burning on top of the head.
+  if (/\b(head|hair)\b/.test(p) && !/\b(face|masks?)\b/.test(p) && /\b(fire|fireballs?|flames?|burning)\b/.test(p)) return 'headfire';
   if (!face && /\bfire ?balls?\b|\bball\b|\bin (my|their|his|her) hands?\b/.test(p)) return 'fireball';
   // "Give me fire", "fire": the fireball, unless it is for the face. "Fireball" is often heard as just "fire".
   if (!face && !/\bmasks?\b/.test(p) && /\b(fire|flames?|flaming|burning)\b/.test(p)) return 'fireball';
@@ -190,7 +192,7 @@ function named(name: string | undefined, phrase: string, index?: number): VoiceC
 function on(effect: FxEffect, phrase: string): VoiceCommand {
   const command: VoiceCommand = { kind: 'on', effect, camera: whoIn(phrase) };
   if (effect === 'shirt' || effect === 'suit') command.source = sourceIn(phrase);
-  if (effect === 'fireball') {
+  if (effect === 'fireball' || effect === 'headfire') {
     const color = heard(phrase).match(FIRE_COLOR)?.[1];
     if (color) command.color = color;
     if (!/\b(fire|flam|ball|burning)/.test(heard(phrase))) command.unnamed = true;
@@ -201,7 +203,7 @@ function on(effect: FxEffect, phrase: string): VoiceCommand {
 
 // The phrase says where the effect goes ("…on my face", "…on their T-shirt", "…in my hand"), so it
 // is finished: act on it straight away instead of waiting for a pause.
-const COMPLETE = /\b(face|head|forehead|t-?shirts?|t shirts?|shirts?|chest|tee|hands?|camera|body|suits?|outfits?|clothes|costumes?|(?:throw|launch|hurl|toss) it)\s*[.!?]?\s*$/i;
+const COMPLETE = /\b(face|head|hair|forehead|t-?shirts?|t shirts?|shirts?|chest|tee|hands?|camera|body|suits?|outfits?|clothes|costumes?|(?:throw|launch|hurl|toss) it)\s*[.!?]?\s*$/i;
 
 // "Throw it", "launch the fireball". "Throw me a fireball" asks for one instead. null: some other
 // throwing, which is no command. undefined: nothing about throwing.
@@ -256,6 +258,12 @@ function parseVerb(phrase: string, names: string[]): VoiceCommand | null {
   return OFF_VERB.test(p) ? { kind: 'off', effect } : on(effect, p);
 }
 
+// The words so far may go on to change what they ask for: "give me a fire…" (ball), "put fire on…"
+// (my head). Worth a short wait.
+export function unfinished(text: string) {
+  return /\bfire\s*$/i.test(text) || /\b(put|set|place|add|stick)\b(?:\s+\S+){0,3}\s+(fire|fire ?ball|flames?)(\s+(on|in|to|onto))?(\s+(my|the|his|her|their))?\s*$/i.test(text);
+}
+
 // Finds the commands in the new part of a running transcript. Returns them and how much of the
 // transcript has been used, so the same words never fire twice.
 // Speech arrives word by word, so the last phrase may be unfinished ("…art on my T" before
@@ -279,7 +287,12 @@ export function findCommands(transcript: string, from: number, settled = false, 
   starts.forEach((start, i) => {
     const end = i + 1 < starts.length ? starts[i + 1].at : text.length;
     // "Anima, put the fireball on me": the verb phrase right after the wake word carries the command.
-    const words = text.slice(start.body, end).trim();
+    let words = text.slice(start.body, end).trim();
+    // "Put fire on… my head", said slowly or written down in halves the wrong way round ("my head put
+    // fire on"): the two belong together.
+    const before = transcript.slice(0, from + start.at);
+    if (/\b(fire|flames?|fire ?ball) on$/i.test(words) && /\bmy (head|hair)\s*$/i.test(before)) words += ' my head';
+    else if (/^(on )?my (head|hair)$/i.test(words) && /\b(fire|flames?|fire ?ball)( on)?\s*$/i.test(before)) words = 'put fire on my head';
     // Still being spoken and could change meaning ("put the fire…" may become "fireball"): wait,
     // unless it already ends with where the effect goes.
     const early = end === text.length && !settled;

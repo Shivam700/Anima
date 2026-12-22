@@ -110,7 +110,7 @@ final class SpeechListener {
       let request = SFSpeechAudioBufferRecognitionRequest()
       request.shouldReportPartialResults = true
       if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
-      request.contextualStrings = ["Anima", "Hey Anima", "fire mask", "Shiv", "Shiv's mask", "fireball", "action", "cut"]
+      request.contextualStrings = ["Anima", "Hey Anima", "fire mask", "Shiv", "Shiv's mask", "fireball", "give me a fireball", "throw it", "fire on my head", "action", "cut"]
       self.request = request
       try ensureEngine()
       lock.lock()
