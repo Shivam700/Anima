@@ -45,6 +45,9 @@ the Camera tab's top left.
   - **Faces worn on the face:** `FaceHandFx.swift` maps a picture onto the live ARKit face mesh,
     with its eyes lined up to the real eyes. This is Shiv's fire-mask technique, also used for
     props worn as masks. `ArtMask.swift` cuts the picture out and finds its eyes with Vision.
+  - **Things on the body:** `BodyPins.swift` puts fire or any prop on any named part of the body, any
+    number at once. The parts are one table there (`fits`) and one word list in `src/fx/places.ts`:
+    never add a feature for a single part of the body.
   - **The fireball:** `Fireball.swift` plays a flipbook of real fire (`assets/fireball.png`, heat
     and smoke only) and colours it on the phone. The pictures are made by `scripts/fireball`
     (a fire simulation rendered in Blender); its README has the commands.

@@ -468,6 +468,21 @@ export default function FxScreen() {
         if (command.effect === 'prop') setOn((list) => list.filter((x) => x !== 'art' || !faceProp));
         setOn((list) => list.filter((x) => x !== command.effect));
         showDid(`${name(command.effect)} off`);
+      } else if (command.kind === 'clear') {
+        setOn([]);
+        showDid('Everything off');
+      } else if (command.kind === 'pin' && command.fire && command.places.includes('head')) {
+        setBallColors(fireColors(command.color));
+        turnOn('headfire');
+        switchCamera('front');
+        showDid('Fire on the head');
+      } else if (command.kind === 'unpin') {
+        setOn((list) => list.filter((x) => (command.places ? x !== 'headfire' : !HAND.includes(x))));
+        showDid('Off');
+      } else if (command.kind === 'pin' || command.kind === 'move' || command.kind === 'swap' || command.kind === 'size') {
+        if (!('late' in command && command.late)) showDid('The Camera tab does that');
+      } else if (command.kind === 'color') {
+        setBallColors(fireColors(command.color));
       } else if (command.kind === 'throw') {
         if (!on.includes('fireball') && !on.includes('headfire')) {
           showDid('No fireball to throw yet');

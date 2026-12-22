@@ -1,0 +1,415 @@
+import ARKit
+import RealityKit
+import Vision
+
+// One thing put on the person by voice: fire, or a prop's picture, on a named part of the body.
+struct Pin: Decodable, Equatable {
+  let id: String
+  let place: String  // a name in `BodyPins.fits`
+  let thing: String  // "fire", or the picture's file:// URI
+  let colors: String  // the fire's, "core,start,end" in hex; empty = natural
+  let size: Float  // 1 = the usual size for that part of the body
+}
+
+// Things on any part of the body, any number at once. Every part has a place in one table; what is
+// put there never matters. Where the parts are:
+// - Front camera: head and face parts from ARKit's face. The rest from Vision's body pose, at about
+//   the face's distance; in a close selfie, where it finds no shoulders, they are worked out from the
+//   face (shoulders, neck, chest, stomach).
+// - Back camera: everything from Vision's body pose, the distance from the person's proportions.
+// - Hands: Vision's hand pose, left and right.
+final class BodyPins {
+  private struct Fit {
+    var fire: Float = 1  // the flames' size, 1 = as in the hand
+    var card: Float = 0.14  // a picture's long side, metres
+    var stands = false  // things stand on it; otherwise they sit in the middle of it
+    var ofFace = false  // turns with the head
+    var face: SIMD3<Float>?  // from the middle of the face: x to the person's left, y up, z forward
+  }
+
+  private static let fits: [String: Fit] = [
+    "head": Fit(fire: 1.8, card: 0.2, stands: true, ofFace: true, face: [0, 0.11, -0.07]),
+    "forehead": Fit(fire: 0.7, card: 0.07, ofFace: true, face: [0, 0.07, 0.05]),
+    "eyes": Fit(fire: 0.8, card: 0.15, ofFace: true, face: [0, 0.03, 0.05]),
+    "leftEye": Fit(fire: 0.4, card: 0.05, ofFace: true, face: [0.032, 0.03, 0.04]),
+    "rightEye": Fit(fire: 0.4, card: 0.05, ofFace: true, face: [-0.032, 0.03, 0.04]),
+    "nose": Fit(fire: 0.5, card: 0.05, ofFace: true, face: [0, 0, 0.07]),
+    "mouth": Fit(fire: 0.6, card: 0.08, ofFace: true, face: [0, -0.045, 0.06]),
+    "chin": Fit(fire: 0.6, card: 0.08, ofFace: true, face: [0, -0.085, 0.045]),
+    "leftCheek": Fit(fire: 0.5, card: 0.05, ofFace: true, face: [0.045, -0.015, 0.045]),
+    "rightCheek": Fit(fire: 0.5, card: 0.05, ofFace: true, face: [-0.045, -0.015, 0.045]),
+    "leftEar": Fit(fire: 0.6, card: 0.06, ofFace: true, face: [0.078, 0.005, -0.03]),
+    "rightEar": Fit(fire: 0.6, card: 0.06, ofFace: true, face: [-0.078, 0.005, -0.03]),
+    "neck": Fit(fire: 1, card: 0.12),
+    "leftShoulder": Fit(fire: 1.4, card: 0.16, stands: true),
+    "rightShoulder": Fit(fire: 1.4, card: 0.16, stands: true),
+    "chest": Fit(fire: 1.8, card: 0.2),
+    "stomach": Fit(fire: 1.8, card: 0.2),
+    "leftElbow": Fit(fire: 1.2, card: 0.12), "rightElbow": Fit(fire: 1.2, card: 0.12),
+    "leftWrist": Fit(fire: 0.9, card: 0.08), "rightWrist": Fit(fire: 0.9, card: 0.08),
+    "hand": Fit(fire: 1, card: 0.14, stands: true),  // whichever is seen
+    "leftHand": Fit(fire: 1, card: 0.14, stands: true), "rightHand": Fit(fire: 1, card: 0.14, stands: true),
+    "leftHip": Fit(fire: 1.4, card: 0.14), "rightHip": Fit(fire: 1.4, card: 0.14),
+    "leftKnee": Fit(fire: 1.4, card: 0.14), "rightKnee": Fit(fire: 1.4, card: 0.14),
+    "leftFoot": Fit(fire: 1.4, card: 0.16), "rightFoot": Fit(fire: 1.4, card: 0.16),
+  ]
+  private static let joints: [(String, VNHumanBodyPoseObservation.JointName)] = [
+    ("leftShoulder", .leftShoulder), ("rightShoulder", .rightShoulder), ("leftElbow", .leftElbow), ("rightElbow", .rightElbow),
+    ("leftWrist", .leftWrist), ("rightWrist", .rightWrist), ("leftHip", .leftHip), ("rightHip", .rightHip),
+    ("leftKnee", .leftKnee), ("rightKnee", .rightKnee), ("leftFoot", .leftAnkle), ("rightFoot", .rightAnkle),
+    ("neck", .neck), ("hips", .root), ("nose", .nose), ("leftEye", .leftEye), ("rightEye", .rightEye),
+    ("leftEar", .leftEar), ("rightEar", .rightEar),
+  ]
+
+  // Something worn: its fire, or its picture on a card.
+  private final class Item {
+    var pin: Pin
+    var fire: Fireball?
+    let anchor = AnchorEntity(world: .zero)
+    let card = ModelEntity()
+    var aspect: Float = 0  // of the picture, 0 until it is ready
+    var failed = false
+    var at: SIMD3<Float>?
+    init(_ pin: Pin) { self.pin = pin }
+  }
+
+  private weak var arView: ARView?
+  private let rear: Bool
+  // Where a thing on the head stands, from the middle of the face.
+  var headTop: SIMD3<Float> = [0, 0.11, -0.07]
+  private var items: [Item] = []
+  private var leaving: [Fireball] = []  // taken off or thrown: they die down on their own
+  private var spots: [String: (at: SIMD3<Float>, seen: TimeInterval)] = [:]
+  private var face: (transform: simd_float4x4, seen: TimeInterval)?
+  private var busy = false
+  private var frameIndex = 0
+  private let queue = DispatchQueue(label: "anima.body-pins", qos: .userInteractive)
+  private let bodyRequest = VNDetectHumanBodyPoseRequest()
+  private let handRequest: VNDetectHumanHandPoseRequest = {
+    let r = VNDetectHumanHandPoseRequest()
+    r.maximumHandCount = 2
+    return r
+  }()
+
+  init(arView: ARView, rear: Bool) {
+    self.arView = arView
+    self.rear = rear
+  }
+
+  // The things to wear, as JSON. What was there already stays as it is, moves or changes size.
+  func set(_ json: String) {
+    guard let arView else { return }
+    let pins = (json.data(using: .utf8).flatMap { try? JSONDecoder().decode([Pin].self, from: $0) }) ?? []
+    for item in items where !pins.contains(where: { $0.id == item.pin.id && $0.thing == item.pin.thing }) { drop(item) }
+    items = pins.compactMap { pin in
+      guard Self.fits[pin.place] != nil else { return nil }
+      let old = items.first { $0.pin.id == pin.id && $0.pin.thing == pin.thing }
+      let item = old ?? Item(pin)
+      if let old, old.pin.place != pin.place { old.at = nil }
+      item.pin = pin
+      if pin.thing == "fire" {
+        if item.fire == nil { item.fire = Fireball(arView: arView) }
+        item.fire?.light(pin.colors)
+      } else if old == nil {
+        item.card.isEnabled = false
+        item.anchor.addChild(item.card)
+        arView.scene.addAnchor(item.anchor)
+        FaceHandFx.loadArtMaterial(pin.thing, eyeHoles: false, lift: true) { [weak item] result in
+          guard let item else { return }
+          guard case .success(let (art, material)) = result else { item.failed = true; return }
+          item.aspect = Float(art.height) / Float(art.width)
+          item.card.model = ModelComponent(mesh: .generatePlane(width: 1, height: 1), materials: [material])
+        }
+      }
+      return item
+    }
+  }
+
+  private func drop(_ item: Item) {
+    item.anchor.removeFromParent()
+    if let fire = item.fire {
+      fire.putOut()
+      leaving.append(fire)
+    }
+  }
+
+  func remove() {
+    items.forEach { $0.anchor.removeFromParent(); $0.fire?.remove() }
+    leaving.forEach { $0.remove() }
+    items = []
+    leaving = []
+  }
+
+  // "Throw it": the fire put on last flies off. False without one.
+  func throwLast() -> Bool {
+    guard let fire = items.last(where: { $0.fire != nil })?.fire else { return false }
+    fire.launch(clearOf: face.map { Self.position($0.transform) })
+    return true
+  }
+
+  // For the dev stats, and for telling the person what to bring into the picture: "leftKnee:unseen".
+  var state: String {
+    let now = CACurrentMediaTime()
+    return items.map { item in
+      let place = item.pin.place
+      if item.failed { return "\(place):failed" }
+      guard let spot = spots[place], now - spot.seen < 1 else { return "\(place):unseen" }
+      return "\(place):on"
+    }.joined(separator: " ")
+  }
+
+  // MARK: - Where the body is
+
+  func update(face anchor: ARFaceAnchor) {
+    guard anchor.isTracked, !items.isEmpty else { return }
+    let now = CACurrentMediaTime()
+    face = (anchor.transform, now)
+    for (name, fit) in Self.fits {
+      guard var offset = fit.face else { continue }
+      if name == "head" { offset = headTop }
+      // ARKit knows where each eye is.
+      if name == "leftEye" { offset = Self.position(anchor.leftEyeTransform) + [0, 0, 0.015] }
+      if name == "rightEye" { offset = Self.position(anchor.rightEyeTransform) + [0, 0, 0.015] }
+      let p = anchor.transform * SIMD4<Float>(offset, 1)
+      put(name, [p.x, p.y, p.z], now)
+    }
+    guessBody(from: Self.position(anchor.transform), now)
+  }
+
+  // From the face alone, for what Vision hasn't found in the last half second. A person's shoulders
+  // face the phone more or less, whichever way they turn their head.
+  private func guessBody(from head: SIMD3<Float>, _ now: TimeInterval) {
+    guard let eye = arView?.cameraTransform.translation else { return }
+    var toCamera = eye - head
+    toCamera.y = 0
+    guard simd_length(toCamera) > 0.05 else { return }
+    toCamera = simd_normalize(toCamera)
+    let left = simd_cross(SIMD3<Float>(0, 1, 0), toCamera)
+    let guesses: [(String, SIMD3<Float>)] = [
+      ("neck", [0, -0.15, -0.02]), ("leftShoulder", [0.18, -0.18, -0.05]), ("rightShoulder", [-0.18, -0.18, -0.05]),
+      ("chest", [0, -0.32, 0]), ("stomach", [0, -0.52, 0.02]),
+    ]
+    for (name, o) in guesses {
+      if let known = measured[name], now - known < 0.5 { continue }
+      var p = head + left * o.x + toCamera * o.z
+      p.y += o.y
+      put(name, p, now)
+    }
+  }
+  private var measured: [String: TimeInterval] = [:]  // when Vision last found it
+
+  // Vision's reading is a little unsteady: each one moves the spot part of the way.
+  private func put(_ name: String, _ p: SIMD3<Float>, _ now: TimeInterval) {
+    let steady: Float = Self.fits[name]?.ofFace == true && !rear ? 1 : 0.45
+    if let old = spots[name], now - old.seen < 0.5, simd_distance(old.at, p) < 0.3 {
+      spots[name] = (old.at + (p - old.at) * steady, now)
+    } else {
+      spots[name] = (p, now)
+    }
+  }
+
+  // Every other camera frame, off the main thread, and only looking for what something is worn on.
+  func update(frame: ARFrame) {
+    frameIndex += 1
+    guard !items.isEmpty, !busy, frameIndex % 2 == 0, let arView else { return }
+    let places = Set(items.map(\.pin.place))
+    let wantHands = places.contains { $0.lowercased().hasSuffix("hand") || $0.hasSuffix("Wrist") }
+    let wantBody = wantHands || places.contains { rear || Self.fits[$0]?.ofFace == false }
+    guard wantHands || wantBody else { return }
+    busy = true
+    let buffer = frame.capturedImage, image = frame.camera.imageResolution
+    let focal = Float(frame.camera.intrinsics[0][0])
+    let size = arView.bounds.size
+    let orientation = arView.window?.windowScene?.interfaceOrientation ?? .portrait
+    let display = frame.displayTransform(for: orientation, viewportSize: size)
+    let turn = FaceHandFx.turn(for: frame.camera)
+    let bodyRequest = self.bodyRequest, handRequest = self.handRequest
+    let faceDepth = face.flatMap { CACurrentMediaTime() - $0.seen < 1 ? Self.depth(of: Self.position($0.transform), from: frame.camera) : nil }
+
+    queue.async { [weak self] in
+      let requests: [VNRequest] = (wantBody ? [bodyRequest] : []) + (wantHands ? [handRequest] : [])
+      try? VNImageRequestHandler(cvPixelBuffer: buffer, orientation: turn).perform(requests)
+      // In pixels of the camera's own picture, from its bottom left.
+      func pixels(_ p: CGPoint) -> SIMD2<Float> {
+        let q = FaceHandFx.unturn(p, turn)
+        return [Float(q.x * image.width), Float(q.y * image.height)]
+      }
+      var body: [String: SIMD2<Float>] = [:]
+      // The biggest person: the one in front.
+      let people = wantBody ? (bodyRequest.results ?? []) : []
+      for person in people {
+        guard let points = try? person.recognizedPoints(.all) else { continue }
+        var found: [String: SIMD2<Float>] = [:]
+        for (name, joint) in Self.joints { if let p = points[joint], p.confidence > 0.35 { found[name] = pixels(p.location) } }
+        if Self.spread(found) > Self.spread(body) { body = found }
+      }
+      // Hands: the palm, and how far away (a palm is about 8.5 cm long and its knuckles 6 cm wide).
+      var hands: [(palm: SIMD2<Float>, wrist: SIMD2<Float>, depth: Float, left: Bool)] = []
+      for hand in wantHands ? (handRequest.results ?? []) : [] {
+        guard let points = try? hand.recognizedPoints(.all) else { continue }
+        func at(_ j: VNHumanHandPoseObservation.JointName) -> SIMD2<Float>? {
+          points[j].flatMap { $0.confidence > 0.3 ? pixels($0.location) : nil }
+        }
+        guard let wrist = at(.wrist), let middle = at(.middleMCP) else { continue }
+        let palm = [wrist, middle] + [at(.indexMCP), at(.ringMCP), at(.littleMCP)].compactMap { $0 }
+        var perMetre = simd_distance(wrist, middle) / 0.085
+        if let index = at(.indexMCP), let little = at(.littleMCP) { perMetre = max(perMetre, simd_distance(index, little) / 0.06) }
+        hands.append((palm.reduce(.zero, +) / Float(palm.count), wrist, min(3, max(0.15, focal / max(perMetre, 1))), hand.chirality == .left))
+      }
+      // Which hand is which: the nearer wrist of the body when both are seen, else Vision's own guess.
+      if let l = body["leftWrist"], let r = body["rightWrist"] {
+        for i in hands.indices { hands[i].left = simd_distance(hands[i].wrist, l) < simd_distance(hands[i].wrist, r) }
+      }
+      if hands.count == 2, hands[0].left == hands[1].left {
+        // Two hands are never both left: the one further to the person's left is.
+        let across = Self.across(body, turn)
+        let first = simd_dot(hands[0].palm - hands[1].palm, across) > 0
+        hands[0].left = first
+        hands[1].left = !first
+      }
+      let seen = body, seenHands = hands
+      DispatchQueue.main.async {
+        guard let self else { return }
+        self.busy = false
+        self.place(body: seen, hands: seenHands, focal: focal, faceDepth: faceDepth) { p in
+          let n = CGPoint(x: CGFloat(p.x) / image.width, y: 1 - CGFloat(p.y) / image.height).applying(display)
+          return CGPoint(x: n.x * size.width, y: n.y * size.height)
+        }
+      }
+    }
+  }
+
+  // The way to the person's left in the camera's picture.
+  private static func across(_ body: [String: SIMD2<Float>], _ turn: CGImagePropertyOrientation) -> SIMD2<Float> {
+    if let l = body["leftShoulder"], let r = body["rightShoulder"], simd_distance(l, r) > 1 { return simd_normalize(l - r) }
+    // Facing the camera, their left is to the right in the upright picture.
+    let a = FaceHandFx.unturn(CGPoint(x: 1, y: 0.5), turn), b = FaceHandFx.unturn(CGPoint(x: 0, y: 0.5), turn)
+    return [Float(a.x - b.x), Float(a.y - b.y)]
+  }
+
+  private static func spread(_ body: [String: SIMD2<Float>]) -> Float {
+    guard let first = body.values.first else { return -1 }
+    var low = first, high = first
+    for p in body.values { low = simd_min(low, p); high = simd_max(high, p) }
+    return simd_distance(low, high)
+  }
+
+  private func place(body: [String: SIMD2<Float>], hands: [(palm: SIMD2<Float>, wrist: SIMD2<Float>, depth: Float, left: Bool)],
+                     focal: Float, faceDepth: Float?, toView: (SIMD2<Float>) -> CGPoint) {
+    guard let arView else { return }
+    let now = CACurrentMediaTime()
+    let camera = arView.cameraTransform
+    let ahead = camera.rotation.act([0, 0, -1])
+    // A point of the picture, at a distance in front of the camera.
+    func world(_ p: SIMD2<Float>, _ depth: Float) -> SIMD3<Float>? {
+      guard let ray = arView.ray(through: toView(p)) else { return nil }
+      let way = simd_normalize(ray.direction), cos = simd_dot(way, ahead)
+      return cos > 0.2 ? ray.origin + way * (depth / cos) : nil
+    }
+    // How far away the body is: behind the face a little, or from its proportions (shoulders 36 cm
+    // apart, neck to hips 50 cm, 6 cm between the eyes; turning only makes them look shorter).
+    var depth = faceDepth.map { $0 + 0.05 }
+    if depth == nil {
+      func perMetre(_ a: String, _ b: String, _ metres: Float) -> Float {
+        guard let p = body[a], let q = body[b] else { return 0 }
+        return simd_distance(p, q) / metres
+      }
+      let scale = max(perMetre("leftShoulder", "rightShoulder", 0.36), perMetre("neck", "hips", 0.5), perMetre("leftEye", "rightEye", 0.063))
+      if scale > 0 { depth = min(6, max(0.3, focal / scale)) }
+    }
+    func found(_ name: String, _ p: SIMD3<Float>) {
+      measured[name] = now
+      put(name, p, now)
+    }
+    if let depth {
+      for (name, p) in body where name != "hips" {
+        // On the front camera ARKit's face is better than Vision's.
+        if !rear, Self.fits[name]?.ofFace == true { continue }
+        if let at = world(p, depth) { found(name, at) }
+      }
+      let up = SIMD3<Float>(0, 1, 0)
+      if let l = body["leftShoulder"], let r = body["rightShoulder"], let middle = world((l + r) / 2, depth) {
+        // Down the body: toward the hips when they are seen, else straight down.
+        let hips = body["hips"].flatMap { world($0, depth) }
+        let down = hips.map { $0 - middle } ?? up * -0.5
+        found("chest", middle + down * 0.3)
+        found("stomach", middle + down * 0.72)
+      }
+      if rear, let l = body["leftEye"], let r = body["rightEye"], let eyes = world((l + r) / 2, depth) {
+        found("eyes", eyes)
+        found("forehead", eyes + up * 0.045)
+        found("head", eyes + up * 0.09)
+        found("mouth", eyes - up * 0.07)
+        found("chin", eyes - up * 0.11)
+        if let left = world(l, depth), let right = world(r, depth) {
+          found("leftCheek", left - up * 0.045)
+          found("rightCheek", right - up * 0.045)
+        }
+      }
+    }
+    // Either hand: the one it is in already, while that one is seen.
+    let either = hands.compactMap { world($0.palm, $0.depth - 0.03) }
+    let last = spots["hand"].flatMap { now - $0.seen < 1 ? $0.at : nil }
+    if let at = last.map({ l in either.min { simd_distance($0, l) < simd_distance($1, l) } }) ?? either.first { found("hand", at) }
+    for hand in hands {
+      let side = hand.left ? "left" : "right"
+      if let at = world(hand.palm, hand.depth - 0.03) { found(side + "Hand", at) }
+      if let at = world(hand.wrist, hand.depth) { found(side + "Wrist", at) }
+    }
+  }
+
+  // MARK: - Every rendered frame
+
+  func tick(_ seconds: Double) {
+    guard let arView else { return }
+    let now = CACurrentMediaTime()
+    for item in items {
+      guard let fit = Self.fits[item.pin.place] else { continue }
+      if let spot = spots[item.pin.place], now - spot.seen < 0.8 {
+        item.at = spot.at
+        if let fire = item.fire {
+          let scale = fit.fire * item.pin.size
+          // Standing on it, or its middle there.
+          let lift = fit.stands ? Fireball.radius * scale * 0.9 : 0
+          fire.hold(at: spot.at + [0, lift, 0], scale: scale)
+        } else if item.aspect > 0 {
+          show(item, fit, at: spot.at, arView)
+        }
+      } else {
+        item.fire?.lost()
+        item.card.isEnabled = false
+      }
+      item.fire?.tick(seconds)
+    }
+    leaving.forEach { $0.tick(seconds) }
+    leaving.removeAll { fire in
+      guard fire.isDone else { return false }
+      fire.remove()
+      return true
+    }
+  }
+
+  // The picture faces the camera: upright, or leaning with the head for the parts of the face.
+  private func show(_ item: Item, _ fit: Fit, at spot: SIMD3<Float>, _ arView: ARView) {
+    let long = fit.card * item.pin.size
+    let width = item.aspect > 1 ? long / item.aspect : long, height = width * item.aspect
+    let toCamera = simd_normalize(arView.cameraTransform.translation - spot)
+    var top = SIMD3<Float>(0, 1, 0)
+    if fit.ofFace, !rear, let face { top = [face.transform.columns.1.x, face.transform.columns.1.y, face.transform.columns.1.z] }
+    let flat = top - simd_dot(top, toCamera) * toCamera
+    guard simd_length(flat) > 1e-3 else { return }
+    let up = simd_normalize(flat)
+    item.card.orientation = simd_quatf(simd_float3x3(columns: (simd_cross(up, toCamera), up, toCamera)))
+    item.card.scale = [width, height, 1]
+    // A little sunk in where it stands, so it doesn't float; and just in front of the body.
+    item.card.position = spot + up * (fit.stands ? height / 2 - 0.02 : 0) + toCamera * 0.02
+    item.card.isEnabled = true
+  }
+
+  private static func position(_ m: simd_float4x4) -> SIMD3<Float> { [m.columns.3.x, m.columns.3.y, m.columns.3.z] }
+
+  private static func depth(of p: SIMD3<Float>, from camera: ARCamera) -> Float {
+    let m = camera.transform
+    return -simd_dot(p - position(m), SIMD3(m.columns.2.x, m.columns.2.y, m.columns.2.z))
+  }
+}
