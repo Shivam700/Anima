@@ -3,7 +3,8 @@
     pip install numpy scipy pillow scikit-image fast_simplification xatlas usd-core
     python build.py <out folder> [head] [body]
 
-The app wears the head: copy <out folder>/plum-head.usdz to modules/ar-camera/ios/assets.
+The app wears the head: copy <out folder>/plum-head.usdz to modules/ar-camera/ios/assets, and
+<out folder>/head-hair.png beside it as plum-hair.png. They belong together: copy both.
 
 Fur is drawn as SHELLS copies of the skin, each a little further out. All of them wear the same
 picture of hair heights, and each cuts away the hairs shorter than its own height, so no special

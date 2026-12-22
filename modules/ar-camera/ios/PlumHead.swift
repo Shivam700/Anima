@@ -62,15 +62,16 @@ final class PlumHead {
   // MARK: - The model
 
   private func load() {
-    guard
-      let bundleURL = Bundle.main.url(forResource: "ArCameraAssets", withExtension: "bundle"),
-      let url = Bundle(url: bundleURL)?.url(forResource: "plum-head", withExtension: "usdz")
-    else { status = "failed: plum-head.usdz is not in the app"; return }
+    guard let url = Self.asset("plum-head", "usdz") else { status = "failed: plum-head.usdz is not in the app"; return }
     loading = Entity.loadAsync(contentsOf: url).sink(
       receiveCompletion: { [weak self] in
         if case .failure(let error) = $0 { self?.status = "failed: \(error.localizedDescription)" }
       },
       receiveValue: { [weak self] in self?.use($0) })
+  }
+
+  private static func asset(_ name: String, _ ext: String) -> URL? {
+    Bundle.main.url(forResource: "ArCameraAssets", withExtension: "bundle").flatMap { Bundle(url: $0)?.url(forResource: name, withExtension: ext) }
   }
 
   private func use(_ loaded: Entity) {
@@ -81,12 +82,13 @@ final class PlumHead {
       .filter { joints[$0] == nil }
     guard missing.isEmpty else { status = "failed: no \(missing.joined(separator: ", ")) in the skeleton"; return }
     rest = skinned.jointTransforms
-    let layers = Self.groom(skinned)
+    let hairs = Self.asset("plum-hair", "png").flatMap { try? TextureResource.load(contentsOf: $0, withName: nil, options: .init(semantic: .scalar)) }
+    let layers = Self.groom(skinned, hairs: hairs)
     skinned.removeFromParent()
     skinned.transform = Transform(scale: SIMD3(repeating: Self.size))
     head.addChild(skinned)
     model = skinned
-    status = "ready, \(layers) layers of fur"
+    status = "ready, \(layers) layers of fur" + (hairs == nil ? ", plum-hair.png is missing" : "")
   }
 
   private static func skinned(in entity: Entity) -> ModelEntity? {
@@ -97,7 +99,7 @@ final class PlumHead {
 
   // Fur is darker between the hairs: each layer is shaded by its height, which is its opacity
   // threshold. Returns how many layers there are.
-  private static func groom(_ entity: ModelEntity) -> Int {
+  private static func groom(_ entity: ModelEntity, hairs: TextureResource?) -> Int {
     guard var model = entity.model else { return 0 }
     var layers = 0
     model.materials = model.materials.map { (given: any RealityKit.Material) -> any RealityKit.Material in
@@ -107,9 +109,10 @@ final class PlumHead {
         layers += 1
         height = min(1, threshold / 0.98)
         // What passes the threshold is still blended by its opacity, so short hairs would be see-through.
-        // Scaled up so that a hair just tall enough for this layer is already solid.
-        if case .transparent(let hairs) = material.blending, let picture = hairs.texture {
-          material.blending = .transparent(opacity: .init(scale: 0.99 / threshold, texture: picture))
+        // Scaled up so that a hair just tall enough for this layer is already solid. The picture is
+        // loaded on its own because RealityKit doesn't hand over the one in the model.
+        if let hairs {
+          material.blending = .transparent(opacity: .init(scale: 0.99 / threshold, texture: .init(hairs)))
           material.opacityThreshold = 0.98
         }
         if #available(iOS 18.0, *) { material.writesDepth = true }

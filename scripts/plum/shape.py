@@ -141,9 +141,9 @@ def srgb(h):
     return np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)], np.float32) / 255
 
 
-FUR = srgb('8d72e6')
-DEEP = srgb('5b46b8')
-LIGHT = srgb('b9a8f5')
+FUR = srgb('9679da')
+DEEP = srgb('6149b2')
+LIGHT = srgb('c0aeec')
 CREAM = srgb('fff6e6')
 PEACH = srgb('ffb59c')
 WINE = srgb('3d0d1c')
