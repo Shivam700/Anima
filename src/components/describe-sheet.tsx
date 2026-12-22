@@ -19,7 +19,7 @@ import { canDictate, startDictation } from '@/components/dictation';
 import { Icon } from '@/components/icon';
 import { ThemedText } from '@/components/themed-text';
 import { BOX, INK } from '@/components/wire';
-import { listSavedArt, removeArt, saveArt } from '@/fx/saved-art';
+import { listSavedArt, namesOf, removeArt, saveArt } from '@/fx/saved-art';
 import { useStudio } from '@/state/studio';
 import { Gutter, Spacing } from '@/constants/theme';
 
@@ -108,6 +108,9 @@ async function askName(uri: string) {
   });
   const result = (await response.json().catch(() => ({}))) as { name?: string };
   const name = response.ok ? (result.name ?? '') : '';
+  // The person may have named it themselves meanwhile: theirs stays.
+  const [own] = await namesOf([uri], 'fx-props');
+  if (own) return own;
   if (name) await saveArt(uri, 'fx-props', name);
   return name;
 }

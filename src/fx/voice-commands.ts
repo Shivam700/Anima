@@ -40,6 +40,8 @@ export type VoiceCommand =
   | ({ kind: 'size'; by: number; places?: Place[] } & Thing)
   // "Make it blue": the fire.
   | { kind: 'color'; color: string }
+  // "Call this my sword", "name prop 2 lucky cat".
+  | { kind: 'name'; name: string; index?: number }
   | { kind: 'action' }
   | { kind: 'cut' };
 
@@ -48,7 +50,7 @@ const WAKE = /\b(anima|animal|anime|animo|an ima|in ima|enema)\b[,.!]?\s*/gi;
 export function hasWake(text: string) {
   return new RegExp(WAKE.source, 'i').test(text);
 }
-const VERB = /\b(put|set|place|stick|add|give|wear|show|make|take|hold|grab|switch|flip|use|turn on|switch on|remove|take off|turn off|switch off|hide|get rid of|turn|change|dress|paint|cover|throw|launch|hurl|toss|clear|extinguish|blow out|stop(?= (?:the |that |this |my )?(?:fire|flame))|move|swap|replace|light|shrink|grow)\b/gi;
+const VERB = /\b(put|set|place|stick|add|give|wear|show|make|take|hold|grab|switch|flip|use|turn on|switch on|remove|take off|turn off|switch off|hide|get rid of|turn|change|dress|paint|cover|throw|launch|hurl|toss|clear|extinguish|blow out|stop(?= (?:the |that |this |my )?(?:fire|flame))|move|swap|replace|light|shrink|grow|call|name|rename)\b/gi;
 const OFF_VERB = /\b(remove|take off|turn off|switch off|hide|get rid of|clear|extinguish|blow out|stop the)\b|\btake\b.*\boff\b|\bput\b.*\bout\b/;
 const EVERYTHING = /\b(everything|it all|all of (it|them|this|that))\b/;
 
@@ -280,9 +282,28 @@ function asPerson(p: string) {
     .replace(new RegExp(`^(\\w+ (?!(?:on|onto|off|from) ).+ (?:on|onto|off|from|of)) ${PLUMS}$`), '$1 my head');
 }
 
+// The person's own name for a prop: up to four words.
+function nameIn(p: string): VoiceCommand | undefined {
+  const said = p.match(/^(?:call|name|rename) (this|that|it|(?:the |my )?(?:last )?props?|number)\b(.*)$/);
+  if (!said) return undefined;
+  const index = propNumberIn(p);
+  const name = said[2]
+    .replace(/^\s*(?:props?|one|thing|picture)?\s*(?:number\s+)?/, ' ')
+    .replace(index ? /^\s*(?:\d+|[a-z]+)\b/ : '', '')
+    .trim()
+    .replace(/^(?:as|to)\s+/, '')
+    .replace(/^(?:my|the|an?)\s+/, '')
+    .replace(/\s+(?:and|please|then)$/, '');
+  if (!name || name.split(' ').length > 4 || isOnlyPlace(`my ${name}`)) return undefined;
+  return { kind: 'name', name, index };
+}
+
 // Things on parts of the body, and changes to what is already there. undefined: none of that.
 function wornIn(phrase: string, names: string[]): VoiceCommand | undefined {
-  const p = asPerson(heard(phrase).replace(/[.,!?]/g, ' ').replace(/’/g, "'").replace(/\s+/g, ' ').trim());
+  const said = heard(phrase).replace(/[.,!?]/g, ' ').replace(/’/g, "'").replace(/\s+/g, ' ').trim();
+  const naming = nameIn(said);
+  if (naming || /^(call|name|rename)\b/.test(said)) return naming;
+  const p = asPerson(said);
   const off = OFF_VERB.test(p);
   if (off && EVERYTHING.test(p)) return { kind: 'clear' };
   if (CHARACTER.test(p) || /\bshiv/.test(p)) return undefined;
@@ -337,6 +358,7 @@ function parseWake(phrase: string, names: string[]): VoiceCommand | null {
   if (camera) return camera;
   const worn = wornIn(phrase, names);
   if (worn) return worn;
+  if (/^(call|name|rename)\b/.test(p)) return null;
   // Shiv's mask (the fire mask, from his camera) is never one of the user's props.
   const shiv = /\bshiv/.test(p);
   const index = shiv ? undefined : propNumberIn(p);
@@ -359,6 +381,7 @@ function parseVerb(phrase: string, names: string[]): VoiceCommand | null {
   if (camera) return camera;
   const worn = wornIn(phrase, names);
   if (worn) return worn;
+  if (/^(call|name|rename)\b/.test(p)) return null;
   // Shiv's mask (the fire mask, from his camera) is never one of the user's props.
   const shiv = /\bshiv/.test(p);
   const index = shiv ? undefined : propNumberIn(p);
@@ -378,7 +401,9 @@ export function unfinished(text: string) {
   if (/\b(fire|make it|turn it|a|the|and)\s*$/i.test(text) || PLACE_UNFINISHED.test(text)) return true;
   // "Take Plum…" (off).
   if (/\btake\b(?!.*\boff\b)(\s+\S+){1,4}\s*$/i.test(text)) return true;
-  const last = [...text.matchAll(/\b(put|place|stick|set|add|move|swap|replace)\b/gi)].at(-1);
+  const last = [...text.matchAll(/\b(put|place|stick|set|add|move|swap|replace|call|name|rename)\b/gi)].at(-1);
+  // A name may have more words to come.
+  if (last && /^(call|name|rename)$/i.test(last[0])) return true;
   return !!last && !COMPLETE.test(text) && !placesIn(text.slice(last.index));
 }
 

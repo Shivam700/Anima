@@ -481,6 +481,8 @@ export default function FxScreen() {
         showDid('Off');
       } else if (command.kind === 'pin' || command.kind === 'move' || command.kind === 'swap' || command.kind === 'size') {
         if (!('late' in command && command.late)) showDid('The Camera tab does that');
+      } else if (command.kind === 'name') {
+        showDid('Name props on the Camera tab');
       } else if (command.kind === 'color') {
         setBallColors(fireColors(command.color));
       } else if (command.kind === 'throw') {
