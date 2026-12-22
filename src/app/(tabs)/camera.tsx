@@ -27,7 +27,7 @@ import { Colors, DisplayFont, Spacing, TabBarSpace } from '@/constants/theme';
 import { fireColors } from '@/fx/fire-colors';
 import { useFxScene } from '@/fx/fx-scene';
 import { namesOf, saveArt } from '@/fx/saved-art';
-import { carryUsed, findCommands, hasWake, type VoiceCommand } from '@/fx/voice-commands';
+import { carryUsed, findCommands, hasWake, unfinished, type VoiceCommand } from '@/fx/voice-commands';
 import { makeId, newPanel, useStudio } from '@/state/studio';
 import { extractFrames } from '@/video/frames';
 import type { FxEffect } from '../../../modules/ar-camera';
@@ -125,7 +125,7 @@ export default function CameraScreen() {
   const [heldProp, setHeldProp] = useState<string | null>(null);
   const [heldUri, setHeldUri] = useState('');
   // The fireball in the hand, asked for by voice, and its colours. One thing in the hand at a time.
-  const [fireball, setFireball] = useState(false);
+  const [fireball, setFireball] = useState<'hand' | 'head' | null>(null);
   const [ballColors, setBallColors] = useState(() => fireColors(undefined, artworks.at(-1)?.sample));
   const [pinning, setPinning] = useState(false);
   const [pins, setPins] = useState<Pin[]>([]);
@@ -134,7 +134,7 @@ export default function CameraScreen() {
   const [status, setStatus] = useState('');
   const transcript = useRef({ segment: -1, used: 0, text: '' });
   const lastCommand = useRef({ key: '', at: 0 });
-  // Words that end in "fire", held back briefly in case "ball" follows.
+  // Words that may go on ("give me a fire…"), held back briefly for the rest.
   const waiting = useRef<{ text: string; timer: ReturnType<typeof setTimeout> } | null>(null);
 
   // "Hey Anima" heard: the ring round the record button glows while the command is said, and a
@@ -240,7 +240,7 @@ export default function CameraScreen() {
     if (characterOn) list.push('avatar');
     if (plumOn) list.push('plum');
     if (heldUri) list.push('prop');
-    else if (fireball) list.push('fireball');
+    else if (fireball) list.push(fireball === 'head' ? 'headfire' : 'fireball');
     return list;
   }, [characterOn, plumOn, face, faceProp, fire, heldUri, fireball]);
 
@@ -277,16 +277,17 @@ export default function CameraScreen() {
         t.text = text;
         if (waiting.current) clearTimeout(waiting.current.timer);
         waiting.current = null;
-        // "Give me a fire…" may be about to become "fireball": wait a moment for the rest.
-        const unfinished = /\bfire\s*$/i.test(text);
-        if (unfinished) {
+        // "Give me a fire…" may be about to become "fireball", "put fire on…" to name a place: wait a
+        // moment for the rest.
+        const more = unfinished(text);
+        if (more) {
           const timer = setTimeout(() => {
             waiting.current = null;
             readLatest.current(text, true);
           }, 700);
           waiting.current = { text, timer };
         }
-        readCommands(text, !unfinished);
+        readCommands(text, !more);
       },
     },
     face === 'prop' && faceProp ? faceProp.uri : fire?.face,
@@ -338,6 +339,12 @@ export default function CameraScreen() {
   useEffect(() => {
     if (__DEV__ && fireball) console.log(`[camera fx] fireball=${fxBall} ${fxRates}`);
   }, [fireball, fxBall, fxRates]);
+  // Lit: the hand is up, so the hint to raise it has done its job.
+  useEffect(() => {
+    if (!/^(ignite|hold)/.test(fxBall)) return;
+    const timer = setTimeout(() => setStatus((s) => (s.endsWith('raise your hand.') ? '' : s)), 0);
+    return () => clearTimeout(timer);
+  }, [fxBall]);
   useEffect(() => {
     if (__DEV__ && (fxArt || fxMask)) console.log(`[camera fx] face=${face} art=${fxArt} mask=${fxMask} avatar=${fxAvatar}`);
   }, [face, fxArt, fxMask, fxAvatar]);
@@ -349,7 +356,7 @@ export default function CameraScreen() {
       setHeldUri('');
       return;
     }
-    setFireball(false);
+    setFireball(null);
     try {
       setHeldUri(await saveArt(uri, 'fx-props'));
     } catch {
@@ -374,15 +381,18 @@ export default function CameraScreen() {
 
   // Drawn on the phone, so it is there at once: in the colour asked for, else the colours of the
   // newest painting, else natural fire. It goes in the person's own hand, so the character comes off.
-  function lightFireball(color?: string) {
+  function lightFireball(color?: string, where: 'hand' | 'head' = 'hand') {
     if (characterOn) {
       setCharacterOn(false);
       setFace('bare');
     }
     setBallColors(fireColors(color, artworks.at(-1)?.sample));
-    setFireball(true);
+    // Only ARKit's own face tracking (the front camera) says where the top of the head is.
+    if (where === 'head') setCamera('front');
+    setFireball(where);
     void hold(null);
-    setStatus(color ? `Your ${color} fireball: raise your hand.` : 'Fireball: raise your hand.');
+    if (where === 'head') setStatus(plumOn ? 'Fire on Plum’s head.' : 'Fire on your head.');
+    else setStatus(color ? `Your ${color} fireball: raise your hand.` : 'Fireball: raise your hand.');
   }
 
   // One voice command. Everything comes off the same way: "remove / take off / get rid of …".
@@ -401,7 +411,7 @@ export default function CameraScreen() {
       }
       // Thrown first, then let go of: it finishes its flight on its own.
       await throwFireball();
-      setFireball(false);
+      setFireball(null);
       setStatus('');
       return;
     }
@@ -427,14 +437,14 @@ export default function CameraScreen() {
         setPlumOn(false);
         setCharacterOn(true);
         setFace('fire');
-        setFireball(false);
+        setFireball(null);
         setStatus('Fire character on.');
-      } else if (command.effect === 'fireball') {
+      } else if (command.effect === 'fireball' || command.effect === 'headfire') {
         if (command.unnamed) {
           setStatus('No prop by that name yet: add it on the Collection tab.');
           return;
         }
-        lightFireball(command.color);
+        lightFireball(command.color, command.effect === 'headfire' ? 'head' : 'hand');
       } else if (command.effect === 'prop') {
         const uri = command.name || command.index ? propMeant(command) : (heldProp ?? props.at(-1));
         if (!uri) {
@@ -480,11 +490,11 @@ export default function CameraScreen() {
       setCharacterOn(false);
       setFace('bare');
       setStatus('Fire character off.');
-    } else if (command.effect === 'fireball') {
-      setFireball(false);
+    } else if (command.effect === 'fireball' || command.effect === 'headfire') {
+      setFireball(null);
       // A saved fireball picture held in the hand is "the fireball" too.
       if (heldProp && /\bfire ?ball/i.test(propLabel(heldProp))) void hold(null);
-      setStatus('Fireball off.');
+      setStatus(command.effect === 'headfire' ? 'Fire off.' : 'Fireball off.');
     } else if (command.effect === 'prop') {
       // A named or numbered prop comes off wherever it is; "remove the prop" takes off both.
       const meant = propMeant(command);

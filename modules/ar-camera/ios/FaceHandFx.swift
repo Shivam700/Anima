@@ -13,6 +13,7 @@ import Vision
 // - "fireball": Apple's hand-pose model (Vision) finds the open hand; the fireball (Fireball.swift)
 //   rests on the palm, placed in 3D at the hand's real distance. Without a hand in view it dies down,
 //   and lights again when a hand comes back.
+// - "headfire": the same fire, bigger, burning on top of the head (front camera).
 // - "prop": a prop picture (Jamie's Props tab, or picked in Live FX) held in the hand like the
 //   fireball, standing up from the palm and always facing the camera.
 // - "shirt": artwork (the user's, or the fire artwork) worn on the T-shirt. Placed from the face
@@ -25,6 +26,8 @@ final class FaceHandFx {
   // The 3D fire character is on (front camera): its head sits just behind the worn face.
   private let wearsAvatar: Bool
   private let showBall: Bool
+  private let onHead: Bool
+  private let wearsPlum: Bool
   private let holdingProp: Bool
   private let hangProp: Bool
   private let showShirt: Bool
@@ -144,7 +147,9 @@ final class FaceHandFx {
     let holdProp = effects.contains("prop") && !prop.isEmpty
     showBall = holdProp || effects.contains("fireball")
     holdingProp = holdProp
-    self.fire = holdProp || !effects.contains("fireball") ? nil : fire
+    onHead = effects.contains("headfire") && !holdProp
+    wearsPlum = effects.contains("plum")
+    self.fire = onHead || (effects.contains("fireball") && !holdProp) ? fire : nil
     // "…#hang": carried, not held up (a bag hangs below the hand, the arm down or up).
     hangProp = holdProp && prop.hasSuffix("#hang")
     showShirt = effects.contains("shirt")
@@ -251,6 +256,13 @@ final class FaceHandFx {
   func update(face anchor: ARFaceAnchor) {
     guard let arView else { return }
     if anchor.isTracked { lastFaceSeen = CACurrentMediaTime() }
+    if onHead, anchor.isTracked {
+      // From the middle of the face up to the top of the hair, whichever way the head leans.
+      // And back from the face to the crown, or it slides over the forehead as the head turns.
+      // On Plum's head, which is taller, it burns higher up.
+      let spot = anchor.transform * SIMD4<Float>(wearsPlum ? PlumHead.crown : [0, 0.18, -0.07], 1)
+      fire?.hold(at: SIMD3(spot.x, spot.y, spot.z), scale: wearsPlum ? 2.2 : 1.8)
+    }
     if showShirt { placeShirt(face: anchor) }
     // Attach to the face ARKit is tracking now (after a reset the old face anchor is gone, and an
     // entity attached to it would never show).
@@ -873,6 +885,7 @@ final class FaceHandFx {
     frames += 1
     if rear, rearModel.isEnabled, CACurrentMediaTime() - lastRearFace > 0.4 { rearModel.isEnabled = false }
     if showShirt, shirtCard.isEnabled, CACurrentMediaTime() - lastBodySeen > 0.6 { shirtCard.isEnabled = false }
+    if onHead, CACurrentMediaTime() - lastFaceSeen > 1 { fire?.lost() }
     guard showBall else { return }
     let now = CACurrentMediaTime()
     // The fireball is kept a little longer where it was: finding the hand can fail for a moment.

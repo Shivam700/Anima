@@ -31,6 +31,9 @@ final class PlumHead {
   // For the dev stats.
   private(set) var status = "loading"
 
+  // Where a fire on top of the head has its middle, in the face's space.
+  static let crown: SIMD3<Float> = [0, 0.245, -0.03]
+
   private static let size: Float = 0.91
   // From the middle of the eyes to the middle of Plum's head, in metres, in the face's space.
   private static let fromEyes: SIMD3<Float> = [0, -0.0066, -0.045]

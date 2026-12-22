@@ -38,9 +38,9 @@ const EFFECTS: { id: FxEffect; label: string; hint: string }[] = [
   { id: 'suit', label: 'Art suit', hint: 'Step back so the body shows' },
 ];
 // Worn on the face / held in the hand: one of each at a time.
-const LABELS: Record<FxEffect, string> = { mask: 'Fire mask', fireball: 'Fireball', shirt: 'Shirt', suit: 'Art suit', art: 'Your art', prop: 'Your prop', avatar: 'Fire character', plum: 'Plum' };
+const LABELS: Record<FxEffect, string> = { mask: 'Fire mask', fireball: 'Fireball', headfire: 'Fire on the head', shirt: 'Shirt', suit: 'Art suit', art: 'Your art', prop: 'Your prop', avatar: 'Fire character', plum: 'Plum' };
 const FACE: FxEffect[] = ['mask', 'art'];
-const HAND: FxEffect[] = ['fireball', 'prop'];
+const HAND: FxEffect[] = ['fireball', 'headfire', 'prop'];
 const BODY: FxEffect[] = ['suit'];
 const sameSpot = (a: FxEffect, b: FxEffect) =>
   [FACE, HAND, BODY].some((spot) => spot.includes(a) && spot.includes(b));
@@ -457,7 +457,7 @@ export default function FxScreen() {
         }
       } else if (command.kind === 'on') {
         if (command.effect === 'art') setFaceProp(null);
-        if (command.effect === 'fireball') setBallColors(fireColors(command.color));
+        if (command.effect === 'fireball' || command.effect === 'headfire') setBallColors(fireColors(command.color));
         if (BODY.includes(command.effect) && command.source) setShirtSource(command.source);
         const ok = turnOn(command.effect);
         if (command.camera) setCamera(command.camera);
@@ -469,11 +469,11 @@ export default function FxScreen() {
         setOn((list) => list.filter((x) => x !== command.effect));
         showDid(`${name(command.effect)} off`);
       } else if (command.kind === 'throw') {
-        if (!on.includes('fireball')) {
+        if (!on.includes('fireball') && !on.includes('headfire')) {
           showDid('No fireball to throw yet');
           return;
         }
-        void throwFireball().then(() => setOn((list) => list.filter((x) => x !== 'fireball')));
+        void throwFireball().then(() => setOn((list) => list.filter((x) => x !== 'fireball' && x !== 'headfire')));
         showDid('Fireball thrown');
       } else if (command.kind === 'camera') {
         if (command.to === 'flip') flip();

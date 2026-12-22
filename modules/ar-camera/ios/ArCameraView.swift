@@ -107,9 +107,11 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   var fireColors = "" {
     didSet {
       guard fireColors != oldValue, running else { return }
-      if effects.contains("fireball") { swapEffects() } else { fire?.prepare(fireColors) }
+      if burning { swapEffects() } else { fire?.prepare(fireColors) }
     }
   }
+  // The fire is in the hand or on the head.
+  private var burning: Bool { effects.contains("fireball") || effects.contains("headfire") }
   private var fx: FaceHandFx?
   private var fire: Fireball?
   // The face effect being replaced: kept on (and moving) until the new one has its face drawn, so
@@ -266,7 +268,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   private func updateFire() {
     // Made ready as the camera opens: its pictures take a moment to load.
     if fire == nil { fire = Fireball(arView: arView) }
-    if effects.contains("fireball") {
+    if burning {
       fire?.light(fireColors)
     } else {
       fire?.putOut()
