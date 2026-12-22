@@ -102,8 +102,8 @@ final class Fireball {
 
   func lost() { place = nil }
 
-  // "Throw it": across the picture to high up on the other side, bursting there. High is the real
-  // world's, also when the phone is held sideways.
+  // "Throw it": high up on the hand's own side of the picture, bursting there. Never across to the
+  // other side: that is past the face. High is the real world's, also when the phone is held sideways.
   func launch() {
     // Just told to go out counts too: the app takes the fireball off as it throws it.
     guard let arView, stage == .ignite || stage == .hold || stage == .out, let from = place else { return }
@@ -114,7 +114,7 @@ final class Fireball {
     // How far the picture reaches along a direction.
     func reach(_ d: CGPoint) -> CGFloat { abs(d.x) * size.width + abs(d.y) * size.height }
     let fromMiddle = (screen.x - size.width / 2) * side.x + (screen.y - size.height / 2) * side.y
-    let high = reach(sky) * 0.3, over = reach(side) * (fromMiddle < 0 ? 0.24 : -0.24)
+    let high = reach(sky) * 0.3, over = reach(side) * (fromMiddle < 0 ? -0.2 : 0.2)
     let target = CGPoint(x: size.width / 2 + sky.x * high + side.x * over, y: size.height / 2 + sky.y * high + side.y * over)
     guard let ray = arView.ray(through: target) else { return }
     let distance = simd_distance(from, ray.origin)
@@ -331,7 +331,7 @@ final class Fireball {
       var table = [UInt8](repeating: 0, count: 256 * levels * 4)
       for h in 0..<256 {
         let x = Float(h) / 255
-        let e = min(1, x / 0.5)
+        let e = min(1, x / 0.6)
         let fire = e * e * (3 - 2 * e)
         for s in 0..<levels {
           let haze = Float(s) / Float(levels - 1) * 0.3 * (1 - fire)

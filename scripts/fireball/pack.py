@@ -4,8 +4,8 @@ import bpy, glob, json, sys
 import numpy as np
 
 src, dst = sys.argv[1], sys.argv[2]
-COLS, CELL = 12, 256
-LIGHT = dict(hold=4.4, fly=5.6, burst=3.8)  # how brightly each is exposed
+COLS, CELL = 12, 320
+LIGHT = dict(hold=0.8, fly=0.9, burst=0.55)  # how brightly each is exposed
 
 
 def read(kind, i):
@@ -39,7 +39,7 @@ CLIPS = [
     ('hold', clip('hold', 24, 36, 8), 1.80 / 0.36, (0.62 - 0.98) / 0.36),
     ('out', clip('hold', 68, 12), 1.80 / 0.36, (0.62 - 0.98) / 0.36),
     ('fly', clip('fly', 30, 24, 6), 1.80 / 0.30, (0.45 - 0.98) / 0.30),
-    ('burst', clip('burst', 0, 18), 1.90 / 0.27, (0.90 - 0.95) / 0.27),
+    ('burst', clip('burst', 3, 18), 1.90 / 0.27, (0.90 - 0.95) / 0.27),
 ]
 total = sum(len(c[1]) for c in CLIPS)
 rows = -(-total // COLS)

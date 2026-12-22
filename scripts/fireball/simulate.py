@@ -1,5 +1,5 @@
 """A small 3D fire simulation: hot gas that rises, swirls and burns away. Saves heat (T) and smoke (S)
-for each frame. usage: simulate.py hold|fly|burst GRID OUTDIR   (GRID 128 for the shipped fire)
+for each frame. usage: simulate.py hold|fly|burst GRID OUTDIR   (GRID 208 for the shipped fire)
 
 hold: lights, burns as a ball and goes out. fly: the same in a strong wind, for the trail. burst: the
 explosion. Per clip: z, r = where the ball is and its radius; buoy = how fast flames rise; cool = how
