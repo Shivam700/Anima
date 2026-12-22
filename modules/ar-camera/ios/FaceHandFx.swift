@@ -32,6 +32,10 @@ final class FaceHandFx {
 
   // Face
   private var faceRoot: AnchorEntity?
+  // What is worn on the face hangs from here, inside faceRoot. On the character it is moved to the
+  // face by hand (faceRoot stays at the world's origin, like FireAvatar's), otherwise it stays put
+  // and ARKit moves faceRoot.
+  private var faceMount = Entity()
   private var faceID: UUID?
   private let maskModel = ModelEntity()
   private let crown = ModelEntity()
@@ -239,21 +243,25 @@ final class FaceHandFx {
       faceID = anchor.identifier
       // On the character, the worn face moves with its head, which stays for a moment when the face
       // is lost; ARKit's own anchor would take the face off first and show the bare head.
-      let root = wearsAvatar ? AnchorEntity(world: anchor.transform) : AnchorEntity(anchor: anchor)
-      if showMask { root.addChild(maskModel) }
+      let root = wearsAvatar ? AnchorEntity(world: .zero) : AnchorEntity(anchor: anchor)
+      let mount = Entity()
+      root.addChild(mount)
+      if showMask { mount.addChild(maskModel) }
       if bareFace {
-        for hole in eyeHoles { root.addChild(hole) }
-        root.addChild(mouthHole)
+        for hole in eyeHoles { mount.addChild(hole) }
+        mount.addChild(mouthHole)
       }
-      if bareFace { root.addChild(faceWindow) }
+      if bareFace { mount.addChild(faceWindow) }
       if showFire {
-        root.addChild(crown)
-        if #available(iOS 18.0, *) { root.addChild(Self.makeHeadFlames()) }
+        mount.addChild(crown)
+        if #available(iOS 18.0, *) { mount.addChild(Self.makeHeadFlames()) }
       }
       arView.scene.addAnchor(root)
       faceRoot = root
+      faceMount = mount
+      if wearsAvatar { mount.transform = Transform(matrix: anchor.transform) }
     }
-    if wearsAvatar, anchor.isTracked { faceRoot?.transform = Transform(matrix: anchor.transform) }
+    if wearsAvatar, anchor.isTracked { faceMount.transform = Transform(matrix: anchor.transform) }
     if bareFace { placeHoles(anchor) }
     if bareFace {
       let geometry = anchor.geometry
@@ -807,13 +815,13 @@ final class FaceHandFx {
     let now = CACurrentMediaTime()
     guard now - lastHandSeen > 0.35 else { return }
     // A prop picture is only ever in the hand: it goes away with the hand (the fireball waits by the face).
-    guard !holdingProp, let root = faceRoot, now - lastFaceSeen < 0.5 else {
+    guard !holdingProp, faceRoot != nil, now - lastFaceSeen < 0.5 else {
       ball.isEnabled = false
       return
     }
     // The face's right side, at cheek height, a little in front (appears to the right on screen).
     let bob = Float(sin(now * 3)) * 0.008
-    let target = root.convert(position: [-0.14, -0.02 + bob, 0.05], to: nil)
+    let target = faceMount.convert(position: [-0.14, -0.02 + bob, 0.05], to: nil)
     if ball.isEnabled, let old = ballPosition, simd_distance(old, target) < 0.4 {
       ballPosition = old + (target - old) * 0.2
     } else {
