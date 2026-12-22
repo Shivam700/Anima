@@ -1,3 +1,15 @@
+# Anima
+
+**Anima** is a group project.
+
+**My part:**
+- **AR camera:** tap to place a plane in the sky that stays pinned in place as you move ([commit](https://github.com/Shivam700/Anima/commit/a038e8e))
+- **Live FX:** voice-controlled AR effects, props, an art suit and an optional AI suit ([commit](https://github.com/Shivam700/Anima/commit/46de677))
+
+The original project is at [jamiepark92-alt/Anima](https://github.com/jamiepark92-alt/Anima).
+
+---
+
 # Welcome to your Expo app 👋
 
 This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).

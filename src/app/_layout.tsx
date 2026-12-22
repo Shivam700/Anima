@@ -1,14 +1,15 @@
 import { useFonts } from 'expo-font';
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { Appearance } from 'react-native';
+import { Appearance, Platform } from 'react-native';
 
 import { Colors, DisplayFont } from '@/constants/theme';
 import { StudioProvider } from '@/state/studio';
 
 // The app is dark throughout: iOS draws its own parts (glass, keyboards, alerts, menus) dark too,
-// whatever the phone's setting.
-Appearance.setColorScheme('dark');
+// whatever the phone's setting. React Native Web has no setColorScheme, and calling it stops the
+// web version from starting.
+if (Platform.OS !== 'web') Appearance.setColorScheme('dark');
 
 const theme = {
   ...DarkTheme,
