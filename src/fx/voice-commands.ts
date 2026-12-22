@@ -40,11 +40,17 @@ const heard = (phrase: string) =>
     .replace(/\bfirewalls?\b/g, 'fireball');
 
 // The gold 3D character comes on only when it is asked for in full.
-const CHARACTER = /\b(fire|flame|gold|golden|3 ?d) (character|figure|man|person|avatar)\b|\bavatar\b|\bmidianga\b/;
+const CHARACTER = /\b(fire|flame|gold|golden) (character|figure|man|person|avatar)\b|\bmidianga\b/;
+// Plum, the furry head: by name (and what recognition writes for it), or "an avatar".
+const PLUM = /\b(plum|plums|plumb|plump|plume)\b|\bavatars?\b|\b(furry|fluffy|3 ?d) (head|face|character|creature|animal|friend|one)\b/;
+
+// Asked for without a verb the list above has: "I want an avatar", "can I be Plum", or just "Plum".
+const ASKS_PLUM = new RegExp(`^(?:(?:i want|i'd like|i would like|let me|can i|make|be|become)\\b.*?)?(?:an? |the )?(?:${PLUM.source})[.!?]?$`, 'i');
 
 export function effectIn(phrase: string): FxEffect | null {
   const p = heard(phrase);
   if (CHARACTER.test(p)) return 'avatar';
+  if (PLUM.test(p)) return 'plum';
   // "Make his body art", "put an art suit on him", "turn my clothes into fire".
   if (new RegExp(`\\b${SUIT}\\b`).test(p)) return 'suit';
   if (/\b(t-?shirts?|t shirts?|tshirts?|shirts?|chest|tee)\b/.test(p)) return 'shirt';
@@ -230,7 +236,7 @@ function parseWake(phrase: string, names: string[]): VoiceCommand | null {
   // Shiv's mask (the fire mask, from his camera) is never one of the user's props.
   const shiv = /\bshiv/.test(p);
   const index = shiv ? undefined : propNumberIn(p);
-  const name = shiv || (CHARACTER.test(p) && !exactPropName(p, names)) ? undefined : (propNameIn(p, names) ?? maskProp(p, names));
+  const name = shiv || ((CHARACTER.test(p) || PLUM.test(p)) && !exactPropName(p, names)) ? undefined : (propNameIn(p, names) ?? maskProp(p, names));
   if (index || (name && !otherColorFireball(p, name))) return named(name, p, index);
   const effect = effectIn(p);
   if (effect) return OFF_VERB.test(p) || /\b(off|stop|no more)\b/.test(p) ? { kind: 'off', effect } : on(effect, p);
@@ -249,7 +255,7 @@ function parseVerb(phrase: string, names: string[]): VoiceCommand | null {
   // Shiv's mask (the fire mask, from his camera) is never one of the user's props.
   const shiv = /\bshiv/.test(p);
   const index = shiv ? undefined : propNumberIn(p);
-  const name = shiv || (CHARACTER.test(p) && !exactPropName(p, names)) ? undefined : (propNameIn(p, names) ?? maskProp(p, names));
+  const name = shiv || ((CHARACTER.test(p) || PLUM.test(p)) && !exactPropName(p, names)) ? undefined : (propNameIn(p, names) ?? maskProp(p, names));
   if (index || (name && !otherColorFireball(p, name))) return named(name, p, index);
   const effect = effectIn(p);
   if (!effect) return null;
@@ -284,7 +290,7 @@ export function findCommands(transcript: string, from: number, settled = false, 
     // unless it already ends with where the effect goes.
     const early = end === text.length && !settled;
     // A prop's name on its own ("my flame man") is a whole command once the speaker pauses.
-    const sayingName = !early && (propNameIn(words, names, false) !== undefined || describedFireProp(words, names));
+    const sayingName = !early && (propNameIn(words, names, false) !== undefined || describedFireProp(words, names) || ASKS_PLUM.test(words));
     if ((early || start.bare) && !COMPLETE.test(words) && !sayingName) return;
     const command = start.wake ? parseWake(words, names) : parseVerb(words, names);
     // "make my T-shirt…" / "make his body…" may go on to say what with ("…hot", "…an art").

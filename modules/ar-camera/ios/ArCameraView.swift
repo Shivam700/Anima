@@ -117,6 +117,8 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   private var outgoing: FaceHandFx?
   // The "avatar" effect: the rigged 3D fire character moving with the person.
   private var avatar: FireAvatar?
+  // The "plum" effect: Plum's furry head worn over the person's.
+  private var plum: PlumHead?
   // Which AR configuration is running, so a change of effects that needs another one restarts it.
   private var configKind = ""
   private func configName(_ config: ARConfiguration) -> String { String(describing: type(of: config)) }
@@ -177,6 +179,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       self?.outgoing?.tick()
       self?.fire?.tick(event.deltaTime)
       self?.avatar?.tick()
+      self?.plum?.tick()
     }
 
     // Every frame: show it as usual, and hand it to the recorder while one is running.
@@ -271,10 +274,22 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     }
   }
 
+  // Plum's head follows ARKit's face, which only the front camera has.
+  private func updatePlum() {
+    if rear {
+      plum?.remove()
+      plum = nil
+      return
+    }
+    if plum == nil { plum = PlumHead(arView: arView) }
+    plum?.show(effects.contains("plum"))
+  }
+
   func throwFireball() { fire?.launch(clearOf: fx?.face ?? outgoing?.face) }
 
   private func swapEffects() {
     updateFire()
+    updatePlum()
     let old = fx
     let next = FaceHandFx(arView: arView, effects: effects.filter { $0 != "shirt" }, art: art, shirtArt: shirtArt, prop: prop, fireColors: fireColors, fire: fire, rear: rear)
     fx = next
@@ -324,6 +339,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       clear()
       let config = effectsConfig()
       updateFire()
+      updatePlum()
       fx = FaceHandFx(arView: arView, effects: effects.filter { $0 != "shirt" }, art: art, shirtArt: shirtArt, prop: prop, fireColors: fireColors, fire: fire, rear: rear)
       suit = makeSuit()
       suitKind = effects.contains("suit") ? "suit" : (effects.contains("shirt") ? "shirt" : "")
@@ -356,6 +372,8 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     fire = nil
     avatar?.remove()
     avatar = nil
+    plum?.remove()
+    plum = nil
     configKind = ""
     suit = nil
     statsTimer?.invalidate()
@@ -388,6 +406,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
         "suit": self.suit?.state ?? "",
         "recorder": self.recorderProblem,
         "avatar": self.avatar.map { "\($0.status), \($0.poses) poses" } ?? "",
+        "plum": self.plum?.status ?? "",
       ])
       fx.resetCounts()
       self.suit?.resetCounts()
@@ -525,6 +544,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
         fx?.update(face: face)
         outgoing?.update(face: face)
         avatar?.update(face: face)
+        plum?.update(face: face, light: arView.session.currentFrame?.lightEstimate)
       } else if let body = anchor as? ARBodyAnchor {
         avatar?.update(body: body)
       }

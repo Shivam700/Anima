@@ -38,7 +38,7 @@ const EFFECTS: { id: FxEffect; label: string; hint: string }[] = [
   { id: 'suit', label: 'Art suit', hint: 'Step back so the body shows' },
 ];
 // Worn on the face / held in the hand: one of each at a time.
-const LABELS: Record<FxEffect, string> = { mask: 'Fire mask', fireball: 'Fireball', shirt: 'Shirt', suit: 'Art suit', art: 'Your art', prop: 'Your prop', avatar: 'Fire character' };
+const LABELS: Record<FxEffect, string> = { mask: 'Fire mask', fireball: 'Fireball', shirt: 'Shirt', suit: 'Art suit', art: 'Your art', prop: 'Your prop', avatar: 'Fire character', plum: 'Plum' };
 const FACE: FxEffect[] = ['mask', 'art'];
 const HAND: FxEffect[] = ['fireball', 'prop'];
 const BODY: FxEffect[] = ['suit'];

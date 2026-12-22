@@ -42,6 +42,9 @@ the Camera tab's top left.
   - **The avatar:** `FireAvatar.swift` drives the rigged USDZ (`assets/fire-figure.usdz`, Mixamo
     skeleton) with the solver in `AvatarRig.swift`. Joints come from Vision body pose on the
     front camera, and from ARKit body anchors on the back camera.
+  - **Plum's head:** `PlumHead.swift` wears `assets/plum-head.usdz` (made by `scripts/plum/build.py`)
+    over the person's head and moves its mouth, eyes and ears with ARKit's face. Say "give me an
+    avatar" or "Plum".
   - **Faces worn on the face:** `FaceHandFx.swift` maps a picture onto the live ARKit face mesh,
     with its eyes lined up to the real eyes. This is Shiv's fire-mask technique, also used for
     props worn as masks. `ArtMask.swift` cuts the picture out and finds its eyes with Vision.

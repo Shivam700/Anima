@@ -113,6 +113,9 @@ export default function CameraScreen() {
   const [onboarded, setOnboarded] = useState(readOnboarded);
   // The 3D fire character on the body.
   const [characterOn, setCharacterOn] = useState(false);
+  // Plum's furry head over the person's own. One thing on the head at a time: anything else worn
+  // there takes it off.
+  const [plumOn, setPlumOn] = useState(false);
   // What is worn on the face, by voice: the fire character's face (the painting's), Shiv's fire mask
   // (Live FX's "mask"), one of the props, or nothing.
   const [face, setFace] = useState<'fire' | 'shiv' | 'prop' | 'bare'>('bare');
@@ -223,6 +226,7 @@ export default function CameraScreen() {
   async function wear(uri: string) {
     if (__DEV__) console.log(`[voice] wearing ${propLabel(uri)}`);
     setFaceProp({ uri: await saveArt(uri, 'fx-props'), source: uri });
+    setPlumOn(false);
     setFace('prop');
     setStatus(`${propLabel(uri)} on your face.`);
   }
@@ -234,10 +238,11 @@ export default function CameraScreen() {
     if (face === 'shiv') list.push('mask');
     else if (face === 'prop' ? faceProp : face === 'fire' && fire) list.push('art');
     if (characterOn) list.push('avatar');
+    if (plumOn) list.push('plum');
     if (heldUri) list.push('prop');
     else if (fireball) list.push('fireball');
     return list;
-  }, [characterOn, face, faceProp, fire, heldUri, fireball]);
+  }, [characterOn, plumOn, face, faceProp, fire, heldUri, fireball]);
 
   // Remember that the first-time prompt is done.
   function endPrompt() {
@@ -383,7 +388,10 @@ export default function CameraScreen() {
   // One voice command. Everything comes off the same way: "remove / take off / get rid of …".
   async function obey(command: VoiceCommand, said: string) {
     if (command.kind === 'camera') {
-      setCamera((c) => (command.to === 'flip' ? (c === 'front' ? 'back' : 'front') : command.to));
+      const to = command.to === 'flip' ? (camera === 'front' ? 'back' : 'front') : command.to;
+      setCamera(to);
+      // Plum needs the front camera's face tracking, and is there again on the way back.
+      if (plumOn && to === 'back') setStatus('Plum waits on the selfie camera.');
       return;
     }
     if (command.kind === 'throw') {
@@ -408,7 +416,15 @@ export default function CameraScreen() {
     if (command.kind === 'on') {
       if (command.camera) setCamera(command.camera);
       endPrompt();
-      if (command.effect === 'avatar') {
+      if (command.effect === 'plum') {
+        // It follows the front camera's face tracking.
+        setCamera('front');
+        setCharacterOn(false);
+        setFace('bare');
+        setPlumOn(true);
+        setStatus('You’re Plum.');
+      } else if (command.effect === 'avatar') {
+        setPlumOn(false);
         setCharacterOn(true);
         setFace('fire');
         setFireball(false);
@@ -431,6 +447,7 @@ export default function CameraScreen() {
         }
       } else if (command.effect === 'mask' && /\bshiv/i.test(said)) {
         // Shiv's fire mask only when he is named.
+        setPlumOn(false);
         setFace('shiv');
         setStatus('Shiv’s fire mask is on.');
       } else if (command.effect === 'mask' && /\bmasks?\b/i.test(said) && props.length) {
@@ -443,6 +460,7 @@ export default function CameraScreen() {
       } else if (command.effect === 'mask' && /\bmasks?\b/i.test(said)) {
         setStatus('No mask in your props yet: add one on the Collection tab.');
       } else if (command.effect === 'mask') {
+        setPlumOn(false);
         setFace('fire');
         setStatus('Fire face on.');
       } else if (command.effect === 'suit' || command.effect === 'shirt') {
@@ -455,7 +473,10 @@ export default function CameraScreen() {
     }
     // Off.
     if (command.effect === 'suit' || command.effect === 'shirt') return;
-    if (command.effect === 'avatar') {
+    if (command.effect === 'plum') {
+      setPlumOn(false);
+      setStatus('Plum off.');
+    } else if (command.effect === 'avatar') {
       setCharacterOn(false);
       setFace('bare');
       setStatus('Fire character off.');
@@ -476,6 +497,7 @@ export default function CameraScreen() {
       setStatus(meant ? `${propLabel(meant)} off.` : 'Prop off.');
     } else {
       // "Remove the mask": whatever is on the face comes off, and the person's own face shows.
+      setPlumOn(false);
       setFace('bare');
       setStatus('Mask off.');
     }

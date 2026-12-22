@@ -1,6 +1,9 @@
-"""Builds Plum: a skinned mesh with shell fur, for the app (USDZ) and for the preview page (JSON).
+"""Builds Plum: a skinned mesh with shell fur, for the app (USDZ) and for a preview page (JSON).
 
-    python build.py <out folder>
+    pip install numpy scipy pillow scikit-image fast_simplification xatlas usd-core
+    python build.py <out folder> [head] [body]
+
+The app wears the head: copy <out folder>/plum-head.usdz to modules/ar-camera/ios/assets.
 
 Fur is drawn as SHELLS copies of the skin, each a little further out. All of them wear the same
 picture of hair heights, and each cuts away the hairs shorter than its own height, so no special
@@ -55,7 +58,7 @@ def surface(f, lo, hi, step, faces):
     v, t, _, _ = marching_cubes(vol, 0)
     v = v.astype(np.float32) * step + np.array(lo, np.float32)
     t = t[:, ::-1].astype(np.uint32)
-    v, t = fast_simplification.simplify(v, t.astype(np.int32), target_count=faces, agg=3)
+    v, t = fast_simplification.simplify(v, t.astype(np.int32), target_count=faces, agg=7)
     # Marching cubes' winding depends on the field's sign: make it face outwards.
     a, b, c = (v[t[:, i]] for i in range(3))
     if (np.cross(b - a, c - a) * S.gradient(f, (a + b + c) / 3)).sum() < 0:
@@ -265,14 +268,14 @@ LID_REST = np.radians(140)  # which way the open lid's dome points, up from stra
 
 
 def head_parts(out):
-    p, t = surface(S.head, (-32, -17, -17), (32, 29, 19), 0.3, 15000)
+    p, t = surface(S.head, (-32, -17, -17), (32, 29, 19), 0.3, 11000)
     n = S.gradient(S.head, p)
     length, lie = S.head_fur(p, n)
     pieces = [(p, n, t, length, lie, head_weights(p))]
     eyes = []
     for side, s in (('L', 1), ('R', -1)):
         c = S.EYE * [s, 1, 1]
-        lp, ln, lt, _ = ball([0, 0, 0], [S.EYE_R + 0.22] * 3, 36, 32, keep=lambda d: d[:, 1] > 0)
+        lp, ln, lt, _ = ball([0, 0, 0], [S.EYE_R + 0.22] * 3, 28, 24, keep=lambda d: d[:, 1] > 0)
         back_by = LID_REST - np.pi / 2
         tilt = np.array([[1, 0, 0], [0, np.cos(back_by), np.sin(back_by)], [0, -np.sin(back_by), np.cos(back_by)]])
         lp, ln = (lp @ tilt.T + c).astype(np.float32), (ln @ tilt.T).astype(np.float32)
@@ -340,6 +343,109 @@ def write_json(parts, joints, path):
              tri=pack(p['tri'], '<u4'), ji=pack(p['ji'], '<u2'), jw=pack(p['jw'], '<f4')) for p in parts])))
 
 
+def write_usdz(parts, joints, path, textures):
+    """One mesh, one skeleton, one material per layer of fur. PlumHead.swift tells the layers apart by
+    their opacity threshold."""
+    from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, UsdSkel, UsdUtils, Vt
+    work = path.parent / (path.stem + '-usd')
+    work.mkdir(exist_ok=True)
+    for name in textures:
+        (work / name).write_bytes((path.parent / name).read_bytes())
+    file = work / (path.stem + '.usdc')
+    file.unlink(missing_ok=True)
+    stage = Usd.Stage.CreateNew(str(file))
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.y)
+    UsdGeom.SetStageMetersPerUnit(stage, 1.0)
+    root = UsdSkel.Root.Define(stage, '/Plum')
+    stage.SetDefaultPrim(root.GetPrim())
+
+    at = {n: np.array(c, float) / 100 for n, _, c in joints}
+    parent = {n: q for n, q, _ in joints}
+    full = lambda n: f'{full(parent[n])}/{n}' if parent[n] else n
+    names = [full(n) for n, _, _ in joints]
+    move = lambda v: Gf.Matrix4d().SetTranslate(Gf.Vec3d(*map(float, v)))
+    step = [at[n] - (at[q] if q else 0) for n, q, _ in joints]
+    skeleton = UsdSkel.Skeleton.Define(stage, '/Plum/Skeleton')
+    skeleton.CreateJointsAttr(names)
+    skeleton.CreateBindTransformsAttr(Vt.Matrix4dArray([move(at[n]) for n, _, _ in joints]))
+    skeleton.CreateRestTransformsAttr(Vt.Matrix4dArray([move(v) for v in step]))
+    # A still pose, so that every reader treats the mesh as an animated one.
+    pose = UsdSkel.Animation.Define(stage, '/Plum/Skeleton/Rest')
+    pose.CreateJointsAttr(names)
+    pose.CreateTranslationsAttr(Vt.Vec3fArray([Gf.Vec3f(*map(float, v)) for v in step]))
+    pose.CreateRotationsAttr(Vt.QuatfArray([Gf.Quatf(1)] * len(names)))
+    pose.CreateScalesAttr(Vt.Vec3hArray([Gf.Vec3h(1)] * len(names)))
+    UsdSkel.BindingAPI.Apply(skeleton.GetPrim()).CreateAnimationSourceRel().SetTargets([pose.GetPath()])
+
+    cat = lambda k: np.concatenate([p[k] for p in parts])
+    base = np.cumsum([0] + [len(p['pos']) for p in parts])
+    tri = np.concatenate([p['tri'] + b for p, b in zip(parts, base)]).astype(np.int32)
+    mesh = UsdGeom.Mesh.Define(stage, '/Plum/Mesh')
+    pos = (cat('pos') / 100).astype(np.float32)
+    mesh.CreatePointsAttr(Vt.Vec3fArray.FromNumpy(pos))
+    mesh.CreateExtentAttr(Vt.Vec3fArray.FromNumpy(np.stack([pos.min(0), pos.max(0)])))
+    mesh.CreateFaceVertexCountsAttr(Vt.IntArray.FromNumpy(np.full(len(tri), 3, np.int32)))
+    mesh.CreateFaceVertexIndicesAttr(Vt.IntArray.FromNumpy(tri.reshape(-1)))
+    mesh.CreateSubdivisionSchemeAttr('none')
+    mesh.CreateNormalsAttr(Vt.Vec3fArray.FromNumpy(cat('nrm').astype(np.float32)))
+    mesh.SetNormalsInterpolation('vertex')
+    st = cat('uv').astype(np.float32)
+    st[:, 1] = 1 - st[:, 1]  # USD counts picture rows from the bottom
+    UsdGeom.PrimvarsAPI(mesh).CreatePrimvar('st', Sdf.ValueTypeNames.TexCoord2fArray, 'vertex').Set(Vt.Vec2fArray.FromNumpy(st))
+    bind = UsdSkel.BindingAPI.Apply(mesh.GetPrim())
+    bind.CreateJointIndicesPrimvar(False, 4).Set(Vt.IntArray.FromNumpy(cat('ji').astype(np.int32).reshape(-1)))
+    bind.CreateJointWeightsPrimvar(False, 4).Set(Vt.FloatArray.FromNumpy(cat('jw').astype(np.float32).reshape(-1)))
+    bind.CreateGeomBindTransformAttr(Gf.Matrix4d(1))
+    bind.CreateSkeletonRel().SetTargets([skeleton.GetPath()])
+
+    def material(name, color, roughness, hair=None, cut=0.0):
+        m = UsdShade.Material.Define(stage, f'/Plum/Materials/{name}')
+        s = UsdShade.Shader.Define(stage, f'{m.GetPath()}/Surface')
+        s.CreateIdAttr('UsdPreviewSurface')
+        s.CreateInput('roughness', Sdf.ValueTypeNames.Float).Set(roughness)
+        s.CreateInput('metallic', Sdf.ValueTypeNames.Float).Set(0.0)
+        uv = UsdShade.Shader.Define(stage, f'{m.GetPath()}/UV')
+        uv.CreateIdAttr('UsdPrimvarReader_float2')
+        uv.CreateInput('varname', Sdf.ValueTypeNames.String).Set('st')
+        uv.CreateOutput('result', Sdf.ValueTypeNames.Float2)
+
+        def picture(kind, file, space, output, type_):
+            t = UsdShade.Shader.Define(stage, f'{m.GetPath()}/{kind}')
+            t.CreateIdAttr('UsdUVTexture')
+            t.CreateInput('file', Sdf.ValueTypeNames.Asset).Set('./' + file)
+            t.CreateInput('sourceColorSpace', Sdf.ValueTypeNames.Token).Set(space)
+            t.CreateInput('wrapS', Sdf.ValueTypeNames.Token).Set('clamp')
+            t.CreateInput('wrapT', Sdf.ValueTypeNames.Token).Set('clamp')
+            t.CreateInput('st', Sdf.ValueTypeNames.Float2).ConnectToSource(uv.ConnectableAPI(), 'result')
+            t.CreateOutput(output, type_)
+            return t.ConnectableAPI(), output
+
+        s.CreateInput('diffuseColor', Sdf.ValueTypeNames.Color3f).ConnectToSource(*picture('Color', color, 'sRGB', 'rgb', Sdf.ValueTypeNames.Float3))
+        if hair:
+            s.CreateInput('opacity', Sdf.ValueTypeNames.Float).ConnectToSource(*picture('Hair', hair, 'raw', 'r', Sdf.ValueTypeNames.Float))
+            s.CreateInput('opacityThreshold', Sdf.ValueTypeNames.Float).Set(cut)
+        m.CreateSurfaceOutput().ConnectToSource(s.ConnectableAPI(), 'surface')
+        return m
+
+    first = 0
+    for p in parts:
+        for i, g in enumerate(p['groups']):
+            label = f"{p['name']}_{i:02d}"
+            if p['name'] == 'eyes':
+                m = material(label, 'eyes-color.png', 0.08)
+            elif p['name'] == 'trim':
+                m = material(label, 'trim-color.png', 0.3)
+            else:
+                m = material(label, f"{p['name']}-color.jpg", 1.0, f"{p['name']}-hair.png" if i else None, max(0.06, g['h'] * 0.98))
+            faces = np.arange(first + g['start'] // 3, first + (g['start'] + g['count']) // 3, dtype=np.int32)
+            sub = UsdGeom.Subset.CreateGeomSubset(mesh, label, 'face', Vt.IntArray.FromNumpy(faces), 'materialBind', 'partition')
+            UsdShade.MaterialBindingAPI.Apply(sub.GetPrim()).Bind(m)
+        first += len(p['tri'])
+    stage.GetRootLayer().Save()
+    path.unlink(missing_ok=True)
+    assert UsdUtils.CreateNewUsdzPackage(str(file), str(path)), 'the USDZ could not be packed'
+
+
 if __name__ == '__main__':
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
@@ -347,6 +453,8 @@ if __name__ == '__main__':
     eye_picture().save(out / 'eyes-color.png')
     trim_picture().save(out / 'trim-color.png')
     if 'head' in which:
-        write_json(head_parts(out), HEAD_JOINTS, out / 'head.json')
+        parts = head_parts(out)
+        write_json(parts, HEAD_JOINTS, out / 'head.json')
+        write_usdz(parts, HEAD_JOINTS, out / 'plum-head.usdz', ['head-color.jpg', 'head-hair.png', 'eyes-color.png', 'trim-color.png'])
     if 'body' in which:
         write_json(body_parts(out), BODY_JOINTS, out / 'body.json')

@@ -111,6 +111,7 @@ On a fresh clone, run `npx expo start` once before the type check. It creates `e
 ## Where things are
 
 - `src/app`: screens, and the API routes in `src/app/api`
+- `scripts/plum`: makes Plum, the furry head worn by voice ("give me an avatar", "take off the avatar")
 - `src/ar`, `src/fx`: AR camera, avatar camera and Live FX code that talks to the Swift module
 - `src/props`: turning props into 3D
 - `modules/ar-camera`: the Swift module
