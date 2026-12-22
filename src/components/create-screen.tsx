@@ -360,13 +360,32 @@ export default function CreateScreen() {
     };
   }, [props]);
 
-  // The three dots on a prop: Delete.
+  // The person's own name for a prop, which voice then knows it by.
+  function renameProp(uri: string) {
+    Alert.prompt(
+      'Name this prop',
+      'Then say it on the camera: “put my sword on my shoulder”.',
+      (text) => {
+        const name = text.toLowerCase().replace(/[^\p{L}\p{N}' -]/gu, ' ').replace(/\s+/g, ' ').trim();
+        if (!name) return;
+        setNames((current) => ({ ...current, [uri]: name }));
+        saveArt(uri, 'fx-props', name).catch(() => setStatus('That name could not be saved. Try again.'));
+      },
+      'plain-text',
+      names[uri] ?? '',
+    );
+  }
+
+  // The three dots on a prop: Rename, Delete.
   function propMenu(uri: string, label: string) {
     const title = label.replace(/\b\w/g, (c) => c.toUpperCase());
     if (Platform.OS === 'ios') {
       ActionSheetIOS.showActionSheetWithOptions(
-        { title, options: ['Delete', 'Cancel'], destructiveButtonIndex: 0, cancelButtonIndex: 1, userInterfaceStyle: 'dark' },
-        (index) => index === 0 && removeProp(uri),
+        { title, options: ['Rename', 'Delete', 'Cancel'], destructiveButtonIndex: 1, cancelButtonIndex: 2, userInterfaceStyle: 'dark' },
+        (index) => {
+          if (index === 0) renameProp(uri);
+          else if (index === 1) removeProp(uri);
+        },
       );
     } else {
       Alert.alert(title, undefined, [

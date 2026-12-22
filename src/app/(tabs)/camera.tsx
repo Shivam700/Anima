@@ -562,6 +562,15 @@ export default function CameraScreen() {
       setStatus('');
       return;
     }
+    if (command.kind === 'name') {
+      // This one: the prop just asked for, else the newest.
+      const uri = command.index ? props[command.index - 1] : (it()?.what.source || props.at(-1));
+      if (!uri) return setStatus(props.length ? 'No prop by that number.' : 'No props yet: add one on the Collection tab.');
+      await saveArt(uri, 'fx-props', command.name);
+      setPropNames((current) => props.map((p, j) => (p === uri ? command.name : (current[j] ?? ''))));
+      setStatus(`Named “${command.name}”. Say “put my ${command.name} on my shoulder”.`);
+      return;
+    }
     if (command.kind === 'pin' || command.kind === 'move' || command.kind === 'unpin' || command.kind === 'swap' || command.kind === 'size' || command.kind === 'color') {
       await dress(command);
       return;
