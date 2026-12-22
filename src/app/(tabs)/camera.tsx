@@ -26,11 +26,11 @@ import { ThemedText } from '@/components/themed-text';
 import { Colors, DisplayFont, Spacing, TabBarSpace } from '@/constants/theme';
 import { fireColors } from '@/fx/fire-colors';
 import { useFxScene } from '@/fx/fx-scene';
-import { listSavedArt, namesOf, saveArt } from '@/fx/saved-art';
+import { namesOf, saveArt } from '@/fx/saved-art';
 import { carryUsed, findCommands, hasWake, type VoiceCommand } from '@/fx/voice-commands';
 import { makeId, newPanel, useStudio } from '@/state/studio';
 import { extractFrames } from '@/video/frames';
-import type { BodyTracker, FxEffect } from '../../../modules/ar-camera';
+import type { FxEffect } from '../../../modules/ar-camera';
 
 // Clips are capped at 15 seconds; the timer counts down to show what's left.
 const MAX_SECONDS = 15;
@@ -47,7 +47,7 @@ const SHUTTER_ORB = require('@/assets/images/orb/shutter-orb.png');
 
 // The fire character. On the camera it is worn with Shiv's AR effects:
 // - 'avatar': the rigged 3D character (modules/ar-camera/ios/assets/fire-figure.usdz) whose bones
-//   follow the person's (ARKit body tracking on the back camera, Vision body pose on the front),
+//   follow the person's (ARKit body tracking on the back camera, Vision 3D pose on the front),
 //   stretched to their own height and limb lengths.
 // - 'art': its face wrapped onto ARKit's live face mesh, which moves with every expression (a smile
 //   is the character smiling); eye holes let the person's own eyes, blinks and glances show.
@@ -119,12 +119,7 @@ export default function CameraScreen() {
   const [face, setFace] = useState<'fire' | 'shiv' | 'prop' | 'bare'>('fire');
   // The prop worn on the face: its saved copy (what the camera reads), the picture it came from.
   const [faceProp, setFaceProp] = useState<{ uri: string; source: string } | null>(null);
-  // The painted body, by voice ("paint me"): brushstrokes from this painting cover the person's clothes
-  // instead of the fire character, and their own face, hair and hands show. null = off.
-  const [strokesArt, setStrokesArt] = useState<string | null>(null);
   const [camera, setCamera] = useState<'front' | 'back'>('front');
-  // Who follows the body on the front camera, by voice ("switch the tracker"), to compare the two.
-  const [bodyTracker, setBodyTracker] = useState<BodyTracker>('mediapipe');
   const [heldProp, setHeldProp] = useState<string | null>(null);
   const [heldUri, setHeldUri] = useState('');
   // The fireball in the hand, asked for by voice, and its colours. One thing in the hand at a time.
@@ -240,14 +235,12 @@ export default function CameraScreen() {
     if (fireOn) {
       if (face === 'shiv') list.push('mask');
       else if (face === 'prop' ? faceProp : face === 'fire' && fire) list.push('art');
-      // Not before its own face can be worn with it, or its bare head would show first.
-      if (strokesArt) list.push('strokes');
-      else if (face !== 'fire' || fire) list.push('avatar');
+      list.push('avatar');
     }
     if (heldUri) list.push('prop');
     else if (fireball) list.push('fireball');
     return list;
-  }, [fireOn, face, faceProp, fire, heldUri, fireball, strokesArt]);
+  }, [fireOn, face, faceProp, fire, heldUri, fireball]);
 
   // Put the fire figure on, and remember that the first-time prompt is done.
   function maskOn() {
@@ -276,8 +269,8 @@ export default function CameraScreen() {
           if (waiting.current) readCommands(waiting.current.text, true);
           transcript.current = { segment, used: 0, text: '' };
         }
-        // The recognizer may have rewritten the words already used ("Paint me" becomes "Oh give me a
-        // fireball"): find where the new ones start, or a command would be cut in half.
+        // The recognizer may have rewritten the words already used ("Give me fire" becomes "Oh give
+        // me a fireball"): find where the new ones start, or a command would be cut in half.
         const t = transcript.current;
         t.used = carryUsed(t.text, t.used, text);
         t.text = text;
@@ -300,8 +293,6 @@ export default function CameraScreen() {
     heldUri || undefined,
     camera,
     ballColors,
-    strokesArt ?? '',
-    bodyTracker,
   );
 
   // Does what the new words in the transcript ask for. `settled`: the last phrase is finished.
@@ -340,9 +331,9 @@ export default function CameraScreen() {
   // the dev server's log, so a face that doesn't show can be traced.
   const fxArt = stats?.art ?? '';
   const fxMask = stats?.maskState ?? '';
-  const fxAvatar = [stats?.avatar, stats?.strokes].filter(Boolean).join(' | ');
+  const fxAvatar = stats?.avatar ?? '';
   useEffect(() => {
-    if (__DEV__ && (fxArt || fxMask || fxAvatar)) console.log(`[camera fx] face=${face} art=${fxArt} mask=${fxMask} avatar=${fxAvatar}`);
+    if (__DEV__ && (fxArt || fxMask)) console.log(`[camera fx] face=${face} art=${fxArt} mask=${fxMask} avatar=${fxAvatar}`);
   }, [face, fxArt, fxMask, fxAvatar]);
 
   // Holding a prop: ARKit is given a saved copy of the picture.
@@ -375,34 +366,6 @@ export default function CameraScreen() {
     return propNames[at] || `prop ${at + 1}`;
   }
 
-  // Covers the body in a painting: the prop named, else the newest artwork, else the fire painting.
-  async function paintBody(command: { name?: string; index?: number; source?: 'fire' | 'art' }) {
-    if (Number.parseInt(String(Platform.Version), 10) < 18) {
-      setStatus('The painted body needs iOS 18 or later.');
-      return;
-    }
-    const prop = propMeant(command);
-    if (command.index && !prop) {
-      setStatus('No prop by that number.');
-      return;
-    }
-    try {
-      const own = command.source === 'fire' ? undefined : (artworks.at(-1)?.uri ?? (await listSavedArt()).at(-1));
-      const uri = prop ? await saveArt(prop, 'fx-props') : own ? await saveArt(own) : (await Asset.loadAsync(FIRE_FIGURE))[0].localUri;
-      if (!uri) throw new Error('No picture.');
-      setStrokesArt(uri);
-      setFace('bare');
-      setStatus(prop ? `Painted with ${propLabel(prop)}.` : own ? 'Painted with your newest artwork.' : 'Painted with the fire painting.');
-    } catch {
-      setStatus('That painting could not be used. Try another.');
-    }
-  }
-  function unpaintBody() {
-    setStrokesArt(null);
-    setFace('fire');
-    setStatus('Paint off.');
-  }
-
   // One voice command. Everything comes off the same way: "remove / take off / get rid of …".
   async function obey(command: VoiceCommand, said: string) {
     if (command.kind === 'camera') {
@@ -420,12 +383,6 @@ export default function CameraScreen() {
       setStatus('');
       return;
     }
-    if (command.kind === 'tracker') {
-      const to = command.to === 'flip' ? (bodyTracker === 'apple' ? 'mediapipe' : 'apple') : command.to;
-      setBodyTracker(to);
-      setStatus(to === 'apple' ? 'Following you with Apple’s tracker.' : 'Following you with Google’s tracker.');
-      return;
-    }
     if (command.kind === 'action') {
       if (!recording) record();
       return;
@@ -440,9 +397,7 @@ export default function CameraScreen() {
       // hand, with or without the character.
       const first = !fireOn;
       if (first && command.effect !== 'fireball') maskOn();
-      if (command.effect === 'strokes' || command.effect === 'suit') {
-        await paintBody(command);
-      } else if (command.effect === 'fireball') {
+      if (command.effect === 'fireball') {
         if (command.unnamed) {
           setStatus('No prop by that name yet: add it on the Collection tab.');
           return;
@@ -477,16 +432,14 @@ export default function CameraScreen() {
         else setStatus('No mask in your props yet: add one on the Collection tab.');
       } else if (command.effect === 'mask' && !first && /\bmasks?\b/i.test(said)) {
         setStatus('No mask in your props yet: add one on the Collection tab.');
-      } else if (command.effect === 'mask' || command.effect === 'art') {
+      } else if (command.effect === 'mask' || command.effect === 'art' || command.effect === 'suit') {
         setFace('fire');
         if (!first) setStatus('Fire face on.');
       }
       return;
     }
     // Off.
-    if (strokesArt && (command.effect === 'strokes' || command.effect === 'suit')) {
-      unpaintBody();
-    } else if (command.effect === 'fireball') {
+    if (command.effect === 'fireball') {
       setFireball(false);
       // A saved fireball picture held in the hand is "the fireball" too.
       if (heldProp && /\bfire ?ball/i.test(propLabel(heldProp))) void hold(null);
