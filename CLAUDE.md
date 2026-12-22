@@ -43,8 +43,9 @@ the Camera tab's top left.
     front camera, and from ARKit body anchors on the back camera.
   - **The painted body** ("paint me"): `StrokeSuit.swift` covers the clothes from the neck down with
     brushstrokes in a painting's colours, moved every frame in Metal (`StrokeShader.swift`). It takes
-    the joints from any `BodyTracker` (`BodyTracking.swift`) and the person's outline from
-    `PersonOutline.swift`. The face, hair, hands and shoes stay real. Needs iOS 18.
+    the joints from any `BodyTracker` (`BodyTracking.swift`) and what is
+    clothes, skin, face and hair from `PersonOutline.swift` (MediaPipe's selfie model, `Wardrobe.swift`;
+    `PictureTurn.swift` keeps the picture upright by gravity). The face, hair, hands and shoes stay real. Needs iOS 18.
   - **Faces worn on the face:** `FaceHandFx.swift` maps a picture onto the live ARKit face mesh,
     with its eyes lined up to the real eyes. This is Shiv's fire-mask technique, also used for
     props worn as masks. `ArtMask.swift` cuts the picture out and finds its eyes with Vision.

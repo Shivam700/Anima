@@ -8,7 +8,8 @@ import simd
 // "strokes": the painted body. Thousands of brushstrokes in the painting's own colours cover the
 // person's clothes from the neck down and lick upward like flames. Their real face, hair, glasses,
 // hands and shoes stay.
-// - Where the body is comes from a BodyTracker; where the clothes are, from PersonOutline.
+// - Where the body is comes from a BodyTracker; where the clothes are, from PersonOutline. While
+//   the body is lost (very close, face out of the picture), the clothes alone keep the paint on.
 // - The strokes are one mesh the graphics chip rewrites every frame (StrokeShader), so any painting
 //   works with no 3D model to make for it.
 // The strokes are ordinary RealityKit objects with depth: a fireball or prop held in front of the
@@ -24,10 +25,11 @@ protocol StrokeWearing: AnyObject {
 @available(iOS 18.0, *)
 @MainActor
 final class StrokeSuit: StrokeWearing {
-  // The painting made ready: the picture, and the points of it that have paint.
+  // The painting made ready: the picture (four copies, dark to light), and the points of it that have paint.
   private struct Paint: @unchecked Sendable {
     let picture: CGImage
     let spots: [SIMD2<Float>]
+    let box: SIMD4<Float>  // around the spots: left, top, right, bottom
   }
   private struct Steps: @unchecked Sendable {
     let seed: MTLComputePipelineState
@@ -52,7 +54,7 @@ final class StrokeSuit: StrokeWearing {
   private var status = "loading"
   private var frames = 0, bodies = 0
 
-  nonisolated var report: String { MainActor.assumeIsolated { "strokes \(status), body in \(bodies)/\(frames) frames, \(outline.looks) outlines, \(outline.averageMs) ms each" } }
+  nonisolated var report: String { MainActor.assumeIsolated { "strokes \(status), body in \(bodies)/\(frames) frames, \(outline.looks) outlines, \(outline.averageMs) ms each, \(outline.source)" } }
 
   // art: file:// or data: URI of the painting; empty = the fire artwork.
   init?(arView: ARView, art: String) {
@@ -78,7 +80,9 @@ final class StrokeSuit: StrokeWearing {
 
   func update(frame: ARFrame) {
     guard let arView, mesh != nil else { return }
-    outline.update(frame: frame, view: arView)
+    let eye = arView.cameraTransform.translation
+    guard let rows = Self.toPicture(arView, eye: eye) else { return }
+    outline.update(frame: frame, view: arView, camera: .init(eye: eye, rows: rows, time: frame.timestamp))
   }
 
   // MARK: - Getting ready
@@ -122,6 +126,8 @@ final class StrokeSuit: StrokeWearing {
     encoder.setBuffer(tips, offset: 0, index: 1)
     encoder.setBuffer(spots, offset: 0, index: 2)
     encoder.setBytes(&count, length: MemoryLayout<Int32>.size, index: 3)
+    var box = paint.box
+    encoder.setBytes(&box, length: MemoryLayout<SIMD4<Float>>.size, index: 4)
     Self.run(steps.seed, encoder, n)
     encoder.endEncoding()
     work.commit()
@@ -158,13 +164,10 @@ final class StrokeSuit: StrokeWearing {
     ])
 
     let texture = try TextureResource(image: paint.picture, options: .init(semantic: .color))
-    var material = PhysicallyBasedMaterial()
-    material.baseColor = .init(tint: .white, texture: .init(texture))
-    // A little light of its own, so the painting keeps its colours in a dim room.
-    material.emissiveColor = .init(color: .white, texture: .init(texture))
-    material.emissiveIntensity = 0.35
-    material.roughness = 0.8
-    material.metallic = 0.0
+    // Its own colours, whatever the light in the room: the light and dark of the strokes are in the
+    // picture's four copies.
+    var material = UnlitMaterial(applyPostProcessToneMap: false)
+    material.color = .init(tint: .white, texture: .init(texture))
     material.faceCulling = .none
     root.addChild(ModelEntity(mesh: try MeshResource(from: mesh), materials: [material]))
 
@@ -213,17 +216,23 @@ final class StrokeSuit: StrokeWearing {
       head.scale = [0.072, 0.108, 0.085]
     }
 
-    let eye = arView.cameraTransform.translation
-    inputs[23] = SIMD4(eye, 0)
+    let camera = arView.cameraTransform.matrix.columns
+    inputs[23] = SIMD4(camera.3.x, camera.3.y, camera.3.z, 0)
+    inputs[31] = -SIMD4(camera.2.x, camera.2.y, camera.2.z, 0)
+    inputs[32] = SIMD4(camera.0.x, camera.0.y, camera.0.z, 0)
+    inputs[33] = SIMD4(camera.1.x, camera.1.y, camera.1.z, 0)
     var known = false
-    if let look = outline.look, now - look.at < 1, let rows = Self.toPicture(arView, eye: eye) {
+    if let look = outline.look, now - look.at < 1 {
       known = true
+      let rows = look.camera.rows
       inputs[24] = SIMD4(rows.0, 0)
       inputs[25] = SIMD4(rows.1, 0)
       inputs[26] = SIMD4(rows.2, 0)
       inputs[27] = SIMD4(look.toX, 0)
       inputs[28] = SIMD4(look.toY, 0)
-      inputs[29] = SIMD4(Float(look.width), Float(look.height), Float(look.rowBytes), 0)
+      inputs[29] = SIMD4(Float(look.width), Float(look.height), Float(look.rowBytes), look.sorted ? 1 : 0)
+      let shown = arView.session.currentFrame?.timestamp ?? look.camera.time
+      inputs[30] = SIMD4(look.camera.eye, Float(max(0, min(0.2, shown - look.camera.time))))
     }
     inputs[22] = SIMD4(clock, Float(seconds), inView ? 1 : 0, known ? 1 : 0)
 
@@ -305,6 +314,24 @@ final class StrokeSuit: StrokeWearing {
       func off(_ i: Int) -> Int { (0..<3).map { abs(Int(pixels[i * 4 + $0]) - plain[$0]) }.max() ?? 0 }
       if border.filter({ off($0) < 28 }).count > border.count * 7 / 10 {
         for i in solid.indices where off(i) <= 40 { solid[i] = false }
+        // And what fades out of it (a glow behind the figure): in from the border, while the colour
+        // changes only a little from one pixel to the next.
+        var reached = [Bool](repeating: false, count: w * h), next = border.filter { !solid[$0] }
+        for i in next { reached[i] = true }
+        while let i = next.popLast() {
+          solid[i] = false
+          let x = i % w, y = i / w
+          for (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] where nx >= 0 && nx < w && ny >= 0 && ny < h {
+            let n = ny * w + nx
+            guard !reached[n], off(n) < 90, (0..<3).allSatisfy({ abs(Int(pixels[n * 4 + $0]) - Int(pixels[i * 4 + $0])) < 10 }) else { continue }
+            reached[n] = true
+            next.append(n)
+          }
+        }
+        // And patches of the same colours shut in by the figure (between an arm and the body).
+        func shade(_ i: Int) -> Int { (0..<3).reduce(0) { $0 * 16 + Int(pixels[i * 4 + $1]) / 16 } }
+        let behind = Set(reached.indices.filter { reached[$0] }.map(shade))
+        for i in solid.indices where solid[i] && off(i) < 90 && behind.contains(shade(i)) { solid[i] = false }
       }
     }
     var inside: [Int] = []
@@ -324,13 +351,23 @@ final class StrokeSuit: StrokeWearing {
       total += SIMD3<Float>(Float(pixels[i * 4]), Float(pixels[i * 4 + 1]), Float(pixels[i * 4 + 2]))
     }
     let average = sum / Float(inside.count) / 255
-    guard let sheet = CGContext(data: nil, width: large.width, height: large.height, bitsPerComponent: 8, bytesPerRow: 0,
+    let side = CGSize(width: large.width, height: large.height)
+    guard let sheet = CGContext(data: nil, width: large.width * 2, height: large.height * 2, bitsPerComponent: 8, bytesPerRow: 0,
                                 space: srgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
     else { return nil }
-    let all = CGRect(x: 0, y: 0, width: large.width, height: large.height)
-    sheet.setFillColor(CGColor(srgbRed: CGFloat(average.x), green: CGFloat(average.y), blue: CGFloat(average.z), alpha: 1))
-    sheet.fill(all)
-    sheet.draw(large, in: all)
-    return sheet.makeImage().map { Paint(picture: $0, spots: spots) }
+    // Dark to light, from the top left.
+    for (i, shade) in [(0, 0.42), (1, 0.2), (2, 0.0), (3, -0.1)] as [(Int, CGFloat)] {
+      let tile = CGRect(x: CGFloat(i % 2) * side.width, y: CGFloat(1 - i / 2) * side.height, width: side.width, height: side.height)
+      sheet.saveGState()
+      sheet.clip(to: tile)
+      sheet.setFillColor(CGColor(srgbRed: CGFloat(average.x), green: CGFloat(average.y), blue: CGFloat(average.z), alpha: 1))
+      sheet.fill(tile)
+      sheet.draw(large, in: tile)
+      sheet.setFillColor(CGColor(srgbRed: shade < 0 ? 1 : 0, green: shade < 0 ? 1 : 0, blue: shade < 0 ? 1 : 0, alpha: abs(shade)))
+      sheet.fill(tile)
+      sheet.restoreGState()
+    }
+    let low = spots.reduce(SIMD2<Float>(1, 1)) { simd_min($0, $1) }, high = spots.reduce(SIMD2<Float>(0, 0)) { simd_max($0, $1) }
+    return sheet.makeImage().map { Paint(picture: $0, spots: spots, box: SIMD4(low, high)) }
   }
 }
