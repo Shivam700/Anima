@@ -415,7 +415,9 @@ export function unfinished(text: string) {
   }
   // A name may have more words to come.
   if (last && /^(call|name|rename)$/i.test(last[0])) return true;
-  return !!last && !COMPLETE.test(text) && !placesIn(text.slice(last.index));
+  // A place it doesn't know may be half a word.
+  const placed = last && placesIn(text.slice(last.index));
+  return !!last && !COMPLETE.test(text) && (!placed || !!placed.unknown);
 }
 
 // Finds the commands in the new part of a running transcript. Returns them and how much of the

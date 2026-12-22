@@ -354,11 +354,36 @@ final class BodyPins {
     let either = hands.compactMap { world($0.palm, $0.depth - 0.03) }
     let last = spots["hand"].flatMap { now - $0.seen < 1 ? $0.at : nil }
     if let at = last.map({ l in either.min { simd_distance($0, l) < simd_distance($1, l) } }) ?? either.first { found("hand", at) }
-    for hand in hands {
-      let side = hand.left ? "left" : "right"
+    let palms = hands.map { world($0.palm, $0.depth - 0.03) }
+    for (hand, isLeft) in zip(hands, sides(of: hands.map(\.left), at: palms, now)) {
+      let side = isLeft ? "left" : "right"
       if let at = world(hand.palm, hand.depth - 0.03) { found(side + "Hand", at) }
       if let at = world(hand.wrist, hand.depth) { found(side + "Wrist", at) }
     }
+  }
+
+  // Which hands are left ones. A single look often mixes them up, which put out a fire "on my left
+  // hand" with that hand in full view: a hand keeps its side while it is followed, and with something
+  // on one side only, a hand seen alone is the one meant.
+  private func sides(of guessed: [Bool], at palms: [SIMD3<Float>?], _ now: TimeInterval) -> [Bool] {
+    func last(_ name: String) -> SIMD3<Float>? { spots[name].flatMap { now - $0.seen < 1 ? $0.at : nil } }
+    func far(_ a: SIMD3<Float>?, _ b: SIMD3<Float>?) -> Float {
+      guard let a, let b else { return 0.25 }  // not known: as good as this far
+      return simd_distance(a, b)
+    }
+    let left = last("leftHand"), right = last("rightHand")
+    if guessed.count == 1 {
+      let worn = items.map(\.pin.place).filter { $0.hasSuffix("Hand") || $0.hasSuffix("Wrist") }
+      let onLeft = worn.contains { $0.hasPrefix("left") }, onRight = worn.contains { $0.hasPrefix("right") }
+      if onLeft != onRight { return [onLeft] }
+      let toLeft = far(palms[0], left), toRight = far(palms[0], right)
+      return min(toLeft, toRight) < 0.2 ? [toLeft < toRight] : guessed
+    }
+    if guessed.count == 2, left != nil || right != nil {
+      let same = far(palms[0], left) + far(palms[1], right), crossed = far(palms[1], left) + far(palms[0], right)
+      if abs(same - crossed) > 0.05 { return [same < crossed, same >= crossed] }
+    }
+    return guessed
   }
 
   // MARK: - Every rendered frame
@@ -372,7 +397,7 @@ final class BodyPins {
         fit.fire = part.fire
         fit.card = part.card
       }
-      if let spot = spots[item.pin.place], now - spot.seen < 0.8 {
+      if let spot = spots[item.pin.place], now - spot.seen < 1 {
         item.at = spot.at
         if let fire = item.fire {
           let scale = fit.fire * item.pin.size

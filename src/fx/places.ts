@@ -56,10 +56,20 @@ export type Placed = {
   unknown?: { part: string; nearest?: string };
 };
 
+// Speech arrives in pieces: "on my right should" is the start of "shoulder".
+const WHOLE = ['head', 'forehead', 'eyes', 'mouth', 'cheek', 'neck', 'throat', 'shoulder', 'chest', 'stomach', 'belly', 'tummy', 'elbow', 'wrist', 'knee', 'ankle'];
+const LAST = new RegExp(`\\b((?:my|his|her|their) (?:(?:left|right|both) )?)(\\w{4,})$`);
+function wholeWord(p: string) {
+  return p.replace(LAST, (all: string, before: string, word: string) => {
+    const whole = WHOLE.find((w) => w !== word && w.startsWith(word));
+    return whole ? before + whole : all;
+  });
+}
+
 // Where a phrase says something goes. null: it names no place. The whole face is not one of these: a
 // thing on the face is worn as a mask.
 export function placesIn(phrase: string): Placed | null {
-  const p = phrase.toLowerCase().replace(/[^a-z0-9' -]/g, ' ').replace(/\s+/g, ' ').trim();
+  const p = wholeWord(phrase.toLowerCase().replace(/[^a-z0-9' -]/g, ' ').replace(/\s+/g, ' ').trim());
   const alight = p.match(ALIGHT);
   let from = -1, said = '';
   if (alight) said = alight[1];
