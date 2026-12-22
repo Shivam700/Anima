@@ -14,7 +14,9 @@ export type VoiceCommand =
   // `onFace`: a prop worn on the face ("put the prop on my face") instead of held.
   // `name`: which of the user's props, by its name ("hold my red fireball").
   // `index`: which of the user's props, by its number on the Collection tab ("prop number 1"), from 1.
-  | { kind: 'on'; effect: FxEffect; source?: 'fire' | 'art'; camera?: 'front' | 'back'; onFace?: boolean; name?: string; index?: number }
+  // `color`: the fireball's colour, when said ("a blue fireball").
+  // `unnamed`: something for the hand, but the phrase never says it is fire ("put it in my hand").
+  | { kind: 'on'; effect: FxEffect; color?: string; unnamed?: boolean; source?: 'fire' | 'art'; camera?: 'front' | 'back'; onFace?: boolean; name?: string; index?: number }
   | { kind: 'off'; effect: FxEffect; name?: string; index?: number }
   | { kind: 'camera'; to: 'front' | 'back' | 'flip' }
   | { kind: 'action' }
@@ -147,6 +149,14 @@ function maskProp(phrase: string, names: string[]) {
   return [...names].reverse().find((n) => /\bmasks?\b/i.test(n));
 }
 
+const FIRE_COLOR = /\b(red|orange|yellow|gold|golden|green|turquoise|teal|cyan|blue|purple|violet|pink|white)\b/;
+
+// "A blue fireball" when the props only have a red one: the drawn fireball in blue, not the red prop.
+function otherColorFireball(phrase: string, name?: string) {
+  const color = /\bfire ?balls?\b/.test(phrase) ? phrase.match(FIRE_COLOR)?.[1] : undefined;
+  return !!color && !!name && FIRE_COLOR.test(name.toLowerCase()) && !new RegExp(`\\b${color}\\b`, 'i').test(name);
+}
+
 function named(name: string | undefined, phrase: string, index?: number): VoiceCommand {
   if (OFF_VERB.test(phrase.toLowerCase())) return { kind: 'off', effect: 'prop', name, index };
   const command: VoiceCommand = { kind: 'on', effect: 'prop', camera: whoIn(phrase), name, index };
@@ -165,6 +175,11 @@ function named(name: string | undefined, phrase: string, index?: number): VoiceC
 function on(effect: FxEffect, phrase: string): VoiceCommand {
   const command: VoiceCommand = { kind: 'on', effect, camera: whoIn(phrase) };
   if (effect === 'shirt' || effect === 'suit') command.source = sourceIn(phrase);
+  if (effect === 'fireball') {
+    const color = phrase.toLowerCase().match(FIRE_COLOR)?.[1];
+    if (color) command.color = color;
+    if (!/\b(fire|flam|ball|burning)/i.test(phrase)) command.unnamed = true;
+  }
   if (effect === 'prop' && /\b(face|head|forehead)\b/i.test(phrase)) command.onFace = true;
   return command;
 }
@@ -192,7 +207,7 @@ function parseWake(phrase: string, names: string[]): VoiceCommand | null {
   const shiv = /\bshiv/.test(p);
   const index = shiv ? undefined : propNumberIn(p);
   const name = shiv ? undefined : (propNameIn(p, names) ?? maskProp(p, names));
-  if (index || name) return named(name, p, index);
+  if (index || (name && !otherColorFireball(p, name))) return named(name, p, index);
   const effect = effectIn(p);
   if (effect) return OFF_VERB.test(p) || /\b(off|stop|no more)\b/.test(p) ? { kind: 'off', effect } : on(effect, p);
   if (/\b(action|roll|record|start)\b/.test(p)) return { kind: 'action' };
@@ -209,7 +224,7 @@ function parseVerb(phrase: string, names: string[]): VoiceCommand | null {
   const shiv = /\bshiv/.test(p);
   const index = shiv ? undefined : propNumberIn(p);
   const name = shiv ? undefined : (propNameIn(p, names) ?? maskProp(p, names));
-  if (index || name) return named(name, p, index);
+  if (index || (name && !otherColorFireball(p, name))) return named(name, p, index);
   const effect = effectIn(p);
   if (!effect) return null;
   return OFF_VERB.test(p) ? { kind: 'off', effect } : on(effect, p);

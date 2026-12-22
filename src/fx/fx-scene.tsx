@@ -9,6 +9,7 @@ export function useFxScene(
   _shirtArt?: string,
   _prop?: string,
   _camera?: 'front' | 'back',
+  _fireColors?: string,
 ) {
   return {
     scene: null,

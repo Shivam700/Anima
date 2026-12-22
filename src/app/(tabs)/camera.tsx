@@ -24,6 +24,7 @@ import { Icon } from '@/components/icon';
 import { ClearGlass } from '@/components/route-tab-bar';
 import { ThemedText } from '@/components/themed-text';
 import { Colors, DisplayFont, Spacing, TabBarSpace } from '@/constants/theme';
+import { fireColors } from '@/fx/fire-colors';
 import { useFxScene } from '@/fx/fx-scene';
 import { namesOf, saveArt } from '@/fx/saved-art';
 import { findCommands, hasWake, type VoiceCommand } from '@/fx/voice-commands';
@@ -108,7 +109,7 @@ export default function CameraScreen() {
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
   const isFocused = useIsFocused();
-  const { setShots, setPanels, setRevealPanel, props } = useStudio();
+  const { setShots, setPanels, setRevealPanel, props, artworks } = useStudio();
 
   const [onboarded, setOnboarded] = useState(readOnboarded);
   const [fireOn, setFireOn] = useState(onboarded);
@@ -121,12 +122,17 @@ export default function CameraScreen() {
   const [camera, setCamera] = useState<'front' | 'back'>('front');
   const [heldProp, setHeldProp] = useState<string | null>(null);
   const [heldUri, setHeldUri] = useState('');
+  // The fireball in the hand, asked for by voice, and its colours. One thing in the hand at a time.
+  const [fireball, setFireball] = useState(false);
+  const [ballColors, setBallColors] = useState('');
   const [pinning, setPinning] = useState(false);
   const [pins, setPins] = useState<Pin[]>([]);
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [status, setStatus] = useState('');
   const transcript = useRef({ segment: -1, used: 0 });
+  // Words that end in "fire", held back briefly in case "ball" follows.
+  const waiting = useRef<{ text: string; timer: ReturnType<typeof setTimeout> } | null>(null);
 
   // "Hey Anima" heard: the ring round the record button glows while the command is said, and a
   // moment after it is understood.
@@ -231,8 +237,9 @@ export default function CameraScreen() {
       list.push('avatar');
     }
     if (heldUri) list.push('prop');
+    else if (fireball) list.push('fireball');
     return list;
-  }, [fireOn, face, faceProp, fire, heldUri]);
+  }, [fireOn, face, faceProp, fire, heldUri, fireball]);
 
   // Put the fire figure on, and remember that the first-time prompt is done.
   function maskOn() {
@@ -255,26 +262,57 @@ export default function CameraScreen() {
         if (state === 'denied') setStatus('Allow the microphone, or tap the words to start.');
       },
       onText: (text, segment) => {
-        if (segment !== transcript.current.segment) transcript.current = { segment, used: 0 };
-        const listening = hasWake(text.slice(transcript.current.used));
-        const found = findCommands(text, transcript.current.used, true, propNames);
-        // Development: what was heard and understood, in the dev server's log.
-        if (__DEV__ && found.commands.length) {
-          console.log(`[voice] "${text.slice(transcript.current.used)}" → ${JSON.stringify(found.commands)} props=${JSON.stringify(propNames)}`);
+        if (waiting.current?.text === text && segment === transcript.current.segment) return;
+        if (segment !== transcript.current.segment) {
+          // A new stretch of speech: finish reading the last one first.
+          if (waiting.current) readCommands(waiting.current.text, true);
+          transcript.current = { segment, used: 0 };
         }
-        transcript.current.used = found.used;
-        if (found.commands.length) {
-          glowFor(700);
-          showCue(false);
+        if (waiting.current) clearTimeout(waiting.current.timer);
+        waiting.current = null;
+        // "Give me a fire…" may be about to become "fireball": wait a moment for the rest.
+        const unfinished = /\bfire\s*$/i.test(text);
+        if (unfinished) {
+          const timer = setTimeout(() => {
+            waiting.current = null;
+            readLatest.current(text, true);
+          }, 700);
+          waiting.current = { text, timer };
         }
-        else if (listening) glowFor(2500);
-        for (const command of found.commands) void obey(command, text);
+        readCommands(text, !unfinished);
       },
     },
     face === 'prop' && faceProp ? faceProp.uri : fire?.face,
     fire?.fabric,
     heldUri || undefined,
     camera,
+    ballColors,
+  );
+
+  // Does what the new words in the transcript ask for. `settled`: the last phrase is finished.
+  function readCommands(text: string, settled: boolean) {
+    const listening = hasWake(text.slice(transcript.current.used));
+    const found = findCommands(text, transcript.current.used, settled, propNames);
+    // Development: what was heard and understood, in the dev server's log.
+    if (__DEV__ && found.commands.length) {
+      console.log(`[voice] "${text.slice(transcript.current.used)}" → ${JSON.stringify(found.commands)} props=${JSON.stringify(propNames)}`);
+    }
+    transcript.current.used = found.used;
+    if (found.commands.length) {
+      glowFor(700);
+      showCue(false);
+    } else if (listening) glowFor(2500);
+    for (const command of found.commands) void obey(command, text);
+  }
+  const readLatest = useRef(readCommands);
+  useEffect(() => {
+    readLatest.current = readCommands;
+  });
+  useEffect(
+    () => () => {
+      if (waiting.current) clearTimeout(waiting.current.timer);
+    },
+    [],
   );
 
   // Development: what the worn face is doing (its picture loading, the face being tracked), in
@@ -293,6 +331,7 @@ export default function CameraScreen() {
       setHeldUri('');
       return;
     }
+    setFireball(false);
     try {
       setHeldUri(await saveArt(uri, 'fx-props'));
     } catch {
@@ -334,8 +373,18 @@ export default function CameraScreen() {
       // The first time, "the mask" is the fire character itself.
       const first = !fireOn;
       if (first) maskOn();
-      // No fireball here: nothing comes out of the fire character's hands but the props it holds.
-      if (command.effect === 'prop') {
+      if (command.effect === 'fireball') {
+        if (command.unnamed) {
+          setStatus('No prop by that name yet: add it on the Collection tab.');
+          return;
+        }
+        // Drawn on the phone, so it is there at once: in the colour asked for, else the colours of
+        // the newest painting, else natural fire (the fire character's own colours).
+        setBallColors(fireColors(command.color, artworks.at(-1)?.sample));
+        setFireball(true);
+        void hold(null);
+        setStatus(command.color ? `Your ${command.color} fireball: raise your hand.` : 'Fireball: raise your hand.');
+      } else if (command.effect === 'prop') {
         const uri = command.name || command.index ? propMeant(command) : (heldProp ?? props.at(-1));
         if (!uri) {
           setStatus(props.length ? 'No prop by that name or number.' : 'No props yet: add one on the Collection tab.');
@@ -367,7 +416,10 @@ export default function CameraScreen() {
     }
     // Off.
     if (command.effect === 'fireball') {
-      // Never on here.
+      setFireball(false);
+      // A saved fireball picture held in the hand is "the fireball" too.
+      if (heldProp && /\bfire ?ball/i.test(propLabel(heldProp))) void hold(null);
+      setStatus('Fireball off.');
     } else if (command.effect === 'prop') {
       // A named or numbered prop comes off wherever it is; "remove the prop" takes off both.
       const meant = propMeant(command);

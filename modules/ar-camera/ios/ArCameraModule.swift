@@ -80,6 +80,11 @@ public class ArCameraModule: Module {
         view.prop = prop
       }
 
+      // The fireball's colours, "core,start,end" in hex; empty = natural orange fire.
+      Prop("fireColors") { (view: ArCameraView, fireColors: String) in
+        view.fireColors = fireColors
+      }
+
       // Which object a tap places: "plane" (built in code) or a model file name in the
       // module's assets, e.g. "pigeon".
       Prop("model") { (view: ArCameraView, model: String) in

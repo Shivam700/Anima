@@ -26,6 +26,8 @@ export type ArCameraViewProps = ViewProps & {
   shirtArt?: string;
   // The prop picture the 'prop' effect holds in the hand.
   prop?: string;
+  // The fireball's colours, "core,start,end" in hex; empty = natural orange fire.
+  fireColors?: string;
   // Which camera the effects use: 'front' (selfie) or 'back' (on the person in front of the phone).
   camera?: 'front' | 'back';
   // Every 2 s while effects are on.

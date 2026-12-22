@@ -120,7 +120,7 @@ final class FaceHandFx {
 
   // shirtArt: the artwork worn on the T-shirt; empty = the fire artwork.
   // rear: the back camera (world tracking); effects go on the person in front of it.
-  init(arView: ARView, effects: [String], art: String, shirtArt: String = "", prop: String = "", rear: Bool = false) {
+  init(arView: ARView, effects: [String], art: String, shirtArt: String = "", prop: String = "", fireColors: String = "", rear: Bool = false) {
     self.arView = arView
     self.rear = rear
     let wearArt = effects.contains("art") && !art.isEmpty
@@ -139,8 +139,7 @@ final class FaceHandFx {
       mouthHole.model = ModelComponent(mesh: .generateSphere(radius: 0.028), materials: [OcclusionMaterial()])
     }
     let holdProp = effects.contains("prop") && !prop.isEmpty
-    // No flames out of the 3D fire character's hands: it holds props only.
-    showBall = holdProp || (effects.contains("fireball") && !effects.contains("avatar"))
+    showBall = holdProp || effects.contains("fireball")
     holdingProp = holdProp
     // "…#hang": carried, not held up (a bag hangs below the hand, the arm down or up).
     hangProp = holdProp && prop.hasSuffix("#hang")
@@ -167,7 +166,7 @@ final class FaceHandFx {
       loadShirt(shirtArt)
     }
     if showBall {
-      if holdProp { loadProp(hangProp ? String(prop.dropLast(5)) : prop) } else { ball.addChild(Self.makeFireball()) }
+      if holdProp { loadProp(hangProp ? String(prop.dropLast(5)) : prop) } else { ball.addChild(Self.makeFireball(fireColors)) }
       ball.isEnabled = false
       ballRoot.addChild(ball)
       arView.scene.addAnchor(ballRoot)
@@ -552,9 +551,16 @@ final class FaceHandFx {
     ball.orientation = simd_quatf(simd_float3x3(columns: (simd_cross(up, toCamera), up, toCamera)))
   }
 
-  private static func makeFireball() -> Entity {
+  // colors: "core,start,end" as hex ("#ffaa00,…"); anything else is natural orange fire.
+  private static func makeFireball(_ colors: String) -> Entity {
+    let asked = colors.split(separator: ",").compactMap { color(hex: String($0)) }
+    let fire = asked.count == 3 ? asked : [
+      UIColor(red: 1, green: 0.78, blue: 0.3, alpha: 1),
+      UIColor(red: 1, green: 0.92, blue: 0.6, alpha: 1),
+      UIColor(red: 0.9, green: 0.2, blue: 0.03, alpha: 1),
+    ]
     let holder = Entity()
-    var core = UnlitMaterial(color: UIColor(red: 1, green: 0.78, blue: 0.3, alpha: 1))
+    var core = UnlitMaterial(color: fire[0])
     core.blending = .transparent(opacity: 0.9)
     holder.addChild(ModelEntity(mesh: .generateSphere(radius: 0.018), materials: [core]))
     if #available(iOS 18.0, *) {
@@ -574,13 +580,19 @@ final class FaceHandFx {
       p.mainEmitter.blendMode = .additive
       p.mainEmitter.opacityCurve = .quickFadeInOut
       p.mainEmitter.color = .evolving(
-        start: .single(UIColor(red: 1, green: 0.92, blue: 0.6, alpha: 1)),
-        end: .single(UIColor(red: 0.9, green: 0.2, blue: 0.03, alpha: 1)))
+        start: .single(fire[1]),
+        end: .single(fire[2]))
       p.mainEmitter.noiseStrength = 0.05
       p.mainEmitter.noiseScale = 3
       holder.components.set(p)
     }
     return holder
+  }
+
+  private static func color(hex: String) -> UIColor? {
+    guard hex.count == 7, hex.hasPrefix("#"), let value = UInt32(hex.dropFirst(), radix: 16) else { return nil }
+    return UIColor(red: CGFloat((value >> 16) & 0xff) / 255, green: CGFloat((value >> 8) & 0xff) / 255,
+                   blue: CGFloat(value & 0xff) / 255, alpha: 1)
   }
 
   // Called for every camera frame. Hand detection runs on every other frame, off the main thread,

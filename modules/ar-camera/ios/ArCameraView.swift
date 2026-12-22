@@ -103,6 +103,13 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       swapEffects()
     }
   }
+  // The fireball's colours, "core,start,end" in hex; empty = natural orange fire.
+  var fireColors = "" {
+    didSet {
+      guard fireColors != oldValue, running, effects.contains("fireball") else { return }
+      swapEffects()
+    }
+  }
   private var fx: FaceHandFx?
   // The face effect being replaced: kept on (and moving) until the new one has its face drawn, so
   // a new mask goes straight on over the old face with nothing showing in between.
@@ -251,7 +258,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
 
   private func swapEffects() {
     let old = fx
-    let next = FaceHandFx(arView: arView, effects: effects.filter { $0 != "shirt" }, art: art, shirtArt: shirtArt, prop: prop, rear: rear)
+    let next = FaceHandFx(arView: arView, effects: effects.filter { $0 != "shirt" }, art: art, shirtArt: shirtArt, prop: prop, fireColors: fireColors, rear: rear)
     fx = next
     outgoing?.remove()
     outgoing = nil
@@ -297,7 +304,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       guard rear || ARFaceTrackingConfiguration.isSupported else { return }
       clear()
       let config = effectsConfig()
-      fx = FaceHandFx(arView: arView, effects: effects.filter { $0 != "shirt" }, art: art, shirtArt: shirtArt, prop: prop, rear: rear)
+      fx = FaceHandFx(arView: arView, effects: effects.filter { $0 != "shirt" }, art: art, shirtArt: shirtArt, prop: prop, fireColors: fireColors, rear: rear)
       suit = makeSuit()
       suitKind = effects.contains("suit") ? "suit" : (effects.contains("shirt") ? "shirt" : "")
       swapAvatar()
