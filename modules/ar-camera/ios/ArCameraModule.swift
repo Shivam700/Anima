@@ -45,6 +45,11 @@ public class ArCameraModule: Module {
       return try await SlowMotion.export(source, rate: rate).absoluteString
     }
 
+    // Cuts the main object out of a photo, on the phone; resolves with a see-through PNG's file:// URL.
+    AsyncFunction("cutOut") { (uri: String) throws -> String in
+      try CutOut.make(uri).absoluteString
+    }
+
     View(ArCameraView.self) {
       Events("onPlaced", "onTrackingChange", "onFxStats", "onSpeech", "onSpeechState")
 

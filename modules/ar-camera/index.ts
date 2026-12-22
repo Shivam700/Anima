@@ -89,6 +89,8 @@ export const ArCameraModule = requireNativeModule<{
   isFaceSupported(): boolean;
   // Writes a copy of the video played at `rate` (0.5 = half speed); resolves with its file:// URL.
   slowMotion(uri: string, rate: number): Promise<string>;
+  // Cuts the main object out of a photo, on the phone (iOS 17); resolves with a see-through PNG's file:// URL.
+  cutOut(uri: string): Promise<string>;
   // Dictation (on-device speech recognition) for text fields; results come as onDictation events.
   startDictation(): void;
   stopDictation(): void;
