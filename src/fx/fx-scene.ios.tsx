@@ -19,6 +19,7 @@ export function useFxScene(
   prop?: string,
   camera: 'front' | 'back' = 'front',
   fireColors = '',
+  strokesArt = '',
 ) {
   const ref = useRef<ArCameraViewRef>(null);
   const [stats, setStats] = useState<FxStats | null>(null);
@@ -32,6 +33,7 @@ export function useFxScene(
       prop={prop ?? ''}
       camera={camera}
       fireColors={fireColors}
+      strokesArt={strokesArt}
       style={StyleSheet.absoluteFill}
       listening={voice?.listening ?? false}
       onSpeech={(event) => voice?.onText(event.nativeEvent.text, event.nativeEvent.segment)}

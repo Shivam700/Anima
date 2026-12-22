@@ -73,12 +73,16 @@ final class FireAvatar {
     return "\(status), arms in \(armLooks)/\(looks) looks, 3D body in \(poses), \(ms) ms, hands in \(handLooks), sides \(sideVotes < 0 ? "swapped" : "as seen"), aim off \(String(format: "%.1f", aim.angle * 180 / .pi))°"
   }
 
-  init(arView: ARView, rear: Bool) {
+  // Told where the body is each time it is placed (what else is worn on the body follows it).
+  var onBody: ((TrackedBody) -> Void)?
+
+  // showsCharacter: false only tracks the body, for something else to be worn on it.
+  init(arView: ARView, rear: Bool, showsCharacter: Bool = true) {
     self.arView = arView
     self.rear = rear
     root.isEnabled = false
     arView.scene.addAnchor(root)
-    load()
+    if showsCharacter { load() } else { status = "tracking only" }
   }
 
   func remove() {
@@ -353,6 +357,7 @@ final class FireAvatar {
     smoothed = smoothed.filter { found[$0.key] != nil }
     joints = smoothed
     seenAt = CACurrentMediaTime()
+    onBody?(TrackedBody(joints: joints, head: rear ? nil : headPose, at: seenAt))
     pose()
   }
 

@@ -27,11 +27,15 @@ const WAKE = /\b(anima|animal|anime|animo|an ima|in ima|enema)\b[,.!]?\s*/gi;
 export function hasWake(text: string) {
   return new RegExp(WAKE.source, 'i').test(text);
 }
-const VERB = /\b(put|place|stick|add|give|wear|show|make|take|hold|grab|switch|flip|use|turn on|switch on|remove|take off|turn off|switch off|hide|get rid of|turn|change|dress|paint|cover)\b/gi;
+const VERB = /\b(put|place|stick|add|give|wear|show|make|take|hold|grab|switch|flip|use|turn on|switch on|remove|take off|turn off|switch off|hide|get rid of|turn|change|dress|(?<!\b(?:the|my|this|that|his|her) )paint|cover)\b/gi;
 const OFF_VERB = /\b(remove|take off|turn off|switch off|hide|get rid of)\b|\btake\b.*\boff\b/;
+
+// The painted body: "paint me", "cover me in brushstrokes", "put my painting on me".
+const STROKES = /\b(brush ?strokes?|strokes?|paint (on )?(me|us|him|her|them)|painted (body|suit)|paint(ed)? (my|his|her|their|the) (whole )?body|paintings?|(the|my|this|that|his|her) paint)\b/;
 
 export function effectIn(phrase: string): FxEffect | null {
   const p = phrase.toLowerCase();
+  if (STROKES.test(p)) return 'strokes';
   // "Make his body art", "put an art suit on him", "turn my clothes into fire".
   if (new RegExp(`\\b${SUIT}\\b`).test(p)) return 'suit';
   if (/\b(t-?shirts?|t shirts?|tshirts?|shirts?|chest|tee)\b/.test(p)) return 'shirt';
@@ -207,7 +211,9 @@ function parseWake(phrase: string, names: string[]): VoiceCommand | null {
   const shiv = /\bshiv/.test(p);
   const index = shiv ? undefined : propNumberIn(p);
   const name = shiv ? undefined : (propNameIn(p, names) ?? maskProp(p, names));
-  if (index || (name && !otherColorFireball(p, name))) return named(name, p, index);
+  // "Paint me with the red mug": that prop's picture is the painting.
+  if (STROKES.test(p) && !OFF_VERB.test(p)) return { kind: 'on', effect: 'strokes', camera: whoIn(p), source: sourceIn(p), name, index };
+  if (!STROKES.test(p) && (index || (name && !otherColorFireball(p, name)))) return named(name, p, index);
   const effect = effectIn(p);
   if (effect) return OFF_VERB.test(p) || /\b(off|stop|no more)\b/.test(p) ? { kind: 'off', effect } : on(effect, p);
   if (/\b(action|roll|record|start)\b/.test(p)) return { kind: 'action' };
@@ -224,7 +230,9 @@ function parseVerb(phrase: string, names: string[]): VoiceCommand | null {
   const shiv = /\bshiv/.test(p);
   const index = shiv ? undefined : propNumberIn(p);
   const name = shiv ? undefined : (propNameIn(p, names) ?? maskProp(p, names));
-  if (index || (name && !otherColorFireball(p, name))) return named(name, p, index);
+  // "Paint me with the red mug": that prop's picture is the painting.
+  if (STROKES.test(p) && !OFF_VERB.test(p)) return { kind: 'on', effect: 'strokes', camera: whoIn(p), source: sourceIn(p), name, index };
+  if (!STROKES.test(p) && (index || (name && !otherColorFireball(p, name)))) return named(name, p, index);
   const effect = effectIn(p);
   if (!effect) return null;
   return OFF_VERB.test(p) ? { kind: 'off', effect } : on(effect, p);

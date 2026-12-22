@@ -10,6 +10,7 @@ export function useFxScene(
   _prop?: string,
   _camera?: 'front' | 'back',
   _fireColors?: string,
+  _strokesArt?: string,
 ) {
   return {
     scene: null,

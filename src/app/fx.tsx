@@ -38,10 +38,10 @@ const EFFECTS: { id: FxEffect; label: string; hint: string }[] = [
   { id: 'suit', label: 'Art suit', hint: 'Step back so the body shows' },
 ];
 // Worn on the face / held in the hand: one of each at a time.
-const LABELS: Record<FxEffect, string> = { mask: 'Fire mask', fireball: 'Fireball', shirt: 'Shirt', suit: 'Art suit', art: 'Your art', prop: 'Your prop', avatar: 'Fire character' };
+const LABELS: Record<FxEffect, string> = { mask: 'Fire mask', fireball: 'Fireball', shirt: 'Shirt', suit: 'Art suit', art: 'Your art', prop: 'Your prop', avatar: 'Fire character', strokes: 'Painted body' };
 const FACE: FxEffect[] = ['mask', 'art'];
 const HAND: FxEffect[] = ['fireball', 'prop'];
-const BODY: FxEffect[] = ['suit'];
+const BODY: FxEffect[] = ['suit', 'strokes'];
 const sameSpot = (a: FxEffect, b: FxEffect) =>
   [FACE, HAND, BODY].some((spot) => spot.includes(a) && spot.includes(b));
 
@@ -235,6 +235,7 @@ export default function FxScreen() {
     heldUri,
     camera,
     ballColors,
+    shirtArt,
   );
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);

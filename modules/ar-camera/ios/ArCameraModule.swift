@@ -70,6 +70,11 @@ public class ArCameraModule: Module {
         view.shirtArt = shirtArt
       }
 
+      // The painting (file:// or data: URI) the "strokes" effect covers the body with.
+      Prop("strokesArt") { (view: ArCameraView, strokesArt: String) in
+        view.strokesArt = strokesArt
+      }
+
       // "front" or "back": which camera the effects use.
       Prop("camera") { (view: ArCameraView, camera: String) in
         view.camera = camera
