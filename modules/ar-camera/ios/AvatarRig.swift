@@ -17,6 +17,9 @@ struct AvatarRig {
     case hips, spine, neck, head
     case leftShoulder, leftElbow, leftWrist, rightShoulder, rightElbow, rightWrist
     case leftHip, leftKnee, leftAnkle, leftToe, rightHip, rightKnee, rightAnkle, rightToe
+    // The hands (front camera, when seen): the middle knuckle, and a point beside the wrist on the
+    // thumb's side, which says how the palm is turned.
+    case leftKnuckle, leftPalm, rightKnuckle, rightPalm
   }
   // The joints the rig cannot do without.
   static let required: [Key] = [
@@ -52,6 +55,7 @@ struct AvatarRig {
     let to: Key
     var stretches = true
     var hinge: Hinge? = nil
+    var palm: Key? = nil  // a hand also rolls so its thumb's side faces this point
   }
   private static let drives: [Drive] = [
     // The spine: three bones share the bend from the hips to the base of the neck.
@@ -63,10 +67,12 @@ struct AvatarRig {
     Drive(bone: "LeftArm", toward: "LeftForeArm", to: .leftElbow,
           hinge: Hinge(mid: .leftElbow, end: .leftWrist, endBone: "LeftHand", foldsForward: true)),
     Drive(bone: "LeftForeArm", toward: "LeftHand", to: .leftWrist),
+    Drive(bone: "LeftHand", toward: "LeftHandMiddle1", to: .leftKnuckle, stretches: false, palm: .leftPalm),
     Drive(bone: "RightShoulder", toward: "RightArm", to: .rightShoulder),
     Drive(bone: "RightArm", toward: "RightForeArm", to: .rightElbow,
           hinge: Hinge(mid: .rightElbow, end: .rightWrist, endBone: "RightHand", foldsForward: true)),
     Drive(bone: "RightForeArm", toward: "RightHand", to: .rightWrist),
+    Drive(bone: "RightHand", toward: "RightHandMiddle1", to: .rightKnuckle, stretches: false, palm: .rightPalm),
     Drive(bone: "LeftUpLeg", toward: "LeftLeg", to: .leftKnee,
           hinge: Hinge(mid: .leftKnee, end: .leftAnkle, endBone: "LeftFoot", foldsForward: false)),
     Drive(bone: "LeftLeg", toward: "LeftFoot", to: .leftAnkle),
@@ -79,6 +85,8 @@ struct AvatarRig {
 
   // A real face's width just under the nose (metres), and how far behind the real nose the
   // character's nose sits, so the worn face is always in front of its head.
+  // The head is made a little bigger than the person's, to cover their hair and ears.
+  static let headRoom: Float = 1.12
   static let faceWidth: Float = 0.135
   static let faceInset: Float = 0.022
 
@@ -91,6 +99,8 @@ struct AvatarRig {
     let stretches: Bool
     let hinge: Hinge?
     let restHinge: SIMD3<Float>
+    let palm: Key?
+    let restPalm: SIMD3<Float>
   }
 
   let jointNames: [String]
@@ -171,9 +181,15 @@ struct AvatarRig {
         restHinge = simd_length(folded) > 0.25 && simd_dot(folded, natural) > -0.2 ? simd_normalize(folded) : natural
         restHinge = simd_normalize(restHinge - simd_dot(restHinge, direction) * direction)
       }
+      // Across the model's own hand, from the little finger's knuckle to the first finger's.
+      var restPalm = SIMD3<Float>.zero
+      if d.palm != nil, let first = index[d.bone + "Index1"], let little = index[d.bone + "Pinky1"] {
+        restPalm = Self.across(positions[first] - positions[little], direction) ?? .zero
+      }
       fitted[i] = Fitted(
         to: d.to, restDirection: direction, restLength: simd_distance(positions[i], positions[c]), chain: chain,
-        share: 1 / Float(after + 1), stretches: d.stretches, hinge: d.hinge, restHinge: restHinge)
+        share: 1 / Float(after + 1), stretches: d.stretches, hinge: d.hinge, restHinge: restHinge,
+        palm: d.palm, restPalm: restPalm)
     }
     feet = ["LeftFoot", "RightFoot"].compactMap { index[$0] }
     analyseFace(headPoints)
@@ -263,7 +279,7 @@ struct AvatarRig {
     var headScale: Float = 1
     var headRotation: simd_quatf?
     if let headPose, let head {
-      if let width = modelFaceWidth { headScale = max(0.5, min(3, Self.faceWidth / (width * size))) }
+      if let width = modelFaceWidth { headScale = max(0.5, min(3, Self.faceWidth * Self.headRoom / (width * size))) }
       headRotation = inverseTurn * headPose.rotation * toCanonical * restRotation[head]
       if let nose = noseFromHead {
         let outOfFace = headPose.rotation.act([0, 0, 1])
@@ -330,6 +346,13 @@ struct AvatarRig {
             }
           }
 
+          // A hand: roll it so its thumb's side is where the person's is.
+          if let palm = f.palm, let side = targets[palm], simd_length(f.restPalm) > 0.5,
+            let want = Self.across(inModel(side) - here, aim),
+            let have = Self.across((swing * sinceRest).act(f.restPalm), aim) {
+            mine = Self.roll(about: aim, from: have, to: want) * mine
+          }
+
           // The neck reaches the head only when the face places it (the trackers' "head" is the
           // middle of the head, not where the neck ends).
           if f.stretches, i != neckJoint || headPose != nil {
@@ -388,13 +411,15 @@ struct AvatarRig {
 // they face), in metres from the centre of the head.
 enum SelfieBody {
   typealias Key = AvatarRig.Key
-  static let arms: [(shoulder: Key, elbow: Key, wrist: Key)] = [
-    (.leftShoulder, .leftElbow, .leftWrist), (.rightShoulder, .rightElbow, .rightWrist),
+  static let arms: [(shoulder: Key, elbow: Key, wrist: Key, knuckle: Key, palm: Key)] = [
+    (.leftShoulder, .leftElbow, .leftWrist, .leftKnuckle, .leftPalm),
+    (.rightShoulder, .rightElbow, .rightWrist, .rightKnuckle, .rightPalm),
   ]
   static let otherSide: [Key: Key] = [
     .leftShoulder: .rightShoulder, .leftElbow: .rightElbow, .leftWrist: .rightWrist,
     .leftHip: .rightHip, .leftKnee: .rightKnee, .leftAnkle: .rightAnkle, .leftToe: .rightToe,
     .rightShoulder: .leftShoulder, .rightElbow: .leftElbow, .rightWrist: .leftWrist,
+    .leftKnuckle: .rightKnuckle, .leftPalm: .rightPalm, .rightKnuckle: .leftKnuckle, .rightPalm: .leftPalm,
     .rightHip: .leftHip, .rightKnee: .leftKnee, .rightAnkle: .leftAnkle, .rightToe: .leftToe,
   ]
 
@@ -406,6 +431,11 @@ enum SelfieBody {
     .leftHip: [0.09, -0.74, -0.02], .leftKnee: [0.1, -1.16, -0.01], .leftAnkle: [0.1, -1.56, -0.04],
     .rightHip: [-0.09, -0.74, -0.02], .rightKnee: [-0.1, -1.16, -0.01], .rightAnkle: [-0.1, -1.56, -0.04],
   ]
+
+  // A hand seen on screen, as directions from the camera.
+  struct Hand {
+    var wrist: SIMD3<Float>, knuckle: SIMD3<Float>, first: SIMD3<Float>, little: SIMD3<Float>
+  }
 
   // What one look at the person showed, in the world, measured from the head's centre.
   struct Seen {
@@ -483,32 +513,110 @@ enum SelfieBody {
     return abs(simd_dot(near - start, forward)) <= abs(simd_dot(far - start, forward)) + length * 0.15 ? near : far
   }
 
-  // The joints seen on screen (as directions from the camera) set in the world around the body.
-  // `known`: the body's arms come from a fresh 3D pose, so they say which way a limb points.
-  static func place(_ rays: [Key: SIMD3<Float>], body: [Key: SIMD3<Float>], eye: SIMD3<Float>, head: SIMD3<Float>, known: Bool) -> Seen {
+  // A joint seen along `ray`, kept at a believable distance: never much nearer to the camera (where
+  // the arm would swell over the picture) or farther than the shoulder, and easing from where it
+  // was. It always stays on the ray, so it lines up on screen whatever its distance.
+  private static func settle(_ p: SIMD3<Float>, eye: SIMD3<Float>, ray: SIMD3<Float>, shoulder: SIMD3<Float>, last: SIMD3<Float>?) -> SIMD3<Float> {
+    let from = simd_distance(shoulder, eye)
+    var distance = max(from * 0.75, min(from * 1.3, simd_dot(p - eye, ray)))
+    if let last {
+      let before = max(from * 0.75, min(from * 1.3, simd_dot(last - eye, ray)))
+      distance = before + (distance - before) * 0.3
+    }
+    return eye + ray * distance
+  }
+
+  // The elbow when only the hand is in the picture: bent down and outward, as people hold them.
+  static func elbow(shoulder: SIMD3<Float>, wrist: SIMD3<Float>, upper: Float, lower: Float, outward: SIMD3<Float>) -> SIMD3<Float> {
+    let span = wrist - shoulder
+    let d = max(simd_length(span), 0.01)
+    let along = span / d
+    if d >= upper + lower { return shoulder + span * (upper / (upper + lower)) }
+    let a = max(-upper, min(upper, (upper * upper - lower * lower + d * d) / (2 * d)))
+    var bend = SIMD3<Float>(0, -1, 0) + outward * 0.6
+    bend -= simd_dot(bend, along) * along
+    guard simd_length(bend) > 0.01 else { return shoulder + along * a }
+    return shoulder + along * a + simd_normalize(bend) * (upper * upper - a * a).squareRoot()
+  }
+
+  // The joints and hands seen on screen (as directions from the camera) set in the world around the
+  // body. `known`: the body's arms come from a fresh 3D pose, so they say which way a limb points.
+  // `last`: the look before, if recent.
+  static func place(_ rays: [Key: SIMD3<Float>], hands: [Hand] = [], body: [Key: SIMD3<Float>], eye: SIMD3<Float>, head: SIMD3<Float>,
+                    known: Bool, last: Seen? = nil) -> Seen {
     var out = Seen()
     guard let l = body[.leftShoulder], let r = body[.rightShoulder] else { return out }
-    let forward = simd_normalize(simd_cross(l - r, [0, 1, 0]))
+    let left = simd_normalize(l - r)
+    let forward = simd_normalize(simd_cross(left, [0, 1, 0]))
     var shifts: [SIMD3<Float>] = []
     for arm in arms {
-      guard let ray = rays[arm.shoulder], let s = body[arm.shoulder], let e = body[arm.elbow], let w = body[arm.wrist] else { continue }
-      let shoulder = nearest(to: s, eye: eye, ray: ray)
-      shifts.append(shoulder - s)
-      out.arms[arm.shoulder] = shoulder - head
-      guard let elbowRay = rays[arm.elbow] else { continue }
-      let elbow = reach(from: shoulder, length: simd_distance(s, e), eye: eye, ray: elbowRay, forward: forward, hint: known ? e - s : nil)
-      out.arms[arm.elbow] = elbow - head
-      guard let wristRay = rays[arm.wrist] else { continue }
-      out.arms[arm.wrist] = reach(from: elbow, length: simd_distance(e, w), eye: eye, ray: wristRay, forward: forward, hint: known ? w - e : nil) - head
+      if let ray = rays[arm.shoulder], let s = body[arm.shoulder] { shifts.append(nearest(to: s, eye: eye, ray: ray) - s) }
     }
-    guard !shifts.isEmpty else { return out }
-    out.miss = shifts.map(simd_length).max()!
+    if !shifts.isEmpty { out.miss = shifts.map(simd_length).max()! }
     if shifts.count == 2 { out.neckShift = (shifts[0] + shifts[1]) / 2 }
     out.hipShift = out.neckShift
     // Hips in view: the body leans between them and the shoulders.
-    if shifts.count == 2, let l = rays[.leftHip], let r = rays[.rightHip], let bl = body[.leftHip], let br = body[.rightHip] {
-      let shift = (nearest(to: bl, eye: eye, ray: l) - bl + nearest(to: br, eye: eye, ray: r) - br) / 2
+    if shifts.count == 2, let lh = rays[.leftHip], let rh = rays[.rightHip], let bl = body[.leftHip], let br = body[.rightHip] {
+      let shift = (nearest(to: bl, eye: eye, ray: lh) - bl + nearest(to: br, eye: eye, ray: rh) - br) / 2
       if simd_length(shift) < 0.5 { out.hipShift = shift }
+    }
+
+    let held = hold(hands, rays: rays, middle: (l + r) / 2, left: left, eye: eye)
+    for (n, arm) in arms.enumerated() {
+      guard let s = body[arm.shoulder], let e = body[arm.elbow], let w = body[arm.wrist] else { continue }
+      func before(_ key: Key) -> SIMD3<Float>? { last?.arms[key].map { $0 + head } }
+      let shoulder = rays[arm.shoulder].map { nearest(to: s, eye: eye, ray: $0) } ?? s + out.neckShift
+      if rays[arm.shoulder] != nil { out.arms[arm.shoulder] = shoulder - head }
+      let upper = simd_distance(s, e), lower = simd_distance(e, w)
+      let hand = held[n]
+      let wristRay = hand?.wrist ?? rays[arm.wrist]
+      var wrist: SIMD3<Float>?
+      if let elbowRay = rays[arm.elbow] {
+        let found = reach(from: shoulder, length: upper, eye: eye, ray: elbowRay, forward: forward, hint: known ? e - s : nil)
+        let elbow = settle(found, eye: eye, ray: elbowRay, shoulder: shoulder, last: before(arm.elbow))
+        out.arms[arm.elbow] = elbow - head
+        if let wristRay {
+          let end = reach(from: elbow, length: lower, eye: eye, ray: wristRay, forward: forward, hint: known ? w - e : nil)
+          wrist = settle(end, eye: eye, ray: wristRay, shoulder: shoulder, last: before(arm.wrist))
+        }
+      } else if let wristRay {
+        let end = settle(nearest(to: shoulder, eye: eye, ray: wristRay), eye: eye, ray: wristRay, shoulder: shoulder, last: before(arm.wrist))
+        var bent = elbow(shoulder: shoulder, wrist: end, upper: upper, lower: lower, outward: n == 0 ? left : -left)
+        if let was = before(arm.elbow) { bent = was + (bent - was) * 0.3 }
+        out.arms[arm.elbow] = bent - head
+        wrist = end
+      }
+      guard let wrist else { continue }
+      out.arms[arm.wrist] = wrist - head
+      guard let hand else { continue }
+      // The hand turns in the picture's plane: its knuckles at the wrist's distance.
+      let far = simd_dot(wrist - eye, hand.wrist)
+      let knuckle = eye + hand.knuckle * far, across = (hand.first - hand.little) * far
+      guard simd_distance(knuckle, wrist) > 0.02, simd_length(across) > 0.01 else { continue }
+      out.arms[arm.knuckle] = knuckle - head
+      out.arms[arm.palm] = wrist + simd_normalize(across) * 0.08 - head
+    }
+    return out
+  }
+
+  // Which hand is whose, left then right: by the wrists the body pose shows, otherwise by the side
+  // of the body it is on.
+  private static func hold(_ hands: [Hand], rays: [Key: SIMD3<Float>], middle: SIMD3<Float>, left: SIMD3<Float>, eye: SIMD3<Float>) -> [Hand?] {
+    var out: [Hand?] = [nil, nil]
+    var cost: [Float] = [.infinity, .infinity]
+    for hand in hands {
+      let to = arms.map { arm in rays[arm.wrist].map { simd_distance($0, hand.wrist) } }
+      let side: Int
+      switch (to[0], to[1]) {
+      case let (a?, b?): side = a <= b ? 0 : 1
+      case let (a?, nil) where a < 0.15: side = 0
+      case let (nil, b?) where b < 0.15: side = 1
+      case (_?, nil): side = 1
+      case (nil, _?): side = 0
+      default: side = simd_dot(nearest(to: middle, eye: eye, ray: hand.wrist) - middle, left) >= 0 ? 0 : 1
+      }
+      let c = to[side] ?? 0.1
+      if c < 0.3, c < cost[side] { cost[side] = c; out[side] = hand }
     }
     return out
   }
@@ -532,6 +640,10 @@ enum SelfieBody {
       out[arm.shoulder] = shoulder
       out[arm.elbow] = elbow
       out[arm.wrist] = seen.arms[arm.wrist].map { $0 + head } ?? elbow + w - e
+      if let k = seen.arms[arm.knuckle], let p = seen.arms[arm.palm] {
+        out[arm.knuckle] = k + head
+        out[arm.palm] = p + head
+      }
     }
     return out
   }

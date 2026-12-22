@@ -234,7 +234,8 @@ export default function CameraScreen() {
     if (fireOn) {
       if (face === 'shiv') list.push('mask');
       else if (face === 'prop' ? faceProp : face === 'fire' && fire) list.push('art');
-      list.push('avatar');
+      // Not before its own face can be worn with it, or its bare head would show first.
+      if (face !== 'fire' || fire) list.push('avatar');
     }
     if (heldUri) list.push('prop');
     else if (fireball) list.push('fireball');
@@ -381,9 +382,10 @@ export default function CameraScreen() {
     }
     if (command.kind === 'on') {
       if (command.camera) setCamera(command.camera);
-      // The first time, "the mask" is the fire character itself.
+      // The first time, "the mask" is the fire character itself. The fireball goes in the person's own
+      // hand, with or without the character.
       const first = !fireOn;
-      if (first) maskOn();
+      if (first && command.effect !== 'fireball') maskOn();
       if (command.effect === 'fireball') {
         if (command.unnamed) {
           setStatus('No prop by that name yet: add it on the Collection tab.');

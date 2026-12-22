@@ -176,6 +176,8 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       self?.fx?.tick()
       self?.outgoing?.tick()
       self?.fire?.tick(event.deltaTime)
+      // The character waits for the face it wears, so its bare head never shows first.
+      self?.avatar?.waiting = self?.fx?.preparing == true && self?.outgoing == nil
       self?.avatar?.tick()
     }
 

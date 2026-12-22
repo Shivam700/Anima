@@ -32,6 +32,10 @@ final class FaceHandFx {
 
   // Face
   private var faceRoot: AnchorEntity?
+  // What is worn on the face hangs from here, inside faceRoot. On the character it is moved to the
+  // face by hand (faceRoot stays at the world's origin, like FireAvatar's), otherwise it stays put
+  // and ARKit moves faceRoot.
+  private var faceMount = Entity()
   private var faceID: UUID?
   private let maskModel = ModelEntity()
   private let crown = ModelEntity()
@@ -257,20 +261,27 @@ final class FaceHandFx {
     if faceRoot == nil || faceID != anchor.identifier {
       faceRoot?.removeFromParent()
       faceID = anchor.identifier
-      let root = AnchorEntity(anchor: anchor)
-      if showMask { root.addChild(maskModel) }
+      // On the character, the worn face moves with its head, which stays for a moment when the face
+      // is lost; ARKit's own anchor would take the face off first and show the bare head.
+      let root = wearsAvatar ? AnchorEntity(world: .zero) : AnchorEntity(anchor: anchor)
+      let mount = Entity()
+      root.addChild(mount)
+      if showMask { mount.addChild(maskModel) }
       if bareFace {
-        for hole in eyeHoles { root.addChild(hole) }
-        root.addChild(mouthHole)
+        for hole in eyeHoles { mount.addChild(hole) }
+        mount.addChild(mouthHole)
       }
-      if bareFace { root.addChild(faceWindow) }
+      if bareFace { mount.addChild(faceWindow) }
       if showFire {
-        root.addChild(crown)
-        if #available(iOS 18.0, *) { root.addChild(Self.makeHeadFlames()) }
+        mount.addChild(crown)
+        if #available(iOS 18.0, *) { mount.addChild(Self.makeHeadFlames()) }
       }
       arView.scene.addAnchor(root)
       faceRoot = root
+      faceMount = mount
+      if wearsAvatar { mount.transform = Transform(matrix: anchor.transform) }
     }
+    if wearsAvatar, anchor.isTracked { faceMount.transform = Transform(matrix: anchor.transform) }
     if bareFace { placeHoles(anchor) }
     if bareFace {
       let geometry = anchor.geometry
@@ -630,7 +641,7 @@ final class FaceHandFx {
     let orientation = arView.window?.windowScene?.interfaceOrientation ?? .portrait
     let display = frame.displayTransform(for: orientation, viewportSize: viewSize)
     let request = self.request
-    let faceRequest = self.faceRequest, template = self.template, wantHand = showBall, hang = hangProp
+    let faceRequest = self.faceRequest, template = self.template, wantHand = showBall, hang = hangProp, tray = fire != nil
     // The hand that had it last (screen points): it stays in that hand while that hand is seen.
     let lastPalm = CACurrentMediaTime() - lastHandSeen < 0.5 ? self.lastPalm : nil
 
@@ -697,7 +708,15 @@ final class FaceHandFx {
           // Distance from the camera: a palm (wrist to middle knuckle) is about 8.5 cm long.
           let lengthPx = hypot((wrist.location.x - middle.location.x) * image.width,
                                (wrist.location.y - middle.location.y) * image.height)
-          let depth = min(1.2, max(0.15, fx * 0.085 / Float(max(lengthPx, 1))))
+          var perMetre = lengthPx / 0.085
+          // A palm held up like a tray points at the camera and looks short, so it would seem far
+          // away. For the fireball the knuckles count too: index to little is about 6 cm.
+          if tray, let index = points[.indexMCP], let little = points[.littleMCP], index.confidence > 0.3, little.confidence > 0.3 {
+            let across = hypot((index.location.x - little.location.x) * image.width,
+                               (index.location.y - little.location.y) * image.height)
+            perMetre = max(perMetre, across / 0.06)
+          }
+          let depth = min(1.2, max(0.15, fx / Float(max(perMetre, 1))))
           // A hand with its fingers pointing down is hanging by the side, not holding anything.
           let length = max(hypot(up.x, up.y), 1)
           let pointingDown = up.y / length >= 0.5
@@ -782,13 +801,17 @@ final class FaceHandFx {
 
   private func place(_ palm: CGPoint, _ up: CGPoint, _ depth: Float) {
     guard let arView else { return }
-    // The fireball: half a palm-length from the palm centre toward the fingers, a little in front of
-    // the hand. A prop picture: in the palm itself.
-    let reach: CGFloat = hangProp ? 0.2 : (holdingProp ? 0.12 : 0.55)
+    // The fireball rests on the palm (raised below). The one made of particles: half a palm-length
+    // from the palm centre toward the fingers, a little in front of the hand. A prop picture: in the
+    // palm itself.
+    let reach: CGFloat = fire != nil ? 0 : hangProp ? 0.2 : (holdingProp ? 0.12 : 0.55)
     let target = CGPoint(x: palm.x + up.x * reach, y: palm.y + up.y * reach)
     guard let ray = arView.ray(through: target) else { return }
     let dir = simd_normalize(ray.direction)
-    let p = ray.origin + dir * (depth - 0.03)
+    var p = ray.origin + dir * (depth - 0.03)
+    // Real size next to the hand, a little bigger far away so it still shows.
+    let fireScale = max(1, min(1.4, depth / 0.6))
+    if fire != nil { p.y += Fireball.radius * fireScale * 0.9 }
     if let old = ballPosition, simd_distance(old, p) < 0.25 {
       ballPosition = old + (p - old) * (hangProp ? 0.35 : 0.55)
     } else {
@@ -797,7 +820,7 @@ final class FaceHandFx {
     ball.position = ballPosition!
     let scale = max(0.6, min(1.6, depth / 0.4))  // keep it about palm-sized as the hand moves away
     ball.scale = [scale, scale, scale]
-    fire?.hold(at: ballPosition!, scale: scale)
+    fire?.hold(at: ballPosition!, scale: fireScale)
     faceCamera()
     lastHandSeen = CACurrentMediaTime()
     ball.isEnabled = true
@@ -819,18 +842,20 @@ final class FaceHandFx {
     frames += 1
     if rear, rearModel.isEnabled, CACurrentMediaTime() - lastRearFace > 0.4 { rearModel.isEnabled = false }
     if showShirt, shirtCard.isEnabled, CACurrentMediaTime() - lastBodySeen > 0.6 { shirtCard.isEnabled = false }
+    // Gone together with the character's body (FireAvatar hides it after the same time).
+    if wearsAvatar { faceRoot?.isEnabled = CACurrentMediaTime() - lastFaceSeen < 0.6 }
     guard showBall else { return }
     let now = CACurrentMediaTime()
     guard now - lastHandSeen > 0.35 else { return }
     // A prop picture is only ever in the hand: it goes away with the hand (the fireball waits by the face).
-    guard !holdingProp, let root = faceRoot, now - lastFaceSeen < 0.5 else {
+    guard !holdingProp, faceRoot != nil, now - lastFaceSeen < 0.5 else {
       ball.isEnabled = false
       fire?.lost()
       return
     }
     // The face's right side, at cheek height, a little in front (appears to the right on screen).
     let bob = Float(sin(now * 3)) * 0.008
-    let target = root.convert(position: [-0.14, -0.02 + bob, 0.05], to: nil)
+    let target = faceMount.convert(position: [-0.14, -0.02 + bob, 0.05], to: nil)
     if ball.isEnabled, let old = ballPosition, simd_distance(old, target) < 0.4 {
       ballPosition = old + (target - old) * 0.2
     } else {

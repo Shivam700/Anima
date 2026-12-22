@@ -28,7 +28,7 @@ final class Fireball {
   private let ball = Entity()  // turned to the camera, its middle at the ball's middle
   private let card = ModelEntity()
   private let glow = ModelEntity()
-  private let lamp = PointLight()  // lights the 3D character
+  private let lamp = PointLight()  // lights 3D things near it, the fire character when it is on
 
   private let book: Book
   private let pages: [MeshResource]
@@ -46,7 +46,7 @@ final class Fireball {
   private var scale: Float = 1
   private var path: (from: SIMD3<Float>, over: SIMD3<Float>, to: SIMD3<Float>) = (.zero, .zero, .zero)
 
-  private static let radius: Float = 0.042  // metres
+  static let radius: Float = 0.042  // metres
   private static let lampStrength: Float = 3000  // lumens; a guess until seen on a phone
   private static let flight = 0.75  // seconds
   // Loading and colouring take a moment, so they happen here; one at a time, in order.
