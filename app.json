@@ -6,12 +6,12 @@
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "anima",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "ios": {
       "icon": "./assets/expo.icon",
       "bundleIdentifier": "com.jamiepark.anima",
       "infoPlist": {
-        "NSSpeechRecognitionUsageDescription": "Anima listens for \"Anima, \u2026\" voice commands while you film, so you can add effects and start recording hands-free. Speech is recognised on your phone."
+        "NSSpeechRecognitionUsageDescription": "Anima listens for \"Anima, …\" voice commands while you film, so you can add effects and start recording hands-free. Speech is recognised on your phone."
       }
     },
     "android": {
@@ -63,7 +63,8 @@
       ],
       "expo-image",
       "expo-status-bar",
-      "expo-web-browser"
+      "expo-web-browser",
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": true,

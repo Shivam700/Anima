@@ -50,9 +50,9 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     didSet {
       guard camera != oldValue, running else { return }
       if fxMode(effects, camera) && fxMode(effects, oldValue) {
+        configKind = ""  // another camera: always restart the session
         swapEffects()
         activeCamera = rear ? "back" : "front"
-        arView.session.run(effectsConfig(), options: [.resetTracking, .removeExistingAnchors])
       } else {
         stop()
         start()
@@ -65,6 +65,12 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   private func fxMode(_ effects: [String], _ camera: String) -> Bool { !effects.isEmpty || !camera.isEmpty }
 
   private func effectsConfig() -> ARConfiguration {
+    // The 3D fire character on the back camera: ARKit's full-body tracking.
+    if rear && effects.contains("avatar") && ARBodyTrackingConfiguration.isSupported {
+      let config = ARBodyTrackingConfiguration()
+      config.automaticSkeletonScaleEstimationEnabled = true
+      return config
+    }
     if rear {
       let config = ARWorldTrackingConfiguration()
       config.worldAlignment = .gravity
@@ -98,6 +104,14 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     }
   }
   private var fx: FaceHandFx?
+  // The face effect being replaced: kept on (and moving) until the new one has its face drawn, so
+  // a new mask goes straight on over the old face with nothing showing in between.
+  private var outgoing: FaceHandFx?
+  // The "avatar" effect: the rigged 3D fire character moving with the person.
+  private var avatar: FireAvatar?
+  // Which AR configuration is running, so a change of effects that needs another one restarts it.
+  private var configKind = ""
+  private func configName(_ config: ARConfiguration) -> String { String(describing: type(of: config)) }
   // The "suit" effect, drawn over the camera picture (read by the render step, so behind a lock).
   private var suit: BodySuit? {
     get { suitLock.lock(); defer { suitLock.unlock() }; return _suit }
@@ -152,6 +166,8 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     updates = arView.scene.subscribe(to: SceneEvents.Update.self) { [weak self] event in
       self?.fly(by: Float(event.deltaTime))
       self?.fx?.tick()
+      self?.outgoing?.tick()
+      self?.avatar?.tick()
     }
 
     // Every frame: show it as usual, and hand it to the recorder while one is running.
@@ -234,13 +250,45 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   }
 
   private func swapEffects() {
-    fx?.remove()
-    fx = FaceHandFx(arView: arView, effects: effects.filter { $0 != "shirt" }, art: art, shirtArt: shirtArt, prop: prop, rear: rear)
+    let old = fx
+    let next = FaceHandFx(arView: arView, effects: effects.filter { $0 != "shirt" }, art: art, shirtArt: shirtArt, prop: prop, rear: rear)
+    fx = next
+    outgoing?.remove()
+    outgoing = nil
+    if let old, next.preparing {
+      outgoing = old
+      let handOver = { [weak self, weak next] in
+        guard let self, let next, self.fx === next else { return }
+        self.outgoing?.remove()
+        self.outgoing = nil
+      }
+      next.onShown = handOver
+      // Never longer than a few seconds (say the face is out of view).
+      DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: handOver)
+    } else {
+      old?.remove()
+    }
     // Keep a running suit when only the other effects changed (a new one blinks off while it loads).
     let kind = effects.contains("suit") ? "suit" : (effects.contains("shirt") ? "shirt" : "")
     if kind.isEmpty || kind != suitKind || suit == nil { suit = makeSuit() }
     suitKind = kind
+    swapAvatar()
+    // The character on the back camera needs body tracking: switch the session over when it changes.
+    let config = effectsConfig()
+    if configName(config) != configKind {
+      configKind = configName(config)
+      arView.session.run(config, options: [.resetTracking, .removeExistingAnchors])
+    }
   }
+
+  private func swapAvatar() {
+    // Loading the character takes a moment: keep it when only other effects changed.
+    if effects.contains("avatar"), avatar != nil, avatarRear == rear { return }
+    avatar?.remove()
+    avatar = effects.contains("avatar") ? FireAvatar(arView: arView, rear: rear) : nil
+    avatarRear = rear
+  }
+  private var avatarRear = false
   private var suitKind = ""
 
   private func start() {
@@ -252,7 +300,9 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       fx = FaceHandFx(arView: arView, effects: effects.filter { $0 != "shirt" }, art: art, shirtArt: shirtArt, prop: prop, rear: rear)
       suit = makeSuit()
       suitKind = effects.contains("suit") ? "suit" : (effects.contains("shirt") ? "shirt" : "")
+      swapAvatar()
       activeCamera = rear ? "back" : "front"
+      configKind = configName(config)
       arView.session.run(config, options: [.resetTracking, .removeExistingAnchors])
       running = true
       startStats()
@@ -273,6 +323,11 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     arView.session.pause()
     fx?.remove()
     fx = nil
+    outgoing?.remove()
+    outgoing = nil
+    avatar?.remove()
+    avatar = nil
+    configKind = ""
     suit = nil
     statsTimer?.invalidate()
     statsTimer = nil
@@ -302,6 +357,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
         "camera": self.activeCamera,
         "suit": self.suit?.state ?? "",
         "recorder": self.recorderProblem,
+        "avatar": self.avatar.map { "\($0.status), \($0.poses) poses" } ?? "",
       ])
       fx.resetCounts()
       self.suit?.resetCounts()
@@ -420,15 +476,29 @@ class ArCameraView: ExpoView, ARSessionDelegate {
 
   func session(_ session: ARSession, didUpdate frame: ARFrame) {
     fx?.update(frame: frame)
+    outgoing?.update(frame: frame)
     suit?.update(frame: frame, view: arView)
+    avatar?.update(frame: frame)
   }
 
   func session(_ session: ARSession, didAdd anchors: [ARAnchor]) {
-    for case let face as ARFaceAnchor in anchors { fx?.update(face: face) }
+    track(anchors)
   }
 
   func session(_ session: ARSession, didUpdate anchors: [ARAnchor]) {
-    for case let face as ARFaceAnchor in anchors { fx?.update(face: face) }
+    track(anchors)
+  }
+
+  private func track(_ anchors: [ARAnchor]) {
+    for anchor in anchors {
+      if let face = anchor as? ARFaceAnchor {
+        fx?.update(face: face)
+        outgoing?.update(face: face)
+        avatar?.update(face: face)
+      } else if let body = anchor as? ARBodyAnchor {
+        avatar?.update(body: body)
+      }
+    }
   }
 
   func session(_ session: ARSession, cameraDidChangeTrackingState camera: ARCamera) {
