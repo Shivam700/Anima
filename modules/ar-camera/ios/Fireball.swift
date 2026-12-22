@@ -81,13 +81,17 @@ final class Fireball {
 
   // MARK: - What it is told
 
+  // Gets the fire ready in these colours without lighting it, so it is there at once when asked for.
+  func prepare(_ colors: String) {
+    guard colors != self.colors else { return }
+    if stage == .idle { material = nil }  // never lit in the old colours first
+    load(colors)
+  }
+
   // colors: "core,start,end" in hex, or "" for natural fire. Lights when there is a hand to be in.
   func light(_ colors: String) {
     wanted = true
-    if colors != self.colors {
-      if stage == .idle { material = nil }  // never lit in the old colours first
-      load(colors)
-    }
+    prepare(colors)
     if stage == .out { go(.idle) }
   }
 

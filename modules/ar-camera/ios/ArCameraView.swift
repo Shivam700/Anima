@@ -106,8 +106,8 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   // The fireball's colours, "core,start,end" in hex; empty = natural orange fire.
   var fireColors = "" {
     didSet {
-      guard fireColors != oldValue, running, effects.contains("fireball") else { return }
-      swapEffects()
+      guard fireColors != oldValue, running else { return }
+      if effects.contains("fireball") { swapEffects() } else { fire?.prepare(fireColors) }
     }
   }
   private var fx: FaceHandFx?
@@ -261,11 +261,13 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   // Lights or puts out the fireball. Kept through every other change of effects, so it neither
   // restarts nor stops mid-throw.
   private func updateFire() {
+    // Made ready as the camera opens: its pictures take a moment to load.
+    if fire == nil { fire = Fireball(arView: arView) }
     if effects.contains("fireball") {
-      if fire == nil { fire = Fireball(arView: arView) }
       fire?.light(fireColors)
     } else {
       fire?.putOut()
+      fire?.prepare(fireColors)
     }
   }
 

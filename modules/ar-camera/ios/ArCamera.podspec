@@ -16,6 +16,9 @@ Pod::Spec.new do |s|
 
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',
+    # Optimized in development builds too: the effects go through millions of pixels, and without this
+    # the fireball takes seconds to get ready.
+    'SWIFT_OPTIMIZATION_LEVEL' => '-O',
   }
 
   s.source_files = '**/*.{h,m,mm,swift}'

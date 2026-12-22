@@ -39,8 +39,12 @@ const heard = (phrase: string) =>
     .replace(/\b(fire|fires|fired|fiery|fibre|fiber|five|flyer|friar|higher)[ -]?(balls?|bowls?|bulls?|bold|bald|bol)\b/g, 'fireball')
     .replace(/\bfirewalls?\b/g, 'fireball');
 
+// The gold 3D character comes on only when it is asked for in full.
+const CHARACTER = /\b(fire|flame|gold|golden|3 ?d) (character|figure|man|person|avatar)\b|\bavatar\b|\bmidianga\b/;
+
 export function effectIn(phrase: string): FxEffect | null {
   const p = heard(phrase);
+  if (CHARACTER.test(p)) return 'avatar';
   // "Make his body art", "put an art suit on him", "turn my clothes into fire".
   if (new RegExp(`\\b${SUIT}\\b`).test(p)) return 'suit';
   if (/\b(t-?shirts?|t shirts?|tshirts?|shirts?|chest|tee)\b/.test(p)) return 'shirt';
@@ -48,8 +52,8 @@ export function effectIn(phrase: string): FxEffect | null {
   // "fireball on my face" means fire on the face.
   const face = /\b(face|head|forehead)\b/.test(p);
   if (!face && /\bfire ?balls?\b|\bball\b|\bin (my|their|his|her) hands?\b/.test(p)) return 'fireball';
-  // "Give me fire", "hold the fire": something for the hand. "Fireball" is often heard as just "fire".
-  if (!face && !/\bmasks?\b/.test(p) && /^(give|hold|grab)\b.*\b(fire|flames?)\b/.test(p)) return 'fireball';
+  // "Give me fire", "fire": the fireball, unless it is for the face. "Fireball" is often heard as just "fire".
+  if (!face && !/\bmasks?\b/.test(p) && /\b(fire|flames?|flaming|burning)\b/.test(p)) return 'fireball';
   if (/\b(fire|fire ?balls?|flame|flames|flaming|burning)\b/.test(p)) return 'mask';
   if (/\b(art|arts|artwork|heart|character|drawing)\b/.test(p) || /\bmy mask\b/.test(p)) return 'art';
   if (/\bmask\b/.test(p)) return 'mask';
@@ -226,7 +230,7 @@ function parseWake(phrase: string, names: string[]): VoiceCommand | null {
   // Shiv's mask (the fire mask, from his camera) is never one of the user's props.
   const shiv = /\bshiv/.test(p);
   const index = shiv ? undefined : propNumberIn(p);
-  const name = shiv ? undefined : (propNameIn(p, names) ?? maskProp(p, names));
+  const name = shiv || (CHARACTER.test(p) && !exactPropName(p, names)) ? undefined : (propNameIn(p, names) ?? maskProp(p, names));
   if (index || (name && !otherColorFireball(p, name))) return named(name, p, index);
   const effect = effectIn(p);
   if (effect) return OFF_VERB.test(p) || /\b(off|stop|no more)\b/.test(p) ? { kind: 'off', effect } : on(effect, p);
@@ -245,7 +249,7 @@ function parseVerb(phrase: string, names: string[]): VoiceCommand | null {
   // Shiv's mask (the fire mask, from his camera) is never one of the user's props.
   const shiv = /\bshiv/.test(p);
   const index = shiv ? undefined : propNumberIn(p);
-  const name = shiv ? undefined : (propNameIn(p, names) ?? maskProp(p, names));
+  const name = shiv || (CHARACTER.test(p) && !exactPropName(p, names)) ? undefined : (propNameIn(p, names) ?? maskProp(p, names));
   if (index || (name && !otherColorFireball(p, name))) return named(name, p, index);
   const effect = effectIn(p);
   if (!effect) return null;

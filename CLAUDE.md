@@ -15,7 +15,8 @@ The app has three tabs, with a custom glass tab bar (`src/components/route-tab-b
 - **Collection** (`src/app/(tabs)/create.tsx` → `src/components/create-screen.tsx`): the
   Midianga painting with a drawer of props over it. "Add prop" sends a photo to the cut-out
   service and names it for voice. "Describe" makes a prop from words.
-- **Camera** (`src/app/(tabs)/camera.tsx`): the AR camera with the avatar. It has a voice-driven
+- **Camera** (`src/app/(tabs)/camera.tsx`): the AR camera. It opens on the person as they
+  are; the avatar comes on only when asked for ("put on the fire character"). It has a voice-driven
   shutter, a 15 s countdown, a props drawer, pinning, and the camera flip. The voice commands live
   in `src/fx/voice-commands.ts`.
 - **Shots** (`src/app/(tabs)/storyboard.tsx`): a looping reel of the recorded shots and their

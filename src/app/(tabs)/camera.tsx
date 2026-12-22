@@ -45,16 +45,15 @@ const GLASS = isLiquidGlassAvailable();
 const SHUTTER_ORB = require('@/assets/images/orb/shutter-orb.png');
 
 
-// The fire character. On the camera it is worn with Shiv's AR effects:
+// The camera opens on the person as they are. The fire character comes on only when asked for by
+// voice ("put on the fire character"), worn with Shiv's AR effects:
 // - 'avatar': the rigged 3D character (modules/ar-camera/ios/assets/fire-figure.usdz) whose bones
 //   follow the person's (ARKit body tracking on the back camera, Vision 3D pose on the front),
 //   stretched to their own height and limb lengths.
 // - 'art': its face wrapped onto ARKit's live face mesh, which moves with every expression (a smile
 //   is the character smiling); eye holes let the person's own eyes, blinks and glances show.
-const FIRE_FIGURE = require('@/assets/images/fire/fire-figure.png');
 const FIRE_FACE = require('@/assets/images/fire/fire-face.png');
 const FIRE_FABRIC = require('@/assets/images/fire/fire-fabric.png');
-const FIGURE_RATIO = 1356 / 1003;
 
 // The native effects read pictures from files: copy the bundled ones out once.
 async function fireFiles() {
@@ -79,7 +78,7 @@ const ENTRANCE_DROP = 220;
 const CONTROLS_ABOVE = 105;
 const SHUTTER = 77;
 
-// First-time camera: "Say 'Anima! Put the mask on my face'". Remembered on the device once done.
+// First-time camera: "Say 'Anima! Give me a fireball'". Remembered on the device once done.
 const onboardingFile = () => new File(new Directory(Paths.document, 'camera'), 'fire-figure-onboarded.json');
 
 function readOnboarded() {
@@ -112,11 +111,11 @@ export default function CameraScreen() {
   const { setShots, setPanels, setRevealPanel, props, artworks } = useStudio();
 
   const [onboarded, setOnboarded] = useState(readOnboarded);
-  const [fireOn, setFireOn] = useState(onboarded);
-  // What the fire character wears on its face, by voice: its own fire face (the painting's),
-  // Shiv's fire mask (Live FX's "mask"), one of the props, or nothing (the person's own face shows
-  // inside its flame crown).
-  const [face, setFace] = useState<'fire' | 'shiv' | 'prop' | 'bare'>('fire');
+  // The 3D fire character on the body.
+  const [characterOn, setCharacterOn] = useState(false);
+  // What is worn on the face, by voice: the fire character's face (the painting's), Shiv's fire mask
+  // (Live FX's "mask"), one of the props, or nothing.
+  const [face, setFace] = useState<'fire' | 'shiv' | 'prop' | 'bare'>('bare');
   // The prop worn on the face: its saved copy (what the camera reads), the picture it came from.
   const [faceProp, setFaceProp] = useState<{ uri: string; source: string } | null>(null);
   const [camera, setCamera] = useState<'front' | 'back'>('front');
@@ -124,7 +123,7 @@ export default function CameraScreen() {
   const [heldUri, setHeldUri] = useState('');
   // The fireball in the hand, asked for by voice, and its colours. One thing in the hand at a time.
   const [fireball, setFireball] = useState(false);
-  const [ballColors, setBallColors] = useState('');
+  const [ballColors, setBallColors] = useState(() => fireColors(undefined, artworks.at(-1)?.sample));
   const [pinning, setPinning] = useState(false);
   const [pins, setPins] = useState<Pin[]>([]);
   const [recording, setRecording] = useState(false);
@@ -232,19 +231,16 @@ export default function CameraScreen() {
     // The rigged 3D character moves with the body; its face is worn on the live face mesh (the fire
     // face once its picture is ready, Shiv's fire mask with its crown and flames, or a prop).
     const list: FxEffect[] = [];
-    if (fireOn) {
-      if (face === 'shiv') list.push('mask');
-      else if (face === 'prop' ? faceProp : face === 'fire' && fire) list.push('art');
-      list.push('avatar');
-    }
+    if (face === 'shiv') list.push('mask');
+    else if (face === 'prop' ? faceProp : face === 'fire' && fire) list.push('art');
+    if (characterOn) list.push('avatar');
     if (heldUri) list.push('prop');
     else if (fireball) list.push('fireball');
     return list;
-  }, [fireOn, face, faceProp, fire, heldUri, fireball]);
+  }, [characterOn, face, faceProp, fire, heldUri, fireball]);
 
-  // Put the fire figure on, and remember that the first-time prompt is done.
-  function maskOn() {
-    setFireOn(true);
+  // Remember that the first-time prompt is done.
+  function endPrompt() {
     if (!onboarded) {
       setOnboarded(true);
       void markOnboarded();
@@ -332,6 +328,11 @@ export default function CameraScreen() {
   const fxArt = stats?.art ?? '';
   const fxMask = stats?.maskState ?? '';
   const fxAvatar = stats?.avatar ?? '';
+  const fxBall = stats?.fireball ?? '';
+  const fxRates = stats ? `hands=${Math.round(stats.handsPerSecond)}/s look=${Math.round(stats.visionMs)}ms fps=${Math.round(stats.fps)}` : '';
+  useEffect(() => {
+    if (__DEV__ && fireball) console.log(`[camera fx] fireball=${fxBall} ${fxRates}`);
+  }, [fireball, fxBall, fxRates]);
   useEffect(() => {
     if (__DEV__ && (fxArt || fxMask)) console.log(`[camera fx] face=${face} art=${fxArt} mask=${fxMask} avatar=${fxAvatar}`);
   }, [face, fxArt, fxMask, fxAvatar]);
@@ -366,6 +367,19 @@ export default function CameraScreen() {
     return propNames[at] || `prop ${at + 1}`;
   }
 
+  // Drawn on the phone, so it is there at once: in the colour asked for, else the colours of the
+  // newest painting, else natural fire. It goes in the person's own hand, so the character comes off.
+  function lightFireball(color?: string) {
+    if (characterOn) {
+      setCharacterOn(false);
+      setFace('bare');
+    }
+    setBallColors(fireColors(color, artworks.at(-1)?.sample));
+    setFireball(true);
+    void hold(null);
+    setStatus(color ? `Your ${color} fireball: raise your hand.` : 'Fireball: raise your hand.');
+  }
+
   // One voice command. Everything comes off the same way: "remove / take off / get rid of …".
   async function obey(command: VoiceCommand, said: string) {
     if (command.kind === 'camera') {
@@ -393,21 +407,18 @@ export default function CameraScreen() {
     }
     if (command.kind === 'on') {
       if (command.camera) setCamera(command.camera);
-      // The first time, "the mask" is the fire character itself. The fireball goes in the person's own
-      // hand, with or without the character.
-      const first = !fireOn;
-      if (first && command.effect !== 'fireball') maskOn();
-      if (command.effect === 'fireball') {
+      endPrompt();
+      if (command.effect === 'avatar') {
+        setCharacterOn(true);
+        setFace('fire');
+        setFireball(false);
+        setStatus('Fire character on.');
+      } else if (command.effect === 'fireball') {
         if (command.unnamed) {
           setStatus('No prop by that name yet: add it on the Collection tab.');
           return;
         }
-        // Drawn on the phone, so it is there at once: in the colour asked for, else the colours of
-        // the newest painting, else natural fire (the fire character's own colours).
-        setBallColors(fireColors(command.color, artworks.at(-1)?.sample));
-        setFireball(true);
-        void hold(null);
-        setStatus(command.color ? `Your ${command.color} fireball: raise your hand.` : 'Fireball: raise your hand.');
+        lightFireball(command.color);
       } else if (command.effect === 'prop') {
         const uri = command.name || command.index ? propMeant(command) : (heldProp ?? props.at(-1));
         if (!uri) {
@@ -428,18 +439,27 @@ export default function CameraScreen() {
         setStatus('Looking for the mask in your props…');
         const uri = await maskAmongProps();
         if (uri) await wear(uri);
-        else if (first) setFace('fire');
         else setStatus('No mask in your props yet: add one on the Collection tab.');
-      } else if (command.effect === 'mask' && !first && /\bmasks?\b/i.test(said)) {
+      } else if (command.effect === 'mask' && /\bmasks?\b/i.test(said)) {
         setStatus('No mask in your props yet: add one on the Collection tab.');
-      } else if (command.effect === 'mask' || command.effect === 'art' || command.effect === 'suit') {
+      } else if (command.effect === 'mask') {
         setFace('fire');
-        if (!first) setStatus('Fire face on.');
+        setStatus('Fire face on.');
+      } else if (command.effect === 'suit' || command.effect === 'shirt') {
+        // The real suit goes here. Never the fire character or its face.
+        setStatus('The suit isn’t ready yet.');
+      } else if (command.effect === 'art') {
+        setStatus('Add it as a prop first, then say its name.');
       }
       return;
     }
     // Off.
-    if (command.effect === 'fireball') {
+    if (command.effect === 'suit' || command.effect === 'shirt') return;
+    if (command.effect === 'avatar') {
+      setCharacterOn(false);
+      setFace('bare');
+      setStatus('Fire character off.');
+    } else if (command.effect === 'fireball') {
       setFireball(false);
       // A saved fireball picture held in the hand is "the fireball" too.
       if (heldProp && /\bfire ?ball/i.test(propLabel(heldProp))) void hold(null);
@@ -553,7 +573,7 @@ export default function CameraScreen() {
     Math.min((drawerHeight - (TabBarSpace + insets.bottom) - PEEK) * 1.3, tabBarTop - 8 - (drawerTop - CONTROLS_ABOVE + SHUTTER)),
   );
   // The first time, the drawer starts out of sight below and, once the tab shows, bounces up to
-  // rest closed, the buttons riding up with it; the view stays clear for the fire character.
+  // rest closed, the buttons riding up with it; the view stays clear for the first prompt.
   const [drawerY] = useState(() => new Animated.Value(onboarded ? 0 : recessed + ENTRANCE_DROP));
   const [drawerOpen, setDrawerOpen] = useState(onboarded);
   const [entered, setEntered] = useState(onboarded);
@@ -669,39 +689,25 @@ export default function CameraScreen() {
       </DropIn>
 
       {/* Recording: what to say, as on the Camera/Drawer board (the same pink-to-white "Say:
-          “Anima! Put the mask on my face”" as the first-time prompt, in its place). Not recorded. */}
+          “Anima! Give me a fireball”" as the first-time prompt, in its place). Not recorded. */}
       <Animated.View
         pointerEvents="none"
         accessible
         accessibilityElementsHidden={!recording}
-        accessibilityLabel="Say: Anima! Put the mask on my face."
+        accessibilityLabel="Say: Anima! Give me a fireball."
         style={[styles.prompt, { top: window.height * (252 / 852), opacity: cue }]}>
         <PromptText />
       </Animated.View>
 
-      {/* First time: the fire character waits on screen until you ask to wear it. */}
-      {showPrompt && (
-        <Image
-          source={FIRE_FIGURE}
-          pointerEvents="none"
-          style={[
-            styles.figure,
-            {
-              width: window.width * 1.25,
-              height: window.width * 1.25 * FIGURE_RATIO,
-              top: insets.top,
-            },
-          ]}
-          contentFit="contain"
-          accessibilityLabel="The fire character"
-        />
-      )}
-
+      {/* First time: what to say. */}
       {showPrompt && (
         <Pressable
-          onPress={maskOn}
+          onPress={() => {
+            endPrompt();
+            lightFireball();
+          }}
           accessibilityRole="button"
-          accessibilityLabel="Say: Anima! Put the mask on my face. Or tap to put it on."
+          accessibilityLabel="Say: Anima! Give me a fireball. Or tap to get one."
           style={[styles.prompt, { top: window.height * (252 / 852) }]}>
           {/* Pink-to-white words, as on the board: the gradient shows through the text. */}
           <PromptText />
@@ -864,9 +870,9 @@ export default function CameraScreen() {
   );
 }
 
-// "Say: 'Anima! Put the mask on my face'" in the board's pink-to-white gradient, bottom to top.
+// "Say: 'Anima! Give me a fireball'" in the board's pink-to-white gradient, bottom to top.
 function PromptText() {
-  const lines = ['Say:', '“Anima!', 'Put the mask', 'on my face”'];
+  const lines = ['Say:', '“Anima!', 'Give me', 'a fireball”'];
   // Each line takes its colour from where it sits in the gradient (#E33742 → #FF58FF → #FFF8FF).
   const colors = ['#FFE9FF', '#FF7BFF', '#F552B5', '#E8404F'];
   return (
@@ -916,11 +922,6 @@ const styles = StyleSheet.create({
     lineHeight: 30,
     color: '#FFFFFF',
     fontVariant: ['tabular-nums'],
-  },
-  figure: {
-    position: 'absolute',
-    alignSelf: 'center',
-    opacity: 0.95,
   },
   prompt: {
     position: 'absolute',
