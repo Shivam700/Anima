@@ -1,5 +1,5 @@
 import type { FxEffect } from '../../modules/ar-camera';
-import { isOnlyPlace, PLACE_UNFINISHED, placesIn, type Place, type Placed } from './places';
+import { isOnlyPlace, PLACE_UNFINISHED, placeNext, placesIn, type Place, type Placed } from './places';
 
 // Voice commands for Live FX. Two ways to give one:
 // - "Anima, …": anything after the wake word ("Anima, fireball", "Anima, action", "Anima, cut").
@@ -392,6 +392,15 @@ function parseVerb(phrase: string, names: string[]): VoiceCommand | null {
   return OFF_VERB.test(p) ? { kind: 'off', effect } : on(effect, p);
 }
 
+// "…on my chest and fire on my head": the second thing, after a place, and where it starts.
+function anotherThing(phrase: string) {
+  for (const m of phrase.matchAll(/\band\s+/gi)) {
+    const words = phrase.slice(m.index + m[0].length);
+    if (words && !placeNext(words) && placesIn(phrase.slice(0, m.index))?.places.length) return { at: m.index, body: m.index + m[0].length, words };
+  }
+  return null;
+}
+
 // The words so far may go on to change what they ask for: "give me a fire…" (ball), "put the mug…"
 // (on my shoulder), "make it…" (bigger). Worth a short wait.
 export function unfinished(text: string) {
@@ -399,9 +408,11 @@ export function unfinished(text: string) {
   const alight = /\b(set|light)\b.*\bon fire\s*$/i.test(text) && !!placesIn(text.slice(text.search(/\b(set|light)\b(?!.*\b(set|light)\b)/i)));
   if (alight) return false;
   if (/\b(fire|make it|turn it|a|the|and)\s*$/i.test(text) || PLACE_UNFINISHED.test(text)) return true;
-  // "Take Plum…" (off).
-  if (/\btake\b(?!.*\boff\b)(\s+\S+){1,4}\s*$/i.test(text)) return true;
-  const last = [...text.matchAll(/\b(put|place|stick|set|add|move|swap|replace|call|name|rename)\b/gi)].at(-1);
+  const last = [...text.matchAll(/\b(put|place|stick|set|add|move|swap|replace|call|name|rename|take|remove)\b/gi)].at(-1);
+  // "Put the mug on my chest and fire…" (on my head).
+  for (let more = last && anotherThing(text.slice(last.index)); more; more = anotherThing(more.words)) {
+    if (!placesIn(more.words)) return true;
+  }
   // A name may have more words to come.
   if (last && /^(call|name|rename)$/i.test(last[0])) return true;
   return !!last && !COMPLETE.test(text) && !placesIn(text.slice(last.index));
@@ -424,9 +435,18 @@ export function findCommands(transcript: string, from: number, settled = false, 
     ...[...text.matchAll(WAKE)].map((m) => ({ at: m.index, body: m.index + m[0].length, wake: true })),
     ...[...text.matchAll(VERB)].map((m) => ({ at: m.index, body: m.index, wake: false, bare: false })),
   ]
-    .map((s) => ({ bare: false, ...s }))
+    .map((s) => ({ bare: false, verb: '', ...s }))
     .sort((a, b) => a.at - b.at || Number(a.bare) - Number(b.bare))
     .filter((s, i, all) => !(s.bare && all.some((o, j) => j !== i && o.at === 0)));
+  // One verb for several things: "put the mug on my chest and fire on my head and a hat on my knee".
+  for (let i = 0; i < starts.length; i++) {
+    const start = starts[i];
+    const next = anotherThing(text.slice(start.body, starts[i + 1]?.at ?? text.length));
+    const verb = start.verb || (text.slice(start.body).match(/^(put|place|stick|add|set|take|remove)\b/i)?.[1] ?? '');
+    if (next && verb) {
+      starts.splice(i + 1, 0, { at: start.body + next.at, body: start.body + next.body, wake: false, bare: false, verb });
+    }
+  }
   starts.forEach((start, i) => {
     const end = i + 1 < starts.length ? starts[i + 1].at : text.length;
     // "Anima, put the fireball on me": the verb phrase right after the wake word carries the command.
@@ -436,6 +456,11 @@ export function findCommands(transcript: string, from: number, settled = false, 
     const before = transcript.slice(0, from + start.at).match(/\b(my (?:(?:left|right) )?\w+)\s*$/i)?.[1];
     if (before && /\b(on|onto)$/i.test(words) && placesIn(`on ${before}`)?.places.length) words += ` ${before}`;
     // Said right after something was asked for: "…my head", "on my shoulder", "and my knee".
+    // The first one was done as it was heard; this is the rest of the sentence.
+    if (start.bare && from > 0 && /^and\s/i.test(words) && !placeNext(words.slice(4)) && placesIn(words)) {
+      words = `${/\b(off|from)\b/i.test(words) ? 'take' : 'put'} ${words.slice(4)}`;
+    }
+    if (start.verb) words = `${start.verb} ${words}`;
     const onlyPlace = start.bare && isOnlyPlace(words);
     const goesOn = onlyPlace && from > 0;
     if (onlyPlace && !goesOn) return;
