@@ -250,7 +250,7 @@ export default function CameraScreen() {
     }
   }
 
-  const { scene, supported, stats, startRecording, stopRecording } = useFxScene(
+  const { scene, supported, stats, throwFireball, startRecording, stopRecording } = useFxScene(
     effects,
     undefined,
     {
@@ -358,6 +358,17 @@ export default function CameraScreen() {
   async function obey(command: VoiceCommand, said: string) {
     if (command.kind === 'camera') {
       setCamera((c) => (command.to === 'flip' ? (c === 'front' ? 'back' : 'front') : command.to));
+      return;
+    }
+    if (command.kind === 'throw') {
+      if (!fireball) {
+        setStatus('Nothing to throw yet: say “give me a fireball”.');
+        return;
+      }
+      // Thrown first, then let go of: it finishes its flight on its own.
+      await throwFireball();
+      setFireball(false);
+      setStatus('');
       return;
     }
     if (command.kind === 'action') {

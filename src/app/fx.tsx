@@ -200,7 +200,7 @@ export default function FxScreen() {
     });
   };
   const onCommand = useRef<(command: VoiceCommand) => void>(() => {});
-  const { scene, supported, stats, startRecording, stopRecording } = useFxScene(
+  const { scene, supported, stats, throwFireball, startRecording, stopRecording } = useFxScene(
     effects,
     (s) => {
       reportStats(session, effects, s, heardSinceReport.current || undefined, didSinceReport.current || undefined);
@@ -468,6 +468,13 @@ export default function FxScreen() {
         if (command.effect === 'prop') setOn((list) => list.filter((x) => x !== 'art' || !faceProp));
         setOn((list) => list.filter((x) => x !== command.effect));
         showDid(`${name(command.effect)} off`);
+      } else if (command.kind === 'throw') {
+        if (!on.includes('fireball')) {
+          showDid('No fireball to throw yet');
+          return;
+        }
+        void throwFireball().then(() => setOn((list) => list.filter((x) => x !== 'fireball')));
+        showDid('Fireball thrown');
       } else if (command.kind === 'camera') {
         if (command.to === 'flip') flip();
         else switchCamera(command.to);

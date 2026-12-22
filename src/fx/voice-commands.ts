@@ -19,6 +19,8 @@ export type VoiceCommand =
   | { kind: 'on'; effect: FxEffect; color?: string; unnamed?: boolean; source?: 'fire' | 'art'; camera?: 'front' | 'back'; onFace?: boolean; name?: string; index?: number }
   | { kind: 'off'; effect: FxEffect; name?: string; index?: number }
   | { kind: 'camera'; to: 'front' | 'back' | 'flip' }
+  // "Throw it": the fireball in the hand flies off.
+  | { kind: 'throw' }
   | { kind: 'action' }
   | { kind: 'cut' };
 
@@ -27,7 +29,7 @@ const WAKE = /\b(anima|animal|anime|animo|an ima|in ima|enema)\b[,.!]?\s*/gi;
 export function hasWake(text: string) {
   return new RegExp(WAKE.source, 'i').test(text);
 }
-const VERB = /\b(put|place|stick|add|give|wear|show|make|take|hold|grab|switch|flip|use|turn on|switch on|remove|take off|turn off|switch off|hide|get rid of|turn|change|dress|paint|cover)\b/gi;
+const VERB = /\b(put|place|stick|add|give|wear|show|make|take|hold|grab|switch|flip|use|turn on|switch on|remove|take off|turn off|switch off|hide|get rid of|turn|change|dress|paint|cover|throw|launch|hurl|toss)\b/gi;
 const OFF_VERB = /\b(remove|take off|turn off|switch off|hide|get rid of)\b|\btake\b.*\boff\b/;
 
 export function effectIn(phrase: string): FxEffect | null {
@@ -186,7 +188,14 @@ function on(effect: FxEffect, phrase: string): VoiceCommand {
 
 // The phrase says where the effect goes ("…on my face", "…on their T-shirt", "…in my hand"), so it
 // is finished: act on it straight away instead of waiting for a pause.
-const COMPLETE = /\b(face|head|forehead|t-?shirts?|t shirts?|shirts?|chest|tee|hands?|camera|body|suits?|outfits?|clothes|costumes?)\s*[.!?]?\s*$/i;
+const COMPLETE = /\b(face|head|forehead|t-?shirts?|t shirts?|shirts?|chest|tee|hands?|camera|body|suits?|outfits?|clothes|costumes?|(?:throw|launch|hurl|toss) it)\s*[.!?]?\s*$/i;
+
+// "Throw it", "launch the fireball". "Throw me a fireball" asks for one instead. null: some other
+// throwing, which is no command. undefined: nothing about throwing.
+function throwIn(p: string): VoiceCommand | null | undefined {
+  if (!/^(throw|launch|hurl|toss)\b/.test(p) || /^\w+ me\b/.test(p)) return undefined;
+  return /^\w+ (it|that|this|(the|my|a|that|this) (\w+ )?(fire|ball|fire ?ball|flames?))\b/.test(p) ? { kind: 'throw' } : null;
+}
 
 // "switch camera", "flip the camera", "back camera", "front camera".
 function cameraIn(phrase: string): VoiceCommand | null {
@@ -201,6 +210,8 @@ function cameraIn(phrase: string): VoiceCommand | null {
 // After "Anima": effects on/off, camera, action, cut.
 function parseWake(phrase: string, names: string[]): VoiceCommand | null {
   const p = phrase.toLowerCase();
+  const thrown = throwIn(p);
+  if (thrown !== undefined) return thrown;
   const camera = cameraIn(p);
   if (camera) return camera;
   // Shiv's mask (the fire mask, from his camera) is never one of the user's props.
@@ -218,6 +229,8 @@ function parseWake(phrase: string, names: string[]): VoiceCommand | null {
 // Starting with a verb, no wake word: effects and the camera.
 function parseVerb(phrase: string, names: string[]): VoiceCommand | null {
   const p = phrase.toLowerCase();
+  const thrown = throwIn(p);
+  if (thrown !== undefined) return thrown;
   const camera = cameraIn(p);
   if (camera) return camera;
   // Shiv's mask (the fire mask, from his camera) is never one of the user's props.

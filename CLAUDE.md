@@ -44,6 +44,9 @@ the Camera tab's top left.
   - **Faces worn on the face:** `FaceHandFx.swift` maps a picture onto the live ARKit face mesh,
     with its eyes lined up to the real eyes. This is Shiv's fire-mask technique, also used for
     props worn as masks. `ArtMask.swift` cuts the picture out and finds its eyes with Vision.
+  - **The fireball:** `Fireball.swift` plays a flipbook of real fire (`assets/fireball.png`, heat
+    and smoke only) and colours it on the phone. The pictures are made by `scripts/fireball`
+    (a fire simulation rendered in Blender); its README has the commands.
   - **Recording:** `ArRecorder.swift` uses AVAssetWriter on RealityKit's post-process frames, so
     on-screen UI (tooltips, buttons) is never in the video.
   - **Voice:** `SpeechListener.swift` uses SFSpeechRecognizer. MediaPipe's face landmarker

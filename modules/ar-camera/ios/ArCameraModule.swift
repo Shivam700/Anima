@@ -95,6 +95,11 @@ public class ArCameraModule: Module {
         view.clear()
       }
 
+      // Throws the fireball in the hand across the picture. Nothing happens without one.
+      AsyncFunction("throwFireball") { (view: ArCameraView) in
+        view.throwFireball()
+      }
+
       // Records what the AR view shows (camera plus 3D objects, no buttons).
       AsyncFunction("startRecording") { (view: ArCameraView) in
         try view.startRecording()

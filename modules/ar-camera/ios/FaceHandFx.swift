@@ -10,9 +10,9 @@ import Vision
 // - "art": the user's own artwork (from the Character tab) worn the same way. If the art has a
 //   face, its eyes are found (Vision) and lined up with the real eyes; eye holes are cut so the
 //   person's eyes show through.
-// - "fireball": Apple's hand-pose model (Vision) finds the open hand; a fireball made of
-//   particles floats just above the palm, placed in 3D at the hand's real distance. Without a
-//   hand in view it floats beside the face.
+// - "fireball": Apple's hand-pose model (Vision) finds the open hand; the fireball (Fireball.swift)
+//   floats just above the palm, placed in 3D at the hand's real distance. Without a hand in view
+//   it floats beside the face.
 // - "prop": a prop picture (Jamie's Props tab, or picked in Live FX) held in the hand like the
 //   fireball, standing up from the palm and always facing the camera.
 // - "shirt": artwork (the user's, or the fire artwork) worn on the T-shirt. Placed from the face
@@ -80,6 +80,9 @@ final class FaceHandFx {
   // Hand
   private let ballRoot = AnchorEntity(world: .zero)
   private let ball = Entity()
+  // The fireball, told where the hand is. Without it (its pictures missing) `ball` holds one made of
+  // particles instead.
+  private var fire: Fireball?
   private var ballPosition: SIMD3<Float>?
   private var lastHandSeen: TimeInterval = 0
   private var lastPalm: CGPoint?
@@ -120,7 +123,7 @@ final class FaceHandFx {
 
   // shirtArt: the artwork worn on the T-shirt; empty = the fire artwork.
   // rear: the back camera (world tracking); effects go on the person in front of it.
-  init(arView: ARView, effects: [String], art: String, shirtArt: String = "", prop: String = "", fireColors: String = "", rear: Bool = false) {
+  init(arView: ARView, effects: [String], art: String, shirtArt: String = "", prop: String = "", fireColors: String = "", fire: Fireball? = nil, rear: Bool = false) {
     self.arView = arView
     self.rear = rear
     let wearArt = effects.contains("art") && !art.isEmpty
@@ -141,6 +144,7 @@ final class FaceHandFx {
     let holdProp = effects.contains("prop") && !prop.isEmpty
     showBall = holdProp || effects.contains("fireball")
     holdingProp = holdProp
+    self.fire = holdProp || !effects.contains("fireball") ? nil : fire
     // "…#hang": carried, not held up (a bag hangs below the hand, the arm down or up).
     hangProp = holdProp && prop.hasSuffix("#hang")
     showShirt = effects.contains("shirt")
@@ -166,11 +170,27 @@ final class FaceHandFx {
       loadShirt(shirtArt)
     }
     if showBall {
-      if holdProp { loadProp(hangProp ? String(prop.dropLast(5)) : prop) } else { ball.addChild(Self.makeFireball(fireColors)) }
+      if holdProp {
+        loadProp(hangProp ? String(prop.dropLast(5)) : prop)
+      } else if self.fire == nil {
+        ball.addChild(Self.makeFireball(fireColors))
+      }
       ball.isEnabled = false
       ballRoot.addChild(ball)
       arView.scene.addAnchor(ballRoot)
     }
+  }
+
+  // Taking over from the effect before it (a new mask, say): the fireball stays in the same hand,
+  // and the old effect, which may stay on a moment longer, no longer moves it.
+  func takeFire(from old: FaceHandFx) {
+    if fire != nil, old.fire != nil {
+      ballPosition = old.ballPosition
+      lastHandSeen = old.lastHandSeen
+      lastPalm = old.lastPalm
+      lastFaceSeen = old.lastFaceSeen
+    }
+    old.fire = nil
   }
 
   func remove() {
@@ -777,6 +797,7 @@ final class FaceHandFx {
     ball.position = ballPosition!
     let scale = max(0.6, min(1.6, depth / 0.4))  // keep it about palm-sized as the hand moves away
     ball.scale = [scale, scale, scale]
+    fire?.hold(at: ballPosition!, scale: scale)
     faceCamera()
     lastHandSeen = CACurrentMediaTime()
     ball.isEnabled = true
@@ -804,6 +825,7 @@ final class FaceHandFx {
     // A prop picture is only ever in the hand: it goes away with the hand (the fireball waits by the face).
     guard !holdingProp, let root = faceRoot, now - lastFaceSeen < 0.5 else {
       ball.isEnabled = false
+      fire?.lost()
       return
     }
     // The face's right side, at cheek height, a little in front (appears to the right on screen).
@@ -816,6 +838,7 @@ final class FaceHandFx {
     }
     ball.position = ballPosition!
     ball.scale = [0.85, 0.85, 0.85]
+    fire?.hold(at: ballPosition!, scale: 0.85)
     faceCamera()
     ball.isEnabled = true
   }

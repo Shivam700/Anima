@@ -47,6 +47,7 @@ export function useFxScene(
     scene,
     supported: ArCameraModule.isFaceSupported(),
     stats,
+    throwFireball: async () => ref.current?.throwFireball(),
     startRecording: async () => ref.current?.startRecording(),
     // Resolves with the file:// URI of the recording.
     stopRecording: async () => {
