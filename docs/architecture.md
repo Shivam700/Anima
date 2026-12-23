@@ -1,6 +1,6 @@
 # How Anima is built
 
-What the app is: [product.md](product.md). What "done" means for each feature: [features.md](features.md).
+What "done" means for each feature: [features.md](features.md).
 
 **Status, 2026-12-23: this is the target. No code has moved yet.** Where today's code is: section 8 and CLAUDE.md.
 
