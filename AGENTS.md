@@ -2,15 +2,23 @@ This is an Expo/React Native mobile application. Prioritize mobile-first pattern
 
 ## Anima: the plan and the rules (read before every task)
 
-**Goal:** you film yourself on your iPhone, and what you ask for shows up on you, live.
+**Goal (the owner's):** a painter promotes their art by filming live on an iPhone. They ask out loud, and it
+appears on them or around them, with no editing afterwards.
 
-**Plan (draft: the owner has not confirmed the order).** Each is finished before the next starts.
+**The features**, each separate, so that one can be tested, switched off or rolled back alone:
 
-1. **Props by voice:** "give me a mug" looks real and stays in the grip, with the phone sideways.
-2. **Avatar:** any character you describe, the head first, then the full body.
-3. **Your painting on you:** works as a face mask. As a suit it is unsolved.
+1. **Props** in the hand and on the body, live.
+2. **Avatar** that is clear and covers the person: no hand and no face showing underneath.
+3. **Wear my painting:** as a mask, a bag, and later clothes.
+4. **Sky:** the painting as the sky.
+5. **Dreamy:** a blurred, dreamlike background.
+6. **Lights** on the person.
 
-**Done** means it works in a recording made on the owner's iPhone, not only on test videos.
+The order after the avatar is a suggestion; the owner has not confirmed it.
+**How it is built, and where code goes:** [docs/architecture.md](docs/architecture.md). Read it before adding a file.
+It is a proposal: until a move is done, the code is where CLAUDE.md says.
+
+**Done** means it works in a recording made on the owner's iPhone, not only on test videos. No partial features.
 **Not now:** the brushstroke suit, the live AI suit, the gold fire character.
 
 ### How to work
@@ -23,6 +31,7 @@ This is an Expo/React Native mobile application. Prioritize mobile-first pattern
   nothing about how it looks or how fast it is on the phone.
 - When something breaks, add its rule below, in one line, in the same pull request as the fix.
 - Delete what an experiment leaves behind when it is dropped.
+- A feature never uses another feature's code. What two need goes in the shared part.
 
 ### Rules we broke
 

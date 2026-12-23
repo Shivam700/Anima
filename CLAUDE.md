@@ -5,8 +5,9 @@
 Anima is an iPhone app for making short AR videos of yourself. You film with the front camera and ask for
 things out loud ("Hey Anima, give me a mug", "give me a fox avatar", "action", "cut"): props go in your hand
 or on your body, and a character's head or your own painting is worn on your face. You can also add props by
-photographing objects. Each clip lands on a storyboard of shots. What comes next, and what was dropped, is in
-AGENTS.md.
+photographing objects. Each clip lands on a storyboard of shots. The goal, the rules and
+what was dropped are in AGENTS.md. This page describes the code as it is; where it is going is in
+`docs/architecture.md`.
 
 ## Screens
 
