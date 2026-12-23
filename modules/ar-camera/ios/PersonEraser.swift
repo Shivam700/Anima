@@ -258,15 +258,17 @@ kernel void spreadColours(texture2d<float> small [[texture(0)]], texture2d<float
   int top = int(small.get_num_mip_levels()) - 1;
   float4 all = small.sample(soft, uv, level(float(top)));
   float3 colour = all.rgb / max(all.a, 1e-4);
+  float seen = all.a;  // up close the person fills nearly all of it: any background nearby will do
   for (int l = min(top - 1, 8); l >= 0; l--) {
     // Four looks between the spots of that size, or their squares show.
     float2 step = 0.5 * exp2(float(l)) / size;
     float4 c = 0;
     for (int i = 0; i < 4; i++) c += small.sample(soft, uv + step * float2(i & 1 ? 1 : -1, i & 2 ? 1 : -1), level(float(l)));
     c /= 4;
+    seen = max(seen, c.a);
     colour = mix(colour, c.rgb / max(c.a, 1e-4), smoothstep(0.02, 0.35, c.a));
   }
-  filled.write(float4(colour, smoothstep(0.002, 0.02, all.a)), at);
+  filled.write(float4(colour, smoothstep(0.002, 0.02, seen)), at);
 }
 
 struct Corner { float4 position [[position]]; float2 uv; };

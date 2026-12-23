@@ -36,6 +36,8 @@ export type ArCameraViewProps = ViewProps & {
   pins?: string;
   // How big what is in the hand is, 1 = as usual.
   handSize?: number;
+  // Which character the 'plum' effect is: JSON of a Look (src/fx/characters.ts); empty = Plum.
+  look?: string;
   // Which camera the effects use: 'front' (selfie) or 'back' (on the person in front of the phone).
   camera?: 'front' | 'back';
   // Every 2 s while effects are on.
@@ -102,6 +104,10 @@ export const ArCameraModule = requireNativeModule<{
   slowMotion(uri: string, rate: number): Promise<string>;
   // Cuts the main object out of a photo, on the phone (iOS 17); resolves with a see-through PNG's file:// URL.
   cutOut(uri: string): Promise<string>;
+  // Apple's language model on the phone: 'ready', 'off', 'loading' or 'missing'. See src/fx/understand.ts.
+  understandState(): 'ready' | 'off' | 'loading' | 'missing';
+  understandWarmUp(instructions: string): void;
+  understand(instructions: string, prompt: string, form: string): Promise<string>;
   // Dictation (on-device speech recognition) for text fields; results come as onDictation events.
   startDictation(): void;
   stopDictation(): void;

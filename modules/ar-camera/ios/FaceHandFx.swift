@@ -92,6 +92,7 @@ final class FaceHandFx {
   private var ballPosition: SIMD3<Float>?
   private var lastHandSeen: TimeInterval = 0
   private var lastPalm: CGPoint?
+  private let personRequest = PersonMask.request()
   private var heldSide: Float = 0  // which hand holds the prop, by Vision's looks so far: 1 right, -1 left
   // Hands that have something of their own on them (BodyPins.swift): not for what is held here.
   var takenHands: [SIMD3<Float>] = []
@@ -575,6 +576,10 @@ final class FaceHandFx {
     let held = HeldProp()
     self.held = held
     ballRoot.addChild(held.root)
+    if PropModel.isModel(uri) {
+      propStatus = held.load(model: uri) ? "ready (3D, \(uri))" : "failed: no \(uri)"
+      return
+    }
     propStatus = "loading"
     Self.loadArtMaterial(uri, eyeHoles: false, lift: true) { [weak self] result in
       guard let self else { return }
@@ -677,6 +682,7 @@ final class FaceHandFx {
     // The view shows the camera's own picture flipped.
     let flipped = display.a * display.d - display.b * display.c < 0
     let sky = Self.sky(in: arView), turn = Self.turn(for: frame.camera)
+    let personRequest = grips ? self.personRequest : nil
     // How much a hand points up: 1 straight up, -1 hanging straight down.
     func lift(_ up: CGPoint) -> CGFloat { (up.x * sky.x + up.y * sky.y) / max(hypot(up.x, up.y), 1) }
     // The hand that had it last (screen points): it stays in that hand while that hand is seen.
@@ -686,7 +692,12 @@ final class FaceHandFx {
 
     visionQueue.async { [weak self] in
       let t0 = CACurrentMediaTime()
-      if wantHand { try? VNImageRequestHandler(cvPixelBuffer: buffer, orientation: turn).perform([request]) }
+      if wantHand {
+        var requests: [VNRequest] = [request]
+        if let personRequest { requests.append(personRequest) }
+        try? VNImageRequestHandler(cvPixelBuffer: buffer, orientation: turn).perform(requests)
+      }
+      let person = personRequest.flatMap { PersonMask($0) }?.onScreen(display: display, size: viewSize, turn: turn)
       // Back camera: the person's face. Vision needs the picture upright for faces.
       var rearFace: (view: [CGPoint], depths: [Float], mesh: Bool)?
       if wantFace, let template {
@@ -757,7 +768,7 @@ final class FaceHandFx {
                                (index.location.y - little.location.y) * image.height)
             perMetre = max(perMetre, across / 0.06)
           }
-          let seen = HandSeen(joints, looksRight: hand.chirality == .right, flipped: flipped) { toView(Self.unturn($0, turn)) }
+          let seen = HandSeen(joints, looksRight: hand.chirality == .right, flipped: flipped, person: person) { toView(Self.unturn($0, turn)) }
           let depth = min(1.2, max(0.15, fx / Float(max(perMetre, 1))))
           // A hand with its fingers pointing down is hanging by the side, not holding anything.
           let pointingDown = lift(up) <= -0.5
@@ -864,6 +875,16 @@ final class FaceHandFx {
     }
   }
 
+  // And the other way round.
+  static func turned(_ q: CGPoint, _ turn: CGImagePropertyOrientation) -> CGPoint {
+    switch turn {
+    case .down: return CGPoint(x: 1 - q.x, y: 1 - q.y)
+    case .right: return CGPoint(x: q.y, y: 1 - q.x)
+    case .left: return CGPoint(x: 1 - q.y, y: q.x)
+    default: return q
+    }
+  }
+
   // Which way is up in the real world, on the screen (length 1): the phone is often held sideways
   // while the picture stays upright.
   static func sky(in arView: ARView) -> CGPoint {
@@ -893,17 +914,18 @@ final class FaceHandFx {
       }
       return
     }
-    // The fireball rests on the palm (raised below). The one made of particles: half a palm-length
+    // The fireball stands on the hand (raised below), so the hand stays in view. The one made of particles: half a palm-length
     // from the palm centre toward the fingers, a little in front of the hand. A prop picture: in the
     // palm itself.
     let reach: CGFloat = fire != nil ? 0 : hangProp ? 0.2 : (holdingProp ? 0.12 : 0.55)
-    let target = CGPoint(x: palm.x + up.x * reach, y: palm.y + up.y * reach)
+    let top = fire == nil ? 0 : CGFloat(HandSeen.top(seen.points, sky: [Float(sky.x), Float(sky.y)]))
+    let target = CGPoint(x: palm.x + up.x * reach + sky.x * top, y: palm.y + up.y * reach + sky.y * top)
     guard let ray = arView.ray(through: target) else { return }
     let dir = simd_normalize(ray.direction)
     var p = ray.origin + dir * (depth - 0.03)
     // Real size next to the hand, a little bigger far away so it still shows.
-    let fireScale = max(1, min(1.4, depth / 0.6)) * handSize
-    if fire != nil { p.y += Fireball.radius * fireScale * 0.9 }
+    let fireScale = max(0.85, min(1.1, depth / 0.6)) * handSize
+    if fire != nil { p.y += Fireball.radius * fireScale * 1.15 }
     if let old = ballPosition, simd_distance(old, p) < 0.25 {
       ballPosition = old + (p - old) * (hangProp ? 0.35 : 0.55)
     } else {

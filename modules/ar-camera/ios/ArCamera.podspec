@@ -13,6 +13,8 @@ Pod::Spec.new do |s|
   # Google MediaPipe face landmarks (3D) for faces seen by the back camera.
   s.dependency 'MediaPipeTasksVision', '1.0.1'
   s.frameworks = 'ARKit', 'RealityKit', 'AVFoundation', 'MetalPerformanceShaders', 'Vision', 'Speech'
+  # Newer than the oldest iOS the app runs on (iOS 26).
+  s.weak_frameworks = 'FoundationModels'
 
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',
@@ -23,5 +25,5 @@ Pod::Spec.new do |s|
 
   s.source_files = '**/*.{h,m,mm,swift}'
   # Test 3D models (AI-generated, not committed; see .gitignore).
-  s.resource_bundles = { 'ArCameraAssets' => ['assets/*.{usdz,png,json,task}'] }
+  s.resource_bundles = { 'ArCameraAssets' => ['assets/*.{usdz,png,jpg,json,task}'] }
 end

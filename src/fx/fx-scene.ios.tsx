@@ -24,6 +24,7 @@ export function useFxScene(
   pins = '',
   handSize = 1,
   voiceHints = NO_HINTS,
+  look = '',
 ) {
   const ref = useRef<ArCameraViewRef>(null);
   const [stats, setStats] = useState<FxStats | null>(null);
@@ -39,6 +40,7 @@ export function useFxScene(
       fireColors={fireColors}
       pins={pins}
       handSize={handSize}
+      look={look}
       style={StyleSheet.absoluteFill}
       voiceHints={voiceHints}
       listening={voice?.listening ?? false}

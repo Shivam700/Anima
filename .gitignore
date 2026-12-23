@@ -48,6 +48,9 @@ modules/ar-camera/ios/assets/*.usdz
 !modules/ar-camera/ios/assets/plum-head.usdz
 # Plum's body, made by scripts/plum/body.py.
 !modules/ar-camera/ios/assets/plum-body.usdz
+# So are the other characters' heads (same script) and the 3D props (scripts/props/build.py).
+!modules/ar-camera/ios/assets/head-*.usdz
+!modules/ar-camera/ios/assets/prop-*.usdz
 modules/ar-camera/ios/assets/*.glb
 
 # Live FX test takes and stats sent from the phone to the dev server

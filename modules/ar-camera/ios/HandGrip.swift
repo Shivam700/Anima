@@ -9,8 +9,8 @@ import simd
 // the hand, and the fingers that wrap round it are in front of it. For what is held in the hand
 // (FaceHandFx.swift) and what is put on a named hand (BodyPins.swift).
 //
-// The hand is Vision's 21 joints on the screen. The prop is a flat picture, so everything happens in one
-// plane, parallel to the screen, as far away as the hand. The numbers were settled on stills from real
+// The hand is Vision's 21 joints on the screen. The prop is a 3D one (PropModel.swift) or a flat picture;
+// it is placed in one plane, parallel to the screen, as far away as the hand. The numbers were settled on stills from real
 // recordings, upright and with the phone sideways.
 
 // How a thing is held, from its name (`holdFor` in src/fx/prop-size.ts).
@@ -167,11 +167,75 @@ struct HandSeen {
   // Which hand it looks like in the camera's own picture, and whether the screen shows that flipped.
   var looksRight: Bool
   var flipped: Bool
+  // How surely a point of the screen shows the person, 0 to 1: trims the shapes of the fingers to the
+  // real ones. nil when it wasn't looked for.
+  var person: ((SIMD2<Float>) -> Float)?
 
-  init(_ joints: [Joint: VNRecognizedPoint], looksRight: Bool, flipped: Bool, toView: (CGPoint) -> CGPoint) {
+  init(_ joints: [Joint: VNRecognizedPoint], looksRight: Bool, flipped: Bool, person: ((SIMD2<Float>) -> Float)? = nil, toView: (CGPoint) -> CGPoint) {
+    self.person = person
     points = joints.filter { $0.value.confidence > 0.3 }.mapValues { let p = toView($0.location); return [Float(p.x), Float(p.y)] }
     self.looksRight = looksRight
     self.flipped = flipped
+  }
+
+  // How far the top of the hand is above the middle of the palm, along `sky`, in screen points: over the
+  // knuckles, and the bent fingers of a fist. Something resting there leaves the hand in view.
+  static func top(_ points: [Joint: SIMD2<Float>], sky: SIMD2<Float>) -> Float {
+    let palm = ([.wrist] + fingers.map { $0[0] }).compactMap { points[$0] }
+    guard !palm.isEmpty else { return 0 }
+    let middle = palm.reduce(.zero, +) / Float(palm.count)
+    var top: Float = 0
+    for f in fingers {
+      if let knuckle = points[f[0]] { top = max(top, simd_dot(knuckle - middle, sky)) }
+      if let wrist = points[.wrist], let bend = points[f[1]], let tip = points[f[3]],
+         simd_distance(tip, wrist) < simd_distance(bend, wrist) * 1.1 { top = max(top, simd_dot(bend - middle, sky)) }
+    }
+    return top
+  }
+}
+
+// Where the person is in a camera picture.
+struct PersonMask {
+  private let pixels: [UInt8], width: Int, height: Int
+  static func request() -> VNGeneratePersonSegmentationRequest {
+    let r = VNGeneratePersonSegmentationRequest()
+    r.qualityLevel = .balanced
+    r.outputPixelFormat = kCVPixelFormatType_OneComponent8
+    return r
+  }
+
+  init?(_ request: VNGeneratePersonSegmentationRequest) {
+    guard let buffer = request.results?.first?.pixelBuffer else { return nil }
+    CVPixelBufferLockBaseAddress(buffer, .readOnly)
+    defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+    guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
+    let w = CVPixelBufferGetWidth(buffer), h = CVPixelBufferGetHeight(buffer), row = CVPixelBufferGetBytesPerRow(buffer)
+    var all = [UInt8](repeating: 0, count: w * h)
+    all.withUnsafeMutableBytes { to in
+      for y in 0..<h { memcpy(to.baseAddress! + y * w, base + y * row, w) }
+    }
+    pixels = all
+    width = w
+    height = h
+  }
+
+  // At a point as Vision gives them: 0 to 1, from the bottom left of the turned picture.
+  func at(_ p: CGPoint) -> Float {
+    let x = Float(p.x) * Float(width) - 0.5, y = (1 - Float(p.y)) * Float(height) - 0.5
+    guard x > -1, y > -1, x < Float(width), y < Float(height) else { return 0 }
+    let x0 = Int(x.rounded(.down)), y0 = Int(y.rounded(.down)), fx = x - Float(x0), fy = y - Float(y0)
+    func pixel(_ x: Int, _ y: Int) -> Float { Float(pixels[min(height - 1, max(0, y)) * width + min(width - 1, max(0, x))]) }
+    let top = pixel(x0, y0) * (1 - fx) + pixel(x0 + 1, y0) * fx, low = pixel(x0, y0 + 1) * (1 - fx) + pixel(x0 + 1, y0 + 1) * fx
+    return (top * (1 - fy) + low * fy) / 255
+  }
+
+  // The same for a point of the screen.
+  func onScreen(display: CGAffineTransform, size: CGSize, turn: CGImagePropertyOrientation) -> (SIMD2<Float>) -> Float {
+    let back = display.inverted()
+    return { v in
+      let q = CGPoint(x: CGFloat(v.x) / size.width, y: CGFloat(v.y) / size.height).applying(back)
+      return self.at(FaceHandFx.turned(CGPoint(x: q.x, y: 1 - q.y), turn))
+    }
   }
 }
 
@@ -181,11 +245,11 @@ final class HeldProp {
   static let usual: Float = 0.21
   let root = Entity()
   private let card = ModelEntity()
-  private let front = Entity()
-  // Flat strips and round ends, each as wide as a finger, that hide what is behind them.
-  private var strips: [ModelEntity] = [], ends: [ModelEntity] = []
-  private static let strip = MeshResource.generatePlane(width: 1, height: 1)
-  private static let round = MeshResource.generatePlane(width: 1, height: 1, cornerRadius: 0.5)
+  // The shape of the fingers in front, which hides what is behind it.
+  private let front = ModelEntity()
+  private let key = DirectionalLight()  // for a 3D one
+  // Something else lights the picture already (Plum).
+  static var isLit = false
 
   private var picture: (opacity: Data, aspect: Float)?
   // A paw covers the hand (PlumBody): the picture is in front of all of it, so no real fingers show.
@@ -207,6 +271,8 @@ final class HeldProp {
   private var grip: PropGrip?
   private var meshes: (plain: MeshResource, mirrored: MeshResource)?
   private var mirrored = false
+  private var model: PropModel?
+  private var aside: Float = 0  // how a 3D one is turned round its own length
 
   // What is carried over from one look to the next.
   private var remembered: [HandSeen.Joint: SIMD2<Float>] = [:]  // joints within the hand, in palms
@@ -232,6 +298,19 @@ final class HeldProp {
     root.isEnabled = false
     root.addChild(card)
     root.addChild(front)
+    key.light.intensity = 1500
+    key.isEnabled = false
+    root.addChild(key)
+  }
+
+  // A 3D one. False when there is none by that name.
+  func load(model thing: String) -> Bool {
+    guard let model = PropModel.make(thing) else { return false }
+    self.model = model
+    grip = model.grip
+    card.isEnabled = false
+    root.addChild(model.entity)
+    return true
   }
 
   func load(_ art: ArtMask, _ material: UnlitMaterial, hold: Hold) {
@@ -283,8 +362,9 @@ final class HeldProp {
       return
     }
     let left = Float(min(1, max(0, 1 - (gone - 0.27) / 0.08)))
-    card.scale = [cardScale.x * left, cardScale.y * left, 1]
-    card.position = position - offset * left
+    let shape = model?.entity ?? card
+    shape.scale = cardScale * max(left, 0.001)
+    shape.position = position - offset * left
   }
 
   // size: its long side in metres. sky: which way is up in the real world, on the screen.
@@ -292,7 +372,7 @@ final class HeldProp {
   // Returns where the grip is in the world, or nil when the hand can't be made out.
   @discardableResult
   func update(_ hand: HandSeen, depth seenDepth: Float, size: Float, sky: CGPoint, face: SIMD3<Float>?, in arView: ARView) -> SIMD3<Float>? {
-    guard let grip, let meshes else { return nil }
+    guard let grip, meshes != nil || model != nil else { return nil }
     let now = CACurrentMediaTime(), fresh = now - lastSeen > 0.5
     if fresh { (position, wristToKnuckles, remembered) = (nil, nil, [:]) }
     guard let p = joints(hand) else { return nil }
@@ -339,7 +419,7 @@ final class HeldProp {
     let atCamera = simd_distance(m, wrist) * perPoint < 0.055 && simd_length(row) * perPoint > 0.04 && thumbOut > 0.9
     lying = ease(lying, flat || atCamera ? 1 : 0, 0.2)
     if lying > 0.6 { carries = true } else if lying < 0.3 { carries = false }
-    let carried = carries && (grip.kind == .tray || grip.kind == .middle)
+    let carried = carries && (grip.kind == .tray || grip.kind == .middle || (model != nil && grip.kind == .handle))
 
     // The thumb's side of the fist. Seen end on, that is square to the fingers, on the side it was before.
     var square = SIMD2<Float>(-forward.y, forward.x)
@@ -409,54 +489,58 @@ final class HeldProp {
 
     // Beyond the fingers from the wrist, the way a fist through a handle holds it.
     let wasMirrored = mirrored
+    let handRight = simd_dot(forward, [-points2.y, points2.x])
     if grip.kind == .handle, grip.side != 0 {
-      let toRight = simd_dot(forward, [-points2.y, points2.x])
-      if fresh || abs(toRight) > 0.25 { mirrored = (toRight > 0) != (grip.side > 0) }
+      if fresh || abs(handRight) > 0.25 { mirrored = (handRight > 0) != (grip.side > 0) }
     } else { mirrored = false }
     let flip: SIMD2<Float> = mirrored ? [-1, 1] : [1, 1]
-    if mirrored != wasMirrored { card.model?.mesh = mirrored ? meshes.mirrored : meshes.plain }
+    if let meshes, mirrored != wasMirrored { card.model?.mesh = mirrored ? meshes.mirrored : meshes.plain }
 
     // Turn the picture so that its own up lies along that direction.
     let up3 = simd_normalize(right3 * points2.x + down3 * points2.y)
     let screen = simd_quatf(simd_float3x3(columns: (simd_cross(up3, toCamera), up3, toCamera)))
     let own = grip.up * flip
+    // (A 3D one is made with its up along y.)
     let spin = simd_quatf(angle: -atan2(own.y, own.x) + .pi / 2, axis: [0, 0, 1])
-    let scale = size / grip.length
-    let held = (carried ? grip.bottom : grip.at) * flip * scale
-    card.orientation = screen * spin
-    cardScale = [grip.size.x * scale, grip.size.y * scale, 1]
-    offset = (screen * spin).act([held.x, held.y, 0])
-    card.scale = cardScale
-    card.position = position! - offset
+    if let model {
+      // The rest of a mug, or a knife's edge, is on the far side of the fingers from the wrist: turned
+      // toward the camera as the hand is, which makes the palm look short.
+      let seen = min(1, simd_distance(m, wrist) * perPoint / 0.085)
+      let toward = seen < 0.88 ? (1 - seen * seen).squareRoot() * (grip.kind == .tool ? 0.5 : 1) : 0
+      let least: Float = 0.2  // never flat on
+      var target = aside
+      if grip.kind == .along || grip.kind == .middle { target = 0 }
+      else if abs(handRight) + toward > 0.3 { target = max(least, min(.pi - least, atan2(toward, -handRight * seen))) }
+      // A mug never turns straight at the camera or away from it, in front of the hand: it stays on its side.
+      if grip.kind == .handle, target > 0.6, target < .pi - 0.6 { target = target + (aside > .pi / 2 ? 0.3 : -0.3) < .pi / 2 ? 0.6 : .pi - 0.6 }
+      aside = ease(aside, target, 0.25)
+      // Tipped a little, so its opening shows.
+      let tip: Float = grip.kind == .tool ? 0.1 : grip.kind == .along ? 0.2 : 0.3
+      let turned = screen * simd_quatf(angle: tip, axis: [1, 0, 0]) * simd_quatf(angle: aside, axis: [0, 1, 0])
+      let scale = size / Self.usual
+      cardScale = SIMD3(repeating: scale)
+      offset = carried ? turned.act(model.bottom * scale) : .zero
+      model.entity.orientation = turned
+      model.entity.scale = cardScale
+      model.entity.position = position! - offset
+      // From over the camera's shoulder.
+      key.isEnabled = !Self.isLit
+      key.orientation = camera.rotation * simd_quatf(angle: -0.6, axis: [1, 0, 0]) * simd_quatf(angle: -0.5, axis: [0, 1, 0])
+    } else {
+      let scale = size / grip.length
+      let held = (carried ? grip.bottom : grip.at) * flip * scale
+      card.orientation = screen * spin
+      cardScale = [grip.size.x * scale, grip.size.y * scale, 1]
+      offset = (screen * spin).act([held.x, held.y, 0])
+      card.scale = cardScale
+      card.position = position! - offset
+    }
 
     // The fingers in front.
     let nearRight = (nx - n) / 100, nearDown = (ny - n) / 100
     func place(_ v: SIMD2<Float>) -> SIMD3<Float> { n + nearRight * (v.x - middle.x) + nearDown * (v.y - middle.y) }
-    var used = 0
-    func cover(_ a: SIMD2<Float>, _ b: SIMD2<Float>, _ half: Float) {
-      if strips.count == used {
-        let s = ModelEntity(mesh: Self.strip, materials: [OcclusionMaterial()]), e = ModelEntity(mesh: Self.round, materials: [OcclusionMaterial()])
-        front.addChild(s)
-        front.addChild(e)
-        strips.append(s)
-        ends.append(e)
-      }
-      let s = strips[used], e = ends[used], from = place(a), to = place(b)
-      used += 1
-      let wide = half * 2 * near / depth, long = simd_distance(from, to)
-      s.isEnabled = long > 1e-4
-      e.isEnabled = true
-      if long > 1e-4 {
-        let x = (to - from) / long
-        s.orientation = simd_quatf(simd_float3x3(columns: (x, simd_cross(toCamera, x), toCamera)))
-        s.position = (from + to) / 2
-        s.scale = [long, wide, 1]
-      }
-      // The far end; the near one is the end of the bone before it, or in the palm.
-      e.orientation = screen
-      e.position = to
-      e.scale = [wide, wide, 1]
-    }
+    var bones: [(a: SIMD2<Float>, b: SIMD2<Float>, half: Float)] = []
+    func cover(_ a: SIMD2<Float>, _ b: SIMD2<Float>, _ half: Float) { bones.append((a, b, half * perMetre)) }
     if !carried {
       if backShows {
         // The whole back of the hand; the thumb is on the far side.
@@ -482,14 +566,86 @@ final class HeldProp {
         cover(p[.thumbIP]!, p[.thumbTip]!, 0.009)
       }
     }
-    for i in used..<max(used, strips.count) {
-      strips[i].isEnabled = false
-      ends[i].isEnabled = false
+    // The fingers go round a mug's handle, never through its side.
+    var person = hand.person
+    if let model, grip.kind == .handle, !carried {
+      let back = model.entity.orientation.inverse, scale = model.entity.scale.x, eye = back.act(camera.translation - model.entity.position) / scale
+      let real = hand.person
+      person = { v in Self.meetsMug(eye, back.act(place(v) - camera.translation) / scale) ? 0 : real?(v) ?? 1 }
     }
+    if let mesh = Self.shape(bones, step: max(1, 0.003 * perMetre), person: person, place: place) {
+      front.model = ModelComponent(mesh: mesh, materials: [OcclusionMaterial()])
+    } else { front.model = nil }
     lastSeen = now
     front.isEnabled = true
     root.isEnabled = true
     return position
+  }
+
+  // Whether a line of sight goes through the mug's body (its size: scripts/props/build.py), in its own space.
+  private static func meetsMug(_ eye: SIMD3<Float>, _ way: SIMD3<Float>) -> Bool {
+    let radius: Float = 0.041, low: Float = -0.0475, high: Float = 0.0477
+    let x = eye.x + 0.062, a = way.x * way.x + way.z * way.z, b = x * way.x + eye.z * way.z, c = x * x + eye.z * eye.z - radius * radius
+    let root = b * b - a * c
+    guard root > 0, a > 1e-9 else { return false }
+    let y0 = eye.y + way.y * (-b - root.squareRoot()) / a, y1 = eye.y + way.y * (-b + root.squareRoot()) / a
+    return max(y0, y1) > low && min(y0, y1) < high
+  }
+
+  // A flat shape: everything within `half` of a bone that also shows the person. Cut out of a grid whose
+  // squares are `step` wide, the edge running through them where it should.
+  private static func shape(_ bones: [(a: SIMD2<Float>, b: SIMD2<Float>, half: Float)], step: Float,
+                            person: ((SIMD2<Float>) -> Float)?, place: (SIMD2<Float>) -> SIMD3<Float>) -> MeshResource? {
+    guard let first = bones.first else { return nil }
+    var low = first.a, high = first.a
+    for bone in bones {
+      low = simd_min(low, simd_min(bone.a, bone.b) - bone.half)
+      high = simd_max(high, simd_max(bone.a, bone.b) + bone.half)
+    }
+    let step = max(step, max(high.x - low.x, high.y - low.y) / 90)
+    let w = Int((high.x - low.x) / step) + 2, h = Int((high.y - low.y) / step) + 2
+    func corner(_ x: Int, _ y: Int) -> SIMD2<Float> { low + SIMD2(Float(x), Float(y)) * step }
+    // Above 0 inside.
+    var inside = [Float](repeating: -1, count: w * h)
+    for bone in bones {
+      let along = bone.b - bone.a, length2 = max(simd_length_squared(along), 1e-4)
+      let from = (simd_min(bone.a, bone.b) - bone.half - low) / step, to = (simd_max(bone.a, bone.b) + bone.half - low) / step
+      for y in max(0, Int(from.y))...min(h - 1, max(0, Int(to.y) + 1)) {
+        for x in max(0, Int(from.x))...min(w - 1, max(0, Int(to.x) + 1)) {
+          let p = corner(x, y), t = max(0, min(1, simd_dot(p - bone.a, along) / length2))
+          inside[y * w + x] = max(inside[y * w + x], (bone.half - simd_distance(p, bone.a + along * t)) / step)
+        }
+      }
+    }
+    if let person {
+      for y in 0..<h { for x in 0..<w where inside[y * w + x] > -1 {
+        inside[y * w + x] = min(inside[y * w + x], (person(corner(x, y)) - 0.5) * 4)
+      } }
+    }
+    var positions: [SIMD3<Float>] = [], triangles: [UInt32] = []
+    for y in 0..<(h - 1) {
+      for x in 0..<(w - 1) {
+        let at = y * w + x
+        guard inside[at] > 0 || inside[at + 1] > 0 || inside[at + w] > 0 || inside[at + w + 1] > 0 else { continue }
+        let square = [(x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1)]
+        let values = [inside[at], inside[at + 1], inside[at + w + 1], inside[at + w]]
+        let start = UInt32(positions.count)
+        for i in 0..<4 {
+          let j = (i + 1) % 4, a = corner(square[i].0, square[i].1), b = corner(square[j].0, square[j].1)
+          if values[i] > 0 { positions.append(place(a)) }
+          if (values[i] > 0) != (values[j] > 0) { positions.append(place(a + (b - a) * (values[i] / (values[i] - values[j])))) }
+        }
+        let count = UInt32(positions.count) - start
+        guard count >= 3 else { continue }
+        // Both ways round, so it hides whichever way it is seen from.
+        for k in 1..<(count - 1) { triangles += [start, start + k, start + k + 1, start, start + k + 1, start + k] }
+      }
+    }
+    guard !triangles.isEmpty else { return nil }
+    var descriptor = MeshDescriptor(name: "fingers")
+    descriptor.positions = MeshBuffer(positions)
+    descriptor.primitives = .triangles(triangles)
+    return try? MeshResource.generate(from: [descriptor])
   }
 
   // Where the joints of a straight finger and thumb are, in palms from the wrist.

@@ -62,7 +62,8 @@ export function hasWake(text: string) {
   return new RegExp(WAKE.source, 'i').test(text);
 }
 const VERB = /\b(put|set|place|stick(?= (?:an?|the|my|it|that|this|some|fire|flames?|on (?:an?|the|my|some))\b)|add|give|get(?= me\b)|bring(?= me\b)|wear|show|make|take|hold|grab|switch|flip|use|turn on|switch on|remove|take off|turn off|switch off|hide|get rid of|turn|change|dress|paint|cover|throw|launch|hurl|toss|clear|extinguish|blow out|stop(?= (?:the |that |this |my )?(?:fire|flame))|move|swap|replace|light(?= (?:my|it|the|his|her|their|an?|up)\b)|shrink|grow|call|name|rename)\b/gi;
-const OFF_VERB = /\b(remove|take off|turn off|switch off|hide|get rid of|clear|extinguish|blow out|stop the)\b|\btake\b.*\boff\b|\bput\b.*\bout\b/;
+// ("Take of the fire" is how "off" is often written down.)
+const OFF_VERB = /\btake of (?:the|my|this|that|it)\b|\b(remove|take off|turn off|switch off|hide|get rid of|clear|extinguish|blow out|stop the)\b|\btake\b.*\boff\b|\bput\b.*\bout\b/;
 const EVERYTHING = /\b(everything|it all|all of (it|them|this|that))\b/;
 
 // A verb's word that names a thing instead: "a red light", "the cover", "a hockey stick".
@@ -137,7 +138,7 @@ export function whoIn(phrase: string): 'front' | 'back' | undefined {
 const FILL = new Set(('a an the my me i you can could please give hold put place stick take get rid grab show want use wear ' +
   'on in at to of it its this that his her their them him with and now hey anima honey okay ok so just ' +
   'hand hands face head forehead one some make made turn create start stop let lets want need would like ' +
-  'is be do does are was am for up out there here yes yeah no not').split(' '));
+  'is be do does are was am for up out there here yes yeah no not today tonight').split(' '));
 const BUILT_IN = new Set('fire mask ball art arts artwork suit body clothes shirt prop props camera action cut off remove'.split(' '));
 const word = (w: string) => (/^(flam(e|es|ing)|fier[yi]|fire|fire ?balls?|burning|blaz(e|ing))$/.test(w) ? 'fire' : w);
 const wordsOf = (t: string) =>
@@ -156,7 +157,9 @@ function closestProp(phrase: string, names: string[]) {
     const own = new Set(wordsOf(name).filter((w) => !FILL.has(w) || w === 'head'));
     // "handbag" fits "bag", "swords" fits "sword": one word inside the other counts.
     const fits = (w: string) => own.has(w) || [...own].some((o) => o.length >= 3 && w.length >= 3 && (w.includes(o) || o.includes(w)));
-    const score = said.filter((w) => fits(w) && (!BUILT_IN.has(w) || described)).length;
+    const shared = said.filter((w) => fits(w) && (!BUILT_IN.has(w) || described));
+    // "A red fireball" is not the red mug: a color alone picks a prop only when nothing else was said.
+    const score = shared.every((w) => FIRE_COLOR.test(w)) && said.includes('fire') ? 0 : shared.length;
     if (score > 0 && score >= bestScore) { best = name; bestScore = score; }
   });
   return best;
@@ -369,6 +372,8 @@ function wornIn(phrase: string, names: string[]): VoiceCommand | undefined {
 
 // Asked for without a verb the list above has, so only after "Anima": "I want a mug", "a mug please".
 const ASKS = /^(?:(?:i want|i'd like|i would like|i need|can i have|can i get|could i have|could i get|may i have|let me have)\s+)?(?=(?:an?|some|another)\s)/;
+// The same without "Anima", for things known by name: "I want a knife" (not "I need a drink", nor "I want a break").
+const WANTS = /^(?:i want|i'd like|i would like|can i have|can i get|could i have|could i get|may i have|let me have)\s+(?=(?:an?|some|another)\s)/;
 // What follows is a thing. Holding, wearing and the like need an "a": "wear it", "add more" are not.
 const GIVES = /^(?:(?:please )?(?:give|get|bring|hand|throw|toss|show) (?:me|us) |(?:put on|put|place|stick|add) |(?:make|make me|wear|hold|grab|use) (?=(?:an?|some|another) ))/;
 const SWAPS = /^(?:swap|replace|change|switch|turn) (?:it|that|this|the [\w ]+?|my [\w ]+?) (?:for|with|to|into|by) (?=(?:an?|some|another) )/;
@@ -387,6 +392,17 @@ const PLAIN = (w: string) => w.replace(/(?<=[^s])s$/, '');
 // "A fire truck", or "fire mark" for a mug heard wrong: not the fireball, whatever "ball" is heard as.
 const FIRE_THING = /^(?:\w+ )?fire (?!b|fire|flame|mask|suit|face|head|effect|light|character|avatar|on\b|in\b)\w{3,}$/;
 
+// "I want a knife": the words before the thing.
+function wantedIn(said: string) {
+  const lead = said.match(WANTS);
+  return lead && isKnownThing(said.replace(/(?: (?:please|now|too))+$/, '')) ? lead : null;
+}
+// "Knife in my hand", "a banana on my shoulder": just the thing, before where it goes. Unless it has an
+// "a", only what is known by name ("pain in my knee" is not asked for).
+function isBareThing(said: string) {
+  return !!said && !TALK.test(said) && said.split(' ').length <= 5 && (/^(?:an?|another) /.test(said) || (isKnownThing(said) && !/^(?:the|my|his|her|their|your|this|that)\b/.test(said)));
+}
+
 // A thing nobody has yet: "give me a mug", "put a crown on my head". undefined: something else, or a
 // prop already there. Strict, since making one costs money: a phrase that stops partway or reads
 // like talk makes nothing.
@@ -401,7 +417,8 @@ function makeIn(phrase: string, names: string[], wake: boolean, goesOn: boolean,
   // "Give me a dragon and | put it on my shoulder": the next command starts after the "and".
   if (goesOn) said = said.replace(/ and(?: then)?$/, '');
   const swap = SWAPS.test(said);
-  const lead = said.match(swap ? SWAPS : GIVES) ?? (wake ? said.match(ASKS) : null) ?? (again && isKnownThing(said) ? said.match(/^/) : null);
+  const lead = said.match(swap ? SWAPS : GIVES) ?? (wake ? said.match(ASKS) : null) ??
+    wantedIn(said) ?? (placed?.places.length && !face && isBareThing(said) ? said.match(/^/) : null) ?? (again && isKnownThing(said) ? said.match(/^/) : null);
   if (!lead) return undefined;
   const somewhere = !!face || !!placed;
   said = said.slice(lead[0].length);
@@ -591,7 +608,7 @@ export function findCommands(transcript: string, from: number, settled = false, 
     // unless it already ends with where the effect goes.
     const early = end === text.length && !settled;
     // A prop's name on its own ("my flame man") is a whole command once the speaker pauses.
-    const sayingName = !early && (propNameIn(words, names, false) !== undefined || describedFireProp(words, names) || ASKS_PLUM.test(words) || !!(paintings && avatarIn(words, paintings, names)) || (canMake && !!cancelIn(words)));
+    const sayingName = !early && (propNameIn(words, names, false) !== undefined || describedFireProp(words, names) || ASKS_PLUM.test(words) || !!(paintings && avatarIn(words, paintings, names)) || (canMake && (!!cancelIn(words) || !!wantedIn(words.toLowerCase().replace(/[.,!?]/g, '').replace(/’/g, "'").trim()))));
     // Nothing but the thing's name was said.
     const saysAgain = again && canMake && start.bare && !early && end === text.length && words.split(' ').length <= 4;
     const resizing = !early && /^(a (bit|little) |much |even )?(bigger|larger|smaller)$/i.test(words);

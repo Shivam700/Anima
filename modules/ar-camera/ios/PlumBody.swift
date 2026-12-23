@@ -1,6 +1,7 @@
 import ARKit
 import Combine
 import RealityKit
+import UIKit
 
 // "plumbody": Plum's furry body worn over the person's whole body, under Plum's head (PlumHead.swift).
 // Front camera only.
@@ -22,6 +23,7 @@ final class PlumBody {
   let eraser: PersonEraser?
 
   private var shown = false
+  private var look = ""
   private var status = "loading"
 
   // Looking, on its own queue.
@@ -39,7 +41,8 @@ final class PlumBody {
   private var goal: [SIMD3<Float>] = [], pace: [SIMD3<Float>] = [], at: [SIMD3<Float>] = []
   private var goalTime: TimeInterval = 0, foundAt: TimeInterval = 0
   private var goalHead: SIMD3<Float>?
-  private var size: Float = 1
+  private var size: Float = 1, paws: [Float] = [1, 1]
+  private var plain: [any RealityKit.Material] = []  // as Plum wears them
 
   init(arView: ARView, plum: PlumHead) {
     self.arView = arView
@@ -105,7 +108,32 @@ final class PlumBody {
     skinned.transform = .identity
     root.addChild(skinned)
     model = skinned
+    plain = skinned.model?.materials ?? []
+    color()
     status = "ready, \(layers) layers of fur"
+  }
+
+  // The fur of whoever's head it is: a Look as JSON (PlumHead), or empty for Plum's own.
+  func wear(_ look: String) {
+    guard self.look != look else { return }
+    self.look = look
+    color()
+  }
+
+  // Another character's body is all in the color of its fur; Plum's has Plum's own picture.
+  private func color() {
+    guard let model, !plain.isEmpty else { return }
+    let given = (try? JSONSerialization.jsonObject(with: Data(look.utf8))) as? [String: Any]
+    guard let hex = given?["fur"] as? String, let fur = Int(hex, radix: 16) else { model.model?.materials = plain; return }
+    model.model?.materials = plain.map { material in
+      guard var material = material as? PhysicallyBasedMaterial, material.opacityThreshold != nil || material.roughness.scale > 0.9 else { return material }
+      // Darker between the hairs, as PlumHead.groom has it.
+      var white: CGFloat = 1
+      material.baseColor.tint.getRed(&white, green: nil, blue: nil, alpha: nil)
+      let part = { (shift: Int) in CGFloat((fur >> shift) & 255) / 255 * white }
+      material.baseColor = .init(tint: UIColor(red: part(16), green: part(8), blue: part(0), alpha: 1))
+      return material
+    }
   }
 
   // MARK: - Looking
@@ -151,13 +179,13 @@ final class PlumBody {
           if points != nil { self.solvedAt = time }
         }
       }
-      let size = self.solver.size, name = self.marks.name
+      let size = self.solver.size, paws = self.solver.paws, name = self.marks.name
       DispatchQueue.main.async {
         self.busy = false
         self.looks += 1
         self.tracker = name
         guard self.round == round, self.shown, let points, points.allSatisfy({ $0.x.isFinite && $0.y.isFinite && $0.z.isFinite }) else { return }
-        self.aim(at: points.map(sight.world), time, head, size)
+        self.aim(at: points.map(sight.world), time, head, size, paws)
       }
     }
   }
@@ -191,7 +219,7 @@ final class PlumBody {
 
   // MARK: - Moving
 
-  private func aim(at points: [SIMD3<Float>], _ time: TimeInterval, _ head: SIMD3<Float>?, _ size: Float) {
+  private func aim(at points: [SIMD3<Float>], _ time: TimeInterval, _ head: SIMD3<Float>?, _ size: Float, _ paws: [Float]) {
     let gap = Float(time - goalTime)
     if goal.count == points.count, gap > 0.005, gap < 0.3 {
       for i in points.indices { pace[i] += ((points[i] - goal[i]) / gap - pace[i]) * 0.5 }
@@ -203,6 +231,7 @@ final class PlumBody {
     goalTime = time
     goalHead = head
     self.size = size
+    self.paws = paws
     foundAt = CACurrentMediaTime()
   }
 
@@ -241,7 +270,7 @@ final class PlumBody {
       let target = goal[i] + shift * with + pace[i] * ahead * (1 - with)
       at[i] += (target - at[i]) * near
     }
-    guard let set = bones?.pose(at, size: size, seconds: dt), let hips = set["hips"] else { return }
+    guard let set = bones?.pose(at, size: size, paws: paws, seconds: dt), let hips = set["hips"] else { return }
     // Kept about where the character is, for what decides if it is in the picture.
     let origin = hips.at - (bones?.rest["hips"]?.at ?? .zero)
     var pose = rest
@@ -289,13 +318,13 @@ final class PlumBody {
     guard isOn, at.count == Mark.count, let arView else { return far }
     let camera = arView.cameraTransform, ahead = camera.rotation.act([0, 0, -1])
     let way = BodySolver.unit(palm - camera.translation, ahead)
-    var best: (apart: Float, far: Float)?
-    for arm in Mark.arms {
+    var best: (apart: Float, far: Float, paw: Float)?
+    for (arm, size) in zip(Mark.arms, paws.map { $0 * size }) {
       let paw = at[arm.wrist] + (at[arm.index] + at[arm.little] - 2 * at[arm.wrist]) * 0.4 - camera.translation
       // How far the paw is from the line of sight to the palm.
       let apart = simd_length(paw - way * simd_dot(paw, way))
-      if apart < 0.2 * size, apart < (best?.apart ?? 1) { best = (apart, simd_dot(paw, ahead)) }
+      if apart < 0.2 * size, apart < (best?.apart ?? 1) { best = (apart, simd_dot(paw, ahead), size) }
     }
-    return best.map { max(0.12, $0.far - 0.09 * size) } ?? far
+    return best.map { max(0.12, $0.far - 0.16 * $0.paw) } ?? far
   }
 }

@@ -1,5 +1,6 @@
 import ARKit
 import Combine
+import CoreImage.CIFilterBuiltins
 import RealityKit
 import UIKit
 
@@ -10,6 +11,9 @@ import UIKit
 // copies of the skin, each a little further out and cut away where its hairs are shorter: ordinary
 // materials with an opacity threshold, no shader.
 //
+// It is any other character too (`wear`): the same head with other ears (assets/head-<ears>.usdz), its fur
+// colored here from a Look.
+//
 // Everything is worked out in the head's own space, so it sits right however the phone is held.
 final class PlumHead {
   private weak var arView: ARView?
@@ -19,11 +23,15 @@ final class PlumHead {
   private var model: ModelEntity?
   private var loading: AnyCancellable?
   private var shade: Entity?
+  // What was asked for last: a Look as JSON, or empty for Plum. nil: nothing yet.
+  private var wanted: String?
+  private var shape = Ears.plum
 
   private var joints: [String: Int] = [:]
   private var rest: [Transform] = []
 
   private var shown = false
+  private var shownAt: TimeInterval = 0
   private var seenAt: TimeInterval = 0
   private var mood: [ARFaceAnchor.BlendShapeLocation: Float] = [:]
   private var last: (turn: simd_quatf, place: SIMD3<Float>, time: TimeInterval)?
@@ -48,7 +56,32 @@ final class PlumHead {
     "leftCheek": ([11, -7, 14.3], 0.8, 0.08), "rightCheek": ([-11, -7, 14.3], 0.8, 0.08),
     "leftEar": ([17.5, 13.5, 1.5], 1.1, 0.12), "rightEar": ([-17.5, 13.5, 1.5], 1.1, 0.12),
   ]
-  private static let earJoint: SIMD3<Float> = [10, 9, -1.5]  // the left one; HEAD_JOINTS in build.py
+
+  // A character: which ears, eyes and colors (src/fx/characters.ts). A mark without a color isn't there.
+  private struct Look {
+    let ears: String, eyes: String, horns: Bool, colors: [String: String]
+
+    init?(_ json: String) {
+      guard let given = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any], given["fur"] is String else { return nil }
+      ears = given["ears"] as? String ?? "round"
+      eyes = given["eyes"] as? String ?? "brown"
+      horns = given["horns"] as? Bool ?? false
+      colors = given.compactMapValues { $0 as? String }
+    }
+  }
+
+  // Where the left ear turns, and where a thing worn on it goes: `ear_joints` in build.py.
+  private struct Ears {
+    let joint: SIMD3<Float>, spot: SIMD3<Float>
+    static let plum = Ears(joint: [10, 9, -1.5], spot: [17.5, 13.5, 1.5])
+    static let others: [String: Ears] = [
+      "round": Ears(joint: [9.5, 10.7, -1.5], spot: [12.8, 14.5, 1.4]),
+      "pointed": Ears(joint: [8, 9.9, -1], spot: [10, 13.9, 2]),
+      "long": Ears(joint: [5.6, 11.5, -2], spot: [8.2, 21.7, 0.9]),
+      "floppy": Ears(joint: [13.7, 6.7, -0.5], spot: [17.4, 0.7, 2.2]),
+      "none": Ears(joint: [10, 10, 0], spot: [14.5, 5, 2]),
+    ]
+  }
 
   private static let size: Float = 0.91
   // From the middle of the eyes to the middle of Plum's head, in metres, in the face's space.
@@ -63,10 +96,10 @@ final class PlumHead {
     key.light.intensity = 1500
     root.addChild(key)
     arView.scene.addAnchor(root)
-    load()
   }
 
   func remove() {
+    wanted = nil
     loading?.cancel()
     root.removeFromParent()
   }
@@ -75,6 +108,7 @@ final class PlumHead {
   func show(_ on: Bool) {
     guard shown != on else { return }
     shown = on
+    shownAt = CACurrentMediaTime()
     last = nil
     if !on { root.isEnabled = false }
   }
@@ -93,9 +127,10 @@ final class PlumHead {
   // Where that part of Plum is in the world. Things on an ear swing with it.
   func spot(_ place: String) -> SIMD3<Float>? {
     guard var at = Self.parts[place]?.at else { return nil }
+    if place.hasSuffix("Ear") { at = shape.spot * [place == "leftEar" ? 1 : -1, 1, 1] }
     if place.hasSuffix("Ear") {
       let left = place == "leftEar", swing = left ? ears.left.at : ears.right.at
-      let joint = Self.earJoint * [left ? 1 : -1, 1, 1]
+      let joint = shape.joint * [left ? 1 : -1, 1, 1]
       at = joint + Self.turned(swing.x, swing.y, swing.z).act(at - joint)
     }
     return head.position + head.orientation.act(at * Self.size / 100)
@@ -103,34 +138,100 @@ final class PlumHead {
 
   // MARK: - The model
 
-  private func load() {
-    guard let url = Self.asset("plum-head", "usdz") else { status = "failed: plum-head.usdz is not in the app"; return }
-    loading = Entity.loadAsync(contentsOf: url).sink(
+  // Loaded as the camera opens, so it is there at once when asked for. What is on stays until the next
+  // one is ready.
+  func wear(_ look: String) {
+    guard wanted != look else { return }
+    wanted = look
+    let character = Look(look)
+    let name = character.map { "head-\($0.ears)" } ?? "plum-head"
+    guard let url = Self.asset(name, "usdz") else { status = "failed: \(name).usdz is not in the app"; return }
+    // Put on just now as someone else: not first as the one before.
+    if !shown || CACurrentMediaTime() - shownAt < 0.3 {
+      model?.removeFromParent()
+      model = nil
+      root.isEnabled = false
+    }
+    if model == nil { status = "loading" }
+    // The colors are worked out while the model loads.
+    let skin = Future<CGImage?, Error> { done in
+      guard let character else { return done(.success(nil)) }
+      DispatchQueue.global(qos: .userInitiated).async {
+        let picture = Self.color(character)
+        DispatchQueue.main.async { done(.success(picture)) }
+      }
+    }
+    loading = Entity.loadAsync(contentsOf: url).zip(skin).sink(
       receiveCompletion: { [weak self] in
         if case .failure(let error) = $0 { self?.status = "failed: \(error.localizedDescription)" }
       },
-      receiveValue: { [weak self] in self?.use($0) })
+      receiveValue: { [weak self] in self?.use($0, character, skin: $1) })
+  }
+
+  // LAYERS in shape.py, three to a picture: how much of each color every spot of the fur has.
+  private static let layers = ["light", "crown", "scales", "spots", "muzzle", "blaze", "ear", "tips", "inner", "cheeks", "patches", "stripes", "bolt", "mane", "dark"]
+  // No color management: the colors go on as they are written.
+  private static let painter = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull()])
+
+  // The fur's picture: each color laid over the one before where its layer is, then the hairs' own
+  // lighter and darker.
+  private static func color(_ look: Look) -> CGImage? {
+    func picture(_ name: String) -> CIImage? {
+      asset(name, "jpg").flatMap { CIImage(contentsOf: $0, options: [.colorSpace: NSNull()]) }
+    }
+    func plain(_ hex: String, _ size: CGRect) -> CIImage? {
+      guard let value = UInt32(hex, radix: 16) else { return nil }
+      return CIImage(color: CIColor(red: CGFloat(value >> 16 & 255) / 255, green: CGFloat(value >> 8 & 255) / 255, blue: CGFloat(value & 255) / 255)).cropped(to: size)
+    }
+    guard let shade = picture("fur-shade"), let fur = look.colors["fur"], var skin = plain(fur, shade.extent) else { return nil }
+    for (i, name) in layers.enumerated() {
+      guard let hex = look.colors[name] ?? (name == "dark" ? "4a1420" : nil), let paint = plain(hex, shade.extent),
+            let amounts = picture("\(look.ears)-layers-\(i / 3)") else { continue }
+      // This layer's part of the picture, moved to red.
+      let pick = CIFilter.colorMatrix()
+      pick.inputImage = amounts
+      pick.rVector = CIVector(x: i % 3 == 0 ? 1 : 0, y: i % 3 == 1 ? 1 : 0, z: i % 3 == 2 ? 1 : 0, w: 0)
+      let blend = CIFilter.blendWithRedMask()
+      blend.inputImage = paint
+      blend.backgroundImage = skin
+      blend.maskImage = pick.outputImage
+      if let next = blend.outputImage { skin = next.cropped(to: shade.extent) }
+    }
+    let hairs = CIFilter.colorMatrix()
+    hairs.inputImage = shade
+    (hairs.rVector, hairs.gVector, hairs.bVector) = (CIVector(x: 0.26, y: 0, z: 0, w: 0), CIVector(x: 0.26, y: 0, z: 0, w: 0), CIVector(x: 0.26, y: 0, z: 0, w: 0))
+    hairs.biasVector = CIVector(x: 0.86, y: 0.86, z: 0.86, w: 0)
+    let multiply = CIFilter.multiplyCompositing()
+    multiply.inputImage = hairs.outputImage
+    multiply.backgroundImage = skin
+    guard let done = multiply.outputImage, let srgb = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+    return painter.createCGImage(done, from: shade.extent, format: .RGBA8, colorSpace: srgb)
   }
 
   static func asset(_ name: String, _ ext: String) -> URL? {
     Bundle.main.url(forResource: "ArCameraAssets", withExtension: "bundle").flatMap { Bundle(url: $0)?.url(forResource: name, withExtension: ext) }
   }
 
-  private func use(_ loaded: Entity) {
-    guard let skinned = Self.skinned(in: loaded) else { status = "failed: no rigged mesh in plum-head.usdz"; return }
+  private func use(_ loaded: Entity, _ look: Look?, skin: CGImage?) {
+    guard let skinned = Self.skinned(in: loaded) else { status = "failed: no rigged mesh in the head"; return }
     // "head/earL/earTipL" is found as "earTipL".
+    joints = [:]
     for (i, name) in skinned.jointNames.enumerated() { joints[String(name.split(separator: "/").last ?? "")] = i }
     let missing = ["head", "jaw", "smileL", "smileR", "browL", "browR", "earL", "earR", "earTipL", "earTipR", "eyeL", "eyeR", "lidL", "lidR"]
       .filter { joints[$0] == nil }
     guard missing.isEmpty else { status = "failed: no \(missing.joined(separator: ", ")) in the skeleton"; return }
     rest = skinned.jointTransforms
+    shape = look.flatMap { Ears.others[$0.ears] } ?? .plum
+    let fur = skin.flatMap { try? TextureResource.generate(from: $0, options: .init(semantic: .color)) }
+    let eyes = look.flatMap { Self.asset("eyes-\($0.eyes)", "png") }.flatMap { try? TextureResource.load(contentsOf: $0, withName: nil, options: .init(semantic: .color)) }
     let hairs = Self.asset("plum-hair", "png").flatMap { try? TextureResource.load(contentsOf: $0, withName: nil, options: .init(semantic: .scalar)) }
-    let layers = Self.groom(skinned, hairs: hairs)
+    let layers = Self.groom(skinned, hairs: hairs, fur: fur, eyes: eyes, horns: look?.horns ?? true)
     skinned.removeFromParent()
     skinned.transform = Transform(scale: SIMD3(repeating: Self.size))
+    model?.removeFromParent()
     head.addChild(skinned)
     model = skinned
-    status = "ready, \(layers) layers of fur" + (hairs == nil ? ", plum-hair.png is missing" : "")
+    status = "ready\(look.map { ", \($0.ears) ears" } ?? ""), \(layers) layers of fur" + (look != nil && fur == nil ? ", its colors are missing" : "") + (hairs == nil ? ", plum-hair.png is missing" : "")
   }
 
   static func skinned(in entity: Entity) -> ModelEntity? {
@@ -140,8 +241,8 @@ final class PlumHead {
   }
 
   // Fur is darker between the hairs: each layer is shaded by its height, which is its opacity
-  // threshold. Returns how many layers there are.
-  static func groom(_ entity: ModelEntity, hairs: TextureResource?) -> Int {
+  // threshold. Returns how many layers there are. `fur`, `eyes`: a character's own pictures.
+  static func groom(_ entity: ModelEntity, hairs: TextureResource?, fur: TextureResource? = nil, eyes: TextureResource? = nil, horns: Bool = true) -> Int {
     guard var model = entity.model else { return 0 }
     var layers = 0
     model.materials = model.materials.map { (given: any RealityKit.Material) -> any RealityKit.Material in
@@ -162,8 +263,15 @@ final class PlumHead {
         height = 0  // the skin under the fur
       } else {
         material.clearcoat = .init(floatLiteral: 1)  // eyes, nose and horns
+        // Told apart by how rough build.py makes them.
+        if material.roughness.scale < 0.2, let eyes { material.baseColor.texture = PhysicallyBasedMaterial.Texture(eyes) }
+        if !horns, abs(material.roughness.scale - 0.45) < 0.05 {
+          material.blending = .transparent(opacity: .init(floatLiteral: 0))
+          material.opacityThreshold = 0.5
+        }
       }
       if let height {
+        if let fur { material.baseColor.texture = PhysicallyBasedMaterial.Texture(fur) }
         material.baseColor.tint = UIColor(white: CGFloat(min(1, 0.68 + 0.36 * pow(height, 0.8))), alpha: 1)
       }
       return material

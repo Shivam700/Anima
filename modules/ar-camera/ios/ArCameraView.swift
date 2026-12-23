@@ -147,6 +147,10 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     set { suitLock.lock(); _eraser = newValue; suitLock.unlock() }
   }
   private var _eraser: PersonEraser?
+  // Which character that head is: a Look as JSON, empty for Plum.
+  var look = "" {
+    didSet { if look != oldValue, running { plum?.wear(look); plumBody?.wear(look) } }
+  }
   // Which AR configuration is running, so a change of effects that needs another one restarts it.
   private var configKind = ""
   private func configName(_ config: ARConfiguration) -> String { String(describing: type(of: config)) }
@@ -325,6 +329,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       return
     }
     if plum == nil { plum = PlumHead(arView: arView) }
+    plum?.wear(look)
     let on = effects.contains("plum")
     plum?.show(on)
     drawLighter(on)
@@ -334,6 +339,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       plumBody = PlumBody(arView: arView, plum: plum)
       eraser = plumBody?.eraser
     }
+    plumBody?.wear(look)
     plumBody?.show(whole)
   }
 
@@ -608,6 +614,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   // MARK: - ARSessionDelegate
 
   func session(_ session: ARSession, didUpdate frame: ARFrame) {
+    HeldProp.isLit = plum?.isOn == true
     fx?.takenHands = body?.takenHands ?? []
     body?.handHolds = fx?.isHolding ?? false
     let worn = plumBody?.isOn == true ? plumBody : nil
