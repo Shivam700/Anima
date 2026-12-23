@@ -155,7 +155,7 @@ about effects become one: `scene`, a list with one entry per feature.
 |---|---|---|
 | **Format and lint** (Prettier, ESLint, swift-format) | Messy code, features importing each other | Every pull request |
 | **Rules tests** (`npm test`) | Wrong words, wrong side, paying too early | Every pull request. Exists: 143 tests |
-| **iPhone compile** on GitHub's Macs | Swift that doesn't build | Every pull request. To be tried: GitHub must have the right Xcode |
+| **iPhone compile** on GitHub's Macs | Swift that doesn't build | Every pull request that touches the camera's Swift (`.github/workflows/iphone.yml`) |
 | **Recorded clips** through the real Swift, on a Mac | Looks, grip, flicker, speed | Before every version for the phone. Exists |
 | **The owner's recording** | Whether it is done | Last, one feature at a time |
 

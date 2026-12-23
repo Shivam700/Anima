@@ -1,0 +1,46 @@
+name: iPhone
+
+# Whether the camera's Swift compiles. It runs only when something it is built from changed, on GitHub's own Macs,
+# which are free for a public repository. It says nothing about how it looks or how fast it is.
+on:
+  pull_request:
+    paths: &built-from
+      - modules/ar-camera/**
+      - app.json
+      - package-lock.json
+      - .github/workflows/iphone.yml
+  push:
+    branches: [shiv/ar-camera]
+    paths: *built-from
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # ios/ is generated and git-ignored.
+      - name: Make the Xcode project
+        run: npx expo prebuild --platform ios
+      # The camera module and what it needs, not the whole app: that is where the Swift written here is.
+      - name: Compile the camera
+        run: |
+          set -o pipefail
+          xcodebuild build -project ios/Pods/Pods.xcodeproj -target ArCamera -configuration Debug \
+            -sdk iphoneos -arch arm64 CODE_SIGNING_ALLOWED=NO > build.log 2>&1 ||
+            { grep -E "error:|BUILD FAILED" build.log | sort -u | head -50; tail -30 build.log; exit 1; }
+          grep -E "ar-camera/.*(warning|error):" build.log | sort -u | head -50 || true
