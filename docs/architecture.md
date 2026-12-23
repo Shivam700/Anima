@@ -119,7 +119,7 @@ about effects become one: `scene`, a list with one entry per feature.
 ## 5. What they share, and how one can't break another
 
 - **Everything is found once.** Today `FaceHandFx` and `BodyPins` each look for the hands, and the person is cut out
-  separately by `FaceHandFx`, `BodyPins`, `PersonEraser` and `BodySuit`. That costs speed, and two parts can disagree
+  separately by `FaceHandFx`, `BodyPins` and `PersonEraser`. That costs speed, and two parts can disagree
   about where the hand is. In the target, `Seeing/` finds each thing once, and only if a feature that is on needs it.
 - **One order of drawing**, in one file: camera picture → sky → dreamy → cover the person → 3D things → lights.
   RealityKit draws the 3D things together with the camera picture, so the background steps really run after it. They
@@ -147,7 +147,7 @@ about effects become one: `scene`, a list with one entry per feature.
 | Step | Catches | Runs |
 |---|---|---|
 | **Format and lint** (Prettier, ESLint, swift-format) | Messy code, features importing each other | Every pull request |
-| **Rules tests** (`npm test`) | Wrong words, wrong side, paying too early | Every pull request. Exists: 140 tests |
+| **Rules tests** (`npm test`) | Wrong words, wrong side, paying too early | Every pull request. Exists: 143 tests |
 | **iPhone compile** on GitHub's Macs | Swift that doesn't build | Every pull request. To be tried: GitHub must have the right Xcode |
 | **Recorded clips** through the real Swift, on a Mac | Looks, grip, flicker, speed | Before every version for the phone. Exists |
 | **The owner's recording** | Whether it is done | Last, one feature at a time |
@@ -162,25 +162,24 @@ every file, so it is a pull request of its own.
 
 | Today | Goes to |
 |---|---|
-| `src/app/(tabs)/camera.tsx` (1,918 lines) | A thin screen. Its decisions (`obey`, `dress`, `make`) go to each feature's `rules.ts` |
+| `src/app/(tabs)/camera.tsx` (1,910 lines) | A thin screen. Its decisions (`obey`, `dress`, `make`) go to each feature's `rules.ts` |
 | `src/fx/voice-commands.ts`, `understand.ts` | The listening part to `shared/voice`; each feature's phrases to that feature |
 | `src/fx/places.ts`, `prop-size.ts`, `fire-colors.ts`, `src/props/make-spoken.ts` | `features/props` |
 | `src/fx/avatar-words.ts`, `characters.ts`, `src/props/make-character.ts` | `features/avatar`; what is about paintings to `features/wearables` |
 | `src/state`, `src/fx/saved-art.ts` | `shared/paintings` and `shared/recording` |
 | `src/app/api/*` | `src/server`, with thin routes left behind |
 | `ArCameraView.swift` | `Camera/`, without anything about a single feature |
-| `FaceHandFx.swift` (998 lines) | Split: finding hands and faces to `Seeing/`, holding to `Props/`, faces worn to `Wearables/` |
+| `FaceHandFx.swift` (830 lines) | Split: finding hands and faces to `Seeing/`, holding to `Props/`, faces worn to `Wearables/` |
 | `HandGrip`, `BodyPins`, `Fireball`, `PropModel` | `Features/Props`; the person cut-out inside `HandGrip` to `Seeing/` |
 | `PlumHead`, `PlumBody`, `BodySolver`, `PersonEraser` | `Features/Avatar` |
 | `PoseMarks`, `RearFace`, `MeshFace` | `Seeing/` |
 | `ArtMask`, `CutOut` | `Wearables/` and `Props/` |
 
-**To delete** (the owner agreed, 2026-12-23)
+**Deleted** (2026-12-23): the scene editor with its saved looks and crops, the files no screen reached, the Animate tab,
+the gold fire character, the art suit and the T-shirt print. The words for the last three are still understood, so asking
+for one gets an answer and is never taken for something else.
 
-- About 1,900 lines of TypeScript that no screen reaches, and about 1,400 more behind the Animate tab, which nothing opens.
-- The gold fire character and the art suit: `FireAvatar`, `AvatarRig`, `BodySuit`, `SuitImage` (1,215 lines), and their words.
-
-**For the owner to decide:** `fx.tsx` (818 lines), the older second camera screen, still opened from the Collection; the
+**For the owner to decide:** `fx.tsx` (744 lines), the older second camera screen, still opened from the Collection; the
 flying planes (`ar.tsx`, `ar-take.tsx`); and turning a prop into a 3D splat on the Collection. They aren't part of the goal.
 
 **To keep:** "make it real" (`make-real+api.ts`, `make-real.ts`), as the start of the after step. Move it out of those
@@ -190,10 +189,9 @@ screens before they are deleted.
 
 One pull request each. The app works after every one, and the recorded clips look the same before and after.
 
-1. **Get to one branch.** Pull request 12 already holds 6, 9, 10 and what 11 adds. Review it as a whole, then merge it once
-   into the default branch, and 13 after it. Those four then close, and so do 5, 7 and 8 (dropped or parked ideas).
+1. **Get to one branch.** Done, 2026-12-23.
 2. **Format everything**, and nothing else.
-3. **Delete** what is listed above.
+3. **Delete** the dropped code. Done, 2026-12-23.
 4. **Business logic out of the camera screen**, one feature at a time, each with its tests. Then the import rules.
 5. **`Seeing/`**: hands found once, then the person, then face and body.
 6. **The feature shape in Swift**, the single `scene` setting, the switches and the crash note.

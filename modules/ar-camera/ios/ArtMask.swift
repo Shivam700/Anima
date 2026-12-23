@@ -28,7 +28,7 @@ struct ArtMask {
   let solid: Double      // share of the opacity image that is solid (0–1)
 
   // eyeHoles: for the face (the holes land on the real eyes: the art is placed so that `leftEye`
-  // and `rightEye` sit on them). Off for art worn elsewhere (the T-shirt).
+  // and `rightEye` sit on them). Off for props held in the hand.
   // lift: for a picture with no transparency (a generated prop on a white background), keep only
   // its subject, as Photos' "lift subject" does (iOS 17+).
   // whole: a painting worn as it is, over the whole face: nothing is cut out of it. `face` finds the

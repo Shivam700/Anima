@@ -11,12 +11,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/components/icon';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
-import { makeReal, saveVideo, type MakeRealProgress } from '@/ar/make-real';
 import { reportStats, reportTake } from '@/fx/dev-report';
 import { fireColors } from '@/fx/fire-colors';
 import { useFxScene } from '@/fx/fx-scene';
 import { listSavedArt, listSavedEntries, saveArt } from '@/fx/saved-art';
-import { carryUsed, findCommands, type VoiceCommand } from '@/fx/voice-commands';
+import { carryUsed, findCommands, isGone, type VoiceCommand } from '@/fx/voice-commands';
 import { useStudio } from '@/state/studio';
 import type { FxEffect } from '../../modules/ar-camera';
 
@@ -26,24 +25,16 @@ const ACCENT = '#FFD60A';
 const RED = '#FF3B30';
 const MAX_SECONDS = 15;
 
-const REAL_SUIT_PROMPT =
-  'The person is wearing a flat, painted-on pattern. Re-render it as a real, tailored full-body suit (fitted ' +
-  'jacket and trousers) made of fabric printed with the same pattern and colours, with realistic cloth folds, ' +
-  'seams, stitching, shading and lighting that move naturally with the body. Keep the person\'s face, hair, ' +
-  'glasses, hands, pose, motion, anything held in their hand, and the room exactly the same.';
-
 const EFFECTS: { id: FxEffect; label: string; hint: string }[] = [
   { id: 'mask', label: 'Fire mask', hint: 'Look at the camera' },
   { id: 'fireball', label: 'Fireball', hint: 'Raise your hand to hold it' },
-  { id: 'suit', label: 'Art suit', hint: 'Step back so the body shows' },
 ];
 // Worn on the face / held in the hand: one of each at a time.
-const LABELS: Record<FxEffect, string> = { mask: 'Fire mask', fireball: 'Fireball', headfire: 'Fire on the head', shirt: 'Shirt', suit: 'Art suit', art: 'Your art', prop: 'Your prop', avatar: 'Fire character', plum: 'Plum', plumbody: 'Plum’s body' };
+const LABELS: Record<FxEffect, string> = { mask: 'Fire mask', fireball: 'Fireball', headfire: 'Fire on the head', art: 'Your art', prop: 'Your prop', plum: 'Plum', plumbody: 'Plum’s body' };
 const FACE: FxEffect[] = ['mask', 'art'];
 const HAND: FxEffect[] = ['fireball', 'headfire', 'prop'];
-const BODY: FxEffect[] = ['suit'];
 const sameSpot = (a: FxEffect, b: FxEffect) =>
-  [FACE, HAND, BODY].some((spot) => spot.includes(a) && spot.includes(b));
+  [FACE, HAND].some((spot) => spot.includes(a) && spot.includes(b));
 
 // Live FX: the front camera with effects that follow you, drawn on the phone in real time
 // (no network): a fire mask on your face and a fireball in your hand. Hands-free by voice:
@@ -102,9 +93,6 @@ export default function FxScreen() {
   const [faceProp, setFaceProp] = useState<string | null>(null);
   const savedArtUri = arts.length ? arts[artIndex % arts.length] : undefined;
   const artUri = faceProp ?? savedArtUri;
-  // What the T-shirt and the art suit wear: the user's art (when there is some) or the fire artwork.
-  const [shirtSource, setShirtSource] = useState<'fire' | 'art' | null>(null);
-  const shirtArt = (shirtSource ?? (savedArtUri ? 'art' : 'fire')) === 'art' && savedArtUri ? savedArtUri : '';
   useEffect(() => {
     let alive = true;
     void (async () => {
@@ -231,7 +219,6 @@ export default function FxScreen() {
       },
     },
     artUri,
-    shirtArt,
     heldUri,
     camera,
     ballColors,
@@ -239,25 +226,6 @@ export default function FxScreen() {
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
-  // Optional, after a take with the suit on: an AI video model re-renders the flat flame print as a
-  // real suit (about a minute, about $0.45 of fal credit for a 15 s take). The original stays saved.
-  const [suitTake, setSuitTake] = useState<{ uri: string; from: number; to: number } | null>(null);
-  const [realStep, setRealStep] = useState<MakeRealProgress | null>(null);
-  // When the suit was on during the take (seconds from its start): only that part is made real.
-  const takeStart = useRef(0);
-  const suitFrom = useRef<number | null>(null);
-  const suitTo = useRef<number | null>(null);
-  useEffect(() => {
-    if (!recording) return;
-    const at = (Date.now() - takeStart.current) / 1000;
-    if (on.includes('suit')) {
-      // Shown a moment after it is asked for.
-      if (suitFrom.current === null) suitFrom.current = at + 0.3;
-      suitTo.current = null;
-    } else if (suitFrom.current !== null && suitTo.current === null) {
-      suitTo.current = at;
-    }
-  }, [on, recording]);
   const stopping = useRef(false);
 
   // Returns false when the effect can't be used yet (no art / prop picked).
@@ -372,9 +340,6 @@ export default function FxScreen() {
       }
       await Asset.create(uri);
       setMessage('Saved to Photos');
-      if (suitFrom.current !== null) {
-        setSuitTake({ uri, from: suitFrom.current, to: suitTo.current ?? (Date.now() - takeStart.current) / 1000 });
-      }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Recording failed.');
     } finally {
@@ -384,14 +349,9 @@ export default function FxScreen() {
 
   const toggleRecording = async () => {
     if (recording) return stop();
-    if (realStep) return;
     setMessage(null);
-    setSuitTake(null);
     try {
       await startRecording();
-      takeStart.current = Date.now();
-      suitFrom.current = on.includes('suit') ? 0 : null;
-      suitTo.current = null;
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       setElapsed(0);
       setRecording(true);
@@ -435,9 +395,7 @@ export default function FxScreen() {
     onCommand.current = (command) => {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       const name = (id: FxEffect) => LABELS[id];
-      if (command.kind === 'on' && command.effect === 'shirt') {
-        showDid('Shirt was removed');
-      } else if (command.kind === 'on' && command.effect === 'prop' && (command.name || command.index)) {
+      if (command.kind === 'on' && command.effect === 'prop' && (command.name || command.index)) {
         // "Hold my red fireball" / "put prop 1 on my face": that prop, in the hand (or on the face).
         // By number, or the newest prop with that name.
         const at = command.index ? command.index - 1 : propEntries.map((e) => e.name).lastIndexOf(command.name ?? '');
@@ -456,18 +414,21 @@ export default function FxScreen() {
           showDid('Prop on face');
         }
       } else if (command.kind === 'on') {
-        if (command.effect === 'art') setFaceProp(null);
-        if (command.effect === 'fireball' || command.effect === 'headfire') setBallColors(fireColors(command.color));
-        if (BODY.includes(command.effect) && command.source) setShirtSource(command.source);
-        const ok = turnOn(command.effect);
+        const { effect } = command;
+        if (isGone(effect)) return showDid('That one was removed');
+        if (effect === 'art') setFaceProp(null);
+        if (effect === 'fireball' || effect === 'headfire') setBallColors(fireColors(command.color));
+        const ok = turnOn(effect);
         if (command.camera) setCamera(command.camera);
         const where = command.camera && command.camera !== camera ? ` · ${command.camera} camera` : '';
-        showDid(ok ? `${name(command.effect)} on${where}` : `No ${name(command.effect).toLowerCase()} yet: tap "+ ${command.effect === 'prop' ? 'Prop' : 'Art'}"`);
+        showDid(ok ? `${name(effect)} on${where}` : `No ${name(effect).toLowerCase()} yet: tap "+ ${effect === 'prop' ? 'Prop' : 'Art'}"`);
       } else if (command.kind === 'off') {
-        if (command.effect === 'art' || command.effect === 'prop') setFaceProp(null);
-        if (command.effect === 'prop') setOn((list) => list.filter((x) => x !== 'art' || !faceProp));
-        setOn((list) => list.filter((x) => x !== command.effect));
-        showDid(`${name(command.effect)} off`);
+        const { effect } = command;
+        if (isGone(effect)) return showDid('That one was removed');
+        if (effect === 'art' || effect === 'prop') setFaceProp(null);
+        if (effect === 'prop') setOn((list) => list.filter((x) => x !== 'art' || !faceProp));
+        setOn((list) => list.filter((x) => x !== effect));
+        showDid(`${name(effect)} off`);
       } else if (command.kind === 'clear') {
         setOn([]);
         showDid('Everything off');
@@ -516,21 +477,6 @@ export default function FxScreen() {
     }, 100);
     return () => clearInterval(timer);
   }, [recording, stop]);
-
-  const makeSuitReal = async () => {
-    if (!suitTake || realStep) return;
-    setMessage(null);
-    try {
-      const uri = await makeReal(suitTake.uri, setRealStep, REAL_SUIT_PROMPT, suitTake);
-      setRealStep(null);
-      setSuitTake(null);
-      setMessage((await saveVideo(uri)) === 'saved' ? 'Real suit video saved to Photos' : 'Allow Photos access in Settings to save it.');
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    } catch (error) {
-      setRealStep(null);
-      setMessage(error instanceof Error ? error.message : 'Making it real failed. Try again.');
-    }
-  };
 
   const hint = !supported && camera === 'front'
     ? 'Live FX needs an iPhone with Face ID.'
@@ -625,24 +571,6 @@ export default function FxScreen() {
               {hint}
             </ThemedText>
           </View>
-
-          {suitTake && !recording ? (
-            <Pressable
-              onPress={makeSuitReal}
-              disabled={realStep !== null}
-              accessibilityRole="button"
-              style={[styles.chip, styles.realButton]}>
-              <ThemedText style={styles.realText}>
-                {realStep === null
-                  ? '✨ Make the suit real (AI, ~1 min)'
-                  : realStep === 'uploading'
-                    ? 'Sending the video…'
-                    : realStep === 'queued'
-                      ? 'Waiting for the AI…'
-                      : 'Making it real… about a minute'}
-              </ThemedText>
-            </Pressable>
-          ) : null}
 
           {supported || camera === 'back' ? (
             <Pressable
@@ -758,8 +686,6 @@ const styles = StyleSheet.create({
     backgroundColor: CHIP,
   },
   chipRecording: { backgroundColor: RED },
-  realButton: { marginTop: Spacing.two, backgroundColor: '#FFD60A' },
-  realText: { color: '#000', fontWeight: '600' },
   chipText: { color: ON_DARK },
   small: { color: ON_DARK, fontSize: 13 },
   roundOn: { backgroundColor: ACCENT },

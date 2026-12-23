@@ -6,7 +6,6 @@ export function useFxScene(
   _onStats?: (stats: FxStats) => void,
   _voice?: { listening: boolean; onText: (text: string, segment: number) => void; onState: (state: string) => void },
   _art?: string,
-  _shirtArt?: string,
   _prop?: string,
   _camera?: 'front' | 'back',
   _fireColors?: string,

@@ -62,21 +62,15 @@ const GLASS = isLiquidGlassAvailable();
 const SHUTTER_ORB = require('@/assets/images/orb/shutter-orb.png');
 
 
-// The camera opens on the person as they are. The fire character comes on only when asked for by
-// voice ("put on the fire character"), worn with Shiv's AR effects:
-// - 'avatar': the rigged 3D character (modules/ar-camera/ios/assets/fire-figure.usdz) whose bones
-//   follow the person's (ARKit body tracking on the back camera, Vision 3D pose on the front),
-//   stretched to their own height and limb lengths.
-// - 'art': its face wrapped onto ARKit's live face mesh, which moves with every expression (a smile
-//   is the character smiling); eye holes let the person's own eyes, blinks and glances show.
+// "Put fire on my face": the painting's fire face, worn on ARKit's live face mesh, which moves with every
+// expression; eye holes let the person's own eyes, blinks and glances show.
 const FIRE_FACE = require('@/assets/images/fire/fire-face.png');
-const FIRE_FABRIC = require('@/assets/images/fire/fire-fabric.png');
 
-// The native effects read pictures from files: copy the bundled ones out once.
-async function fireFiles() {
-  const [face, fabric] = await Asset.loadAsync([FIRE_FACE, FIRE_FABRIC]);
-  if (!face.localUri || !fabric.localUri) throw new Error('The fire character could not be loaded.');
-  return { face: face.localUri, fabric: fabric.localUri };
+// The native effects read pictures from files: copy the bundled one out once.
+async function fireFaceFile() {
+  const [face] = await Asset.loadAsync([FIRE_FACE]);
+  if (!face.localUri) throw new Error('The fire face could not be loaded.');
+  return face.localUri;
 }
 
 // The drawer's slots, from the Figma board: 112 x 141, 6 apart, in a row you swipe through.
@@ -155,8 +149,6 @@ export default function CameraScreen() {
   const { setShots, setPanels, setRevealPanel, props, addProp, artworks, setArtworks, wearNext, setWearNext } = useStudio();
 
   const [onboarded, setOnboarded] = useState(readOnboarded);
-  // The 3D fire character on the body.
-  const [characterOn, setCharacterOn] = useState(false);
   // Plum's furry head over the person's own. One thing on the head at a time: anything else worn
   // there takes it off.
   const [plumOn, setPlumOn] = useState(false);
@@ -167,7 +159,7 @@ export default function CameraScreen() {
   const { characters, keep: keepCharacter } = useCharacters();
   // The one being designed.
   const [designing, setDesigning] = useState('');
-  // What is worn on the face, by voice: the fire character's face (the painting's), Shiv's fire mask
+  // What is worn on the face, by voice: the painting's fire face, Shiv's fire mask
   // (Live FX's "mask"), one of the props, or nothing.
   const [face, setFace] = useState<'fire' | 'shiv' | 'prop' | 'bare'>('bare');
   // The prop worn on the face: its saved copy (what the camera reads), the picture it came from.
@@ -244,12 +236,12 @@ export default function CameraScreen() {
     [],
   );
 
-  const [fire, setFire] = useState<{ face: string; fabric: string } | null>(null);
+  const [fireFace, setFireFace] = useState('');
   useEffect(() => {
     let cancelled = false;
-    fireFiles()
-      .then((files) => !cancelled && setFire(files))
-      .catch(() => !cancelled && setStatus('The fire character could not be loaded.'));
+    fireFaceFile()
+      .then((file) => !cancelled && setFireFace(file))
+      .catch(() => !cancelled && setStatus('The fire face could not be loaded.'));
     return () => {
       cancelled = true;
     };
@@ -329,18 +321,17 @@ export default function CameraScreen() {
   const avatarOn = plumOn ? (character ? (characterAt >= 0 ? artworks.length + 1 + characterAt : -1) : 0) : paintingOn >= 0 ? paintingOn + 1 : -1;
 
   const effects = useMemo<FxEffect[]>(() => {
-    // The rigged 3D character moves with the body; its face is worn on the live face mesh (the fire
-    // face once its picture is ready, Shiv's fire mask with its crown and flames, or a prop).
+    // Worn on the live face mesh: the fire face once its picture is ready, Shiv's fire mask with its
+    // crown and flames, or a prop.
     const list: FxEffect[] = [];
     if (face === 'shiv') list.push('mask');
-    else if (face === 'prop' ? faceProp : face === 'fire' && fire) list.push('art');
-    if (characterOn) list.push('avatar');
+    else if (face === 'prop' ? faceProp : face === 'fire' && fireFace) list.push('art');
     if (plumOn) list.push('plum');
     if (plumOn && plumBody) list.push('plumbody');
     if (heldUri) list.push('prop');
     else if (fireball) list.push('fireball');
     return list;
-  }, [characterOn, plumOn, plumBody, face, faceProp, fire, heldUri, fireball]);
+  }, [plumOn, plumBody, face, faceProp, fireFace, heldUri, fireball]);
 
   // Words for speech recognition to expect, the props' names first.
   const voiceHints = useMemo(() => [...OFTEN_MADE, 'give me a fox avatar', 'turn me into a dragon', 'give me my painting as a face mask', 'next avatar', 'full body avatar', 'just the head', ...paintingNames.filter(Boolean).slice(-20), ...propNames.filter(Boolean).slice(-40).map((name) => `my ${name}`), ...PLACE_WORDS], [propNames, paintingNames]);
@@ -413,8 +404,7 @@ export default function CameraScreen() {
         explain.current = setTimeout(() => workOutLatest.current(), modelState() === 'ready' ? UNDERSTAND_MS : EXPLAIN_MS);
       },
     },
-    face === 'prop' && faceProp ? faceProp.uri : fire?.face,
-    fire?.fabric,
+    face === 'prop' && faceProp ? faceProp.uri : fireFace || undefined,
     heldUri ? `${heldUri}#hold=${heldBy}` : undefined,
     camera,
     ballColors,
@@ -546,7 +536,6 @@ export default function CameraScreen() {
   // the dev server's log, so a face that doesn't show can be traced.
   const fxArt = stats?.art ?? '';
   const fxMask = stats?.maskState ?? '';
-  const fxAvatar = stats?.avatar ?? '';
   const fxBall = stats?.fireball ?? '';
   const fxRates = stats ? `hands=${Math.round(stats.handsPerSecond)}/s look=${Math.round(stats.visionMs)}ms fps=${Math.round(stats.fps)}` : '';
   useEffect(() => {
@@ -559,8 +548,8 @@ export default function CameraScreen() {
     return () => clearTimeout(timer);
   }, [fxBall]);
   useEffect(() => {
-    if (__DEV__ && (fxArt || fxMask)) console.log(`[camera fx] face=${face} art=${fxArt} mask=${fxMask} avatar=${fxAvatar}`);
-  }, [face, fxArt, fxMask, fxAvatar]);
+    if (__DEV__ && (fxArt || fxMask)) console.log(`[camera fx] face=${face} art=${fxArt} mask=${fxMask}`);
+  }, [face, fxArt, fxMask]);
 
   // Holding a prop: ARKit is given a saved copy of the picture.
   const holds = useRef(0);
@@ -608,7 +597,6 @@ export default function CameraScreen() {
   function wearCharacter({ name, look, instead }: Found) {
     newAsk();
     setDesigning('');
-    setCharacterOn(false);
     setCamera('front');
     setFace('bare');
     setCharacter({ name, look });
@@ -623,7 +611,6 @@ export default function CameraScreen() {
     if (made) return wearCharacter(made);
     newAsk();
     setDesigning('');
-    setCharacterOn(false);
     const painting = artworks[at - 1];
     if (painting) {
       setFaceProp({ uri: wholePicture(painting.uri), source: painting.uri, painting: true });
@@ -667,12 +654,8 @@ export default function CameraScreen() {
   }
 
   // Drawn on the phone, so it is there at once: in the colour asked for, else the colours of the
-  // newest painting, else natural fire. It goes in the person's own hand, so the character comes off.
+  // newest painting, else natural fire.
   function lightFireball(color?: string) {
-    if (characterOn) {
-      setCharacterOn(false);
-      setFace('bare');
-    }
     setBallColors(fireColors(color, artworks.at(-1)?.sample));
     void hold(null);
     setFireball(true);
@@ -1040,7 +1023,6 @@ export default function CameraScreen() {
       setDesigning('');
       dropMaking();
       setPlumOn(false);
-      setCharacterOn(false);
       setFace('bare');
       emptyHand();
       setWorn([]);
@@ -1078,12 +1060,6 @@ export default function CameraScreen() {
       endPrompt();
       if (command.effect === 'plum') {
         wearAvatar(0);
-      } else if (command.effect === 'avatar') {
-        setPlumOn(false);
-        setCharacterOn(true);
-        setFace('fire');
-        setFireball(false);
-        setStatus('Fire character on.');
       } else if (command.effect === 'fireball') {
         if (command.unnamed) {
           setStatus('No prop by that name yet: say “give me a mug” and I’ll make one.');
@@ -1122,21 +1098,19 @@ export default function CameraScreen() {
         setFace('fire');
         setStatus('Fire face on.');
       } else if (command.effect === 'suit' || command.effect === 'shirt') {
-        // The real suit goes here. Never the fire character or its face.
+        // The real suit goes here.
         setStatus('The suit isn’t ready yet.');
+      } else if (command.effect === 'avatar') {
+        setStatus('The fire character is gone. Say “give me an avatar”.');
       } else if (command.effect === 'art') {
         setStatus('No painting yet: add one on the Collection tab.');
       }
       return;
     }
     // Off.
-    if (command.effect === 'suit' || command.effect === 'shirt') return;
+    if (command.effect === 'suit' || command.effect === 'shirt' || command.effect === 'avatar') return;
     if (command.effect === 'plum') {
       avatarOff();
-    } else if (command.effect === 'avatar') {
-      setCharacterOn(false);
-      setFace('bare');
-      setStatus('Fire character off.');
     } else if (command.effect === 'fireball') {
       // Every fire, wherever it is.
       setFireball(false);

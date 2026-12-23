@@ -26,8 +26,6 @@ export type ArCameraViewProps = ViewProps & {
   effects?: FxEffect[];
   // The artwork (file:// URI) the 'art' effect wears on the face.
   art?: string;
-  // The artwork the 'shirt' effect wears on the T-shirt; empty = the fire artwork.
-  shirtArt?: string;
   // The prop picture the 'prop' effect holds in the hand.
   prop?: string;
   // The fireball's colours, "core,start,end" in hex; empty = natural orange fire.
@@ -52,11 +50,9 @@ export type ArCameraViewProps = ViewProps & {
   onSpeechState?: (event: { nativeEvent: { state: string } }) => void;
 };
 
-// 'avatar': the rigged 3D fire character (assets/fire-figure.usdz) moving with the person's body:
-// ARKit body tracking on the back camera, Vision's 3D body pose on the front (iOS 17).
 // 'plum': the furry head of Plum (assets/plum-head.usdz) worn over the person's head (front camera).
 // 'plumbody': with 'plum', Plum's body over the person's whole body too.
-export type FxEffect = 'plum' | 'plumbody' | 'mask' | 'fireball' | 'headfire' | 'art' | 'shirt' | 'suit' | 'prop' | 'avatar';
+export type FxEffect = 'plum' | 'plumbody' | 'mask' | 'fireball' | 'headfire' | 'art' | 'prop';
 // `thing`: 'fire', or a picture's file:// URI. `colors`: the fire's, like `fireColors`. `size`: 1 = the
 // usual size for that part of the body.
 export type BodyPin = { id: string; place: string; thing: string; colors: string; size: number; hold?: string };
@@ -78,17 +74,12 @@ export type FxStats = {
   // Dev: each time a hand with something on it was lost or found since the last stats, and how
   // often one was looked for and seen.
   handLog?: string;
-  bodiesPerSecond?: number;
   // Dev: what the face mask entity is doing.
   maskState?: string;
-  // The art suit: artwork loaded, person found, time per look.
-  suit?: string;
   // Why the last recording failed, if it did.
   recorder?: string;
   // The camera the AR session is running: 'front', 'back' or 'world'.
   camera?: string;
-  // The 3D character: 'loading', 'ready', 'failed: …', with how many body poses were read.
-  avatar?: string;
   // Plum's head: 'loading', 'ready …' or 'failed: …'.
   plum?: string;
   // Plum's body: its model, whether it is on, looks since the last stats, which tracker and how long each takes.

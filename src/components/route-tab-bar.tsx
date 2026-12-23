@@ -39,9 +39,6 @@ function TabIcon({ route }: { route: string }) {
   return <Icon name="board" size={28} color={ICON} weight="light" />;
 }
 
-// Screens without a tab of their own keep the tab they were opened from lit.
-const PARENT_TAB: Record<string, string> = { animate: 'create' };
-
 const ITEM_W = 89;
 const ITEM_H = 54;
 const PAD = 4;
@@ -74,8 +71,7 @@ export function ClearGlass({ style, children }: { style: ViewStyle; children: Re
 export function RouteTabBar({ state, navigateToTab, insets }: BottomTabBarProps) {
   const current = state.routes[state.index]?.name;
   const accessory = useTabAccessory();
-  const activeTab = PARENT_TAB[current] ?? current;
-  const activeIndex = TABS.findIndex((t) => t.route === activeTab);
+  const activeIndex = TABS.findIndex((t) => t.route === current);
 
   const x = useSharedValue(spotLeft(Math.max(0, activeIndex)));
   useEffect(() => {

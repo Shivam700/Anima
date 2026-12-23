@@ -129,12 +129,12 @@ final class PersonEraser {
   // MARK: - Drawing
 
   // From the post-process step. The picture with the person painted out, or nil when there is nothing to do.
-  func render(_ frame: ARView.PostProcessContext, over dressed: MTLTexture?) -> MTLTexture? {
+  func render(_ frame: ARView.PostProcessContext) -> MTLTexture? {
     lock.lock()
     let look = self.look, strength = self.strength, library = self.library, shrink = self.shrink, spread = self.spread
     lock.unlock()
     guard let look, strength > 0.01, CACurrentMediaTime() - look.at < 0.5, let library, let shrink, let spread else { return nil }
-    let source = dressed ?? frame.sourceColorTexture, depth = frame.sourceDepthTexture
+    let source = frame.sourceColorTexture, depth = frame.sourceDepthTexture
     guard depth.textureType == .type2D, source.textureType == .type2D, make(source, library),
       let small, let holes, let filled, let output, let finish else { return nil }
 
