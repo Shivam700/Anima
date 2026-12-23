@@ -24,7 +24,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const body = (await request.json().catch(() => null)) as { prompt?: unknown; kind?: unknown; reference?: unknown };
+  const body = (await request.json().catch(() => null)) as { prompt?: unknown; kind?: unknown; reference?: unknown; name?: unknown };
   const prompt = typeof body?.prompt === 'string' ? body.prompt.trim().slice(0, 600) : '';
   const kind = body?.kind as Kind;
   if (!prompt || !(kind in FRAMING)) {
@@ -34,14 +34,17 @@ export async function POST(request: Request) {
   const framing = FRAMING[kind];
   // A short name for the made thing ("red fireball"), so it can be asked for by voice. Worked out
   // alongside the picture.
-  const naming = nameOf(falKey, prompt, kind);
+  // A prop asked for by voice comes with its name, and is drawn to be cut out.
+  const given = kind === 'props' && typeof body?.name === 'string' ? body.name.trim().slice(0, 80) : '';
+  const naming = given ? Promise.resolve(given) : nameOf(falKey, prompt, kind);
+  const drawing = given ? toCutOut(prompt) : `${framing.lead}: ${prompt}`;
   const reference =
     typeof body?.reference === 'string' && body.reference.startsWith('data:image/') ? body.reference : null;
   if (reference) {
     if (!falKey) return Response.json({ error: 'Attaching a picture needs a FAL key in .env.local.' }, { status: 503 });
     return inline(await makeFromReference(falKey, prompt, kind, reference), naming);
   }
-  if (!token) return inline(await makeOnFal(falKey!, `${framing.lead}: ${prompt}`, framing.size), naming);
+  if (!token) return inline(await makeOnFal(falKey!, drawing, framing.size), naming);
   const prediction = await fetch(`https://api.replicate.com/v1/models/${MODEL}/predictions`, {
     method: 'POST',
     headers: {
@@ -52,7 +55,7 @@ export async function POST(request: Request) {
     },
     body: JSON.stringify({
       input: {
-        prompt: `${framing.lead}: ${prompt}`,
+        prompt: drawing,
         aspect_ratio: framing.aspect,
         output_format: 'jpg',
         output_quality: 85,
@@ -76,6 +79,12 @@ export async function POST(request: Request) {
   return inline(imageUrl, naming);
 }
 
+// Grey, so that white things stand out from it as well as dark ones. Only what should be there: this
+// model tends to draw whatever is named, "no hands" included.
+const toCutOut = (thing: string) =>
+  `Studio product photo of one ${thing}, isolated and complete, upright, seen straight from the front, centred with ` +
+  'wide empty margins, sharp and colourful, floating on a plain, seamless, evenly lit light grey background.';
+
 // fal's synchronous endpoint: returns once the picture is made. A link to it, or an error.
 async function makeOnFal(key: string, prompt: string, size: string): Promise<string | Response> {
   const made = await fetch('https://fal.run/fal-ai/flux/schnell', {
@@ -85,12 +94,17 @@ async function makeOnFal(key: string, prompt: string, size: string): Promise<str
   });
   const result = (await made.json().catch(() => null)) as {
     images?: { url?: string }[];
+    has_nsfw_concepts?: boolean[];
     detail?: unknown;
   } | null;
   const url = result?.images?.[0]?.url;
   if (!made.ok || !url) {
     const detail = typeof result?.detail === 'string' ? result.detail : 'The image could not be made. Try again.';
     return Response.json({ error: detail }, { status: 502 });
+  }
+  // The safety check hands back a black picture.
+  if (result?.has_nsfw_concepts?.[0]) {
+    return Response.json({ error: 'The image service won’t make that one.' }, { status: 422 });
   }
   return url;
 }

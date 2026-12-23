@@ -22,6 +22,7 @@ import { nameProp } from '@/components/describe-sheet';
 import { DropIn } from '@/components/drop-in';
 import { HeardWords, type HeardWordsRef } from '@/components/heard-words';
 import { Icon } from '@/components/icon';
+import { MakingBar } from '@/components/making-bar';
 import { ClearGlass } from '@/components/route-tab-bar';
 import { ThemedText } from '@/components/themed-text';
 import { Colors, DisplayFont, Spacing, TabBarSpace } from '@/constants/theme';
@@ -29,7 +30,8 @@ import { fireColors } from '@/fx/fire-colors';
 import { useFxScene } from '@/fx/fx-scene';
 import { eachPlace, isAmong, PLACE_WORDS, placeLabel, type Place } from '@/fx/places';
 import { namesOf, saveArt } from '@/fx/saved-art';
-import { carryUsed, findCommands, hasWake, unfinished, type Thing, type VoiceCommand } from '@/fx/voice-commands';
+import { carryUsed, findCommands, hasWake, unfinished, waitFor, type Thing, type VoiceCommand } from '@/fx/voice-commands';
+import { MakeError, makeSpoken, type MakeStep } from '@/props/make-spoken';
 import { makeId, newPanel, useStudio } from '@/state/studio';
 import { extractFrames } from '@/video/frames';
 import type { BodyPin, FxEffect } from '../../../modules/ar-camera';
@@ -41,8 +43,8 @@ const MAX_SECONDS = 15;
 const CUE_SECONDS = 9;
 const EXAMPLE_SECONDS = 3;
 // Things to say, shown one after the other. Only those the app understands are shown.
-const EXAMPLES = ['Give me a fireball', 'Give me an avatar', 'Put fire on my head', 'Put fire on my left hand', 'Put fire on my shoulders']
-  .filter((words) => findCommands(words, 0, true, []).commands.length);
+const EXAMPLES = ['Give me a fireball', 'Give me an avatar', 'Put fire on my head', 'Give me a mug', 'Put a crown on my head', 'Put a parrot on my shoulder']
+  .filter((words) => findCommands(words, 0, true, [], true).commands.length);
 
 const ON_DARK = '#FFFFFF';
 const SLOT_FILL = '#121212';
@@ -115,12 +117,18 @@ type Worn = BodyPin & { source: string };
 const MAX_WORN = 8;
 const clampSize = (size: number) => Math.min(3, Math.max(0.4, size));
 const PIN_SIZE = 84;
+type Make = Extract<VoiceCommand, { kind: 'make' }>;
+// How long the words must stay the same before something is made: it costs money.
+const SURE_MS = 1300;
+const MOST_AT_ONCE = 2;
+// Things often asked for, for speech recognition to expect.
+const OFTEN_MADE = ['give me a mug', 'a crown', 'a cowboy hat', 'sunglasses', 'a sword', 'a parrot', 'a teddy bear', 'an umbrella'];
 
 export default function CameraScreen() {
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
   const isFocused = useIsFocused();
-  const { setShots, setPanels, setRevealPanel, props, artworks } = useStudio();
+  const { setShots, setPanels, setRevealPanel, props, addProp, artworks } = useStudio();
 
   const [onboarded, setOnboarded] = useState(readOnboarded);
   // The 3D fire character on the body.
@@ -158,6 +166,10 @@ export default function CameraScreen() {
     const timer = setTimeout(() => setVoicePaused(false), 150);
     return () => clearTimeout(timer);
   }, [voicePaused]);
+  // Props being made from what was asked for ("give me a mug"), by name; `want`: where each goes, which
+  // can change while it is made.
+  const [making, setMaking] = useState<{ name: string; step: MakeStep }[]>([]);
+  const jobs = useRef(new Map<string, { want: Make; at: number; dropped?: boolean }>());
   const transcript = useRef({ segment: -1, used: 0, text: '' });
   const lastCommand = useRef({ key: '', at: 0 });
   const heard = useRef<HeardWordsRef>(null);
@@ -272,7 +284,7 @@ export default function CameraScreen() {
   }, [characterOn, plumOn, face, faceProp, fire, heldUri, fireball]);
 
   // Words for speech recognition to expect, the props' names first.
-  const voiceHints = useMemo(() => [...propNames.filter(Boolean).slice(-40).map((name) => `my ${name}`), ...PLACE_WORDS], [propNames]);
+  const voiceHints = useMemo(() => [...propNames.filter(Boolean).slice(-40).map((name) => `my ${name}`), ...PLACE_WORDS, ...OFTEN_MADE], [propNames]);
 
   const wornList = useMemo(
     () => JSON.stringify(worn.map(({ id, place, thing, colors, size }) => ({ id, place, thing, colors, size }))),
@@ -317,12 +329,14 @@ export default function CameraScreen() {
         waiting.current = null;
         // "Give me a fire…" may be about to become "fireball", "put fire on…" to name a place: wait a
         // moment for the rest.
-        const more = unfinished(text);
+        // Something to be made is paid for: wait until the words have settled.
+        const wait = waitFor(text, t.used, propNames);
+        const more = !!wait || unfinished(text);
         if (more) {
           const timer = setTimeout(() => {
             waiting.current = null;
             readLatest.current(text, true);
-          }, 700);
+          }, wait === 'make' ? SURE_MS : 700);
           waiting.current = { text, timer };
         }
         readCommands(text, !more);
@@ -341,7 +355,7 @@ export default function CameraScreen() {
   // Does what the new words in the transcript ask for. `settled`: the last phrase is finished.
   function readCommands(text: string, settled: boolean) {
     const listening = hasWake(text.slice(transcript.current.used));
-    const found = findCommands(text, transcript.current.used, settled, propNames);
+    const found = findCommands(text, transcript.current.used, settled, propNames, true);
     // Development: what was heard and understood, in the dev server's log.
     if (__DEV__ && found.commands.length) {
       console.log(`[voice] "${text.slice(transcript.current.used)}" → ${JSON.stringify(found.commands)} props=${JSON.stringify(propNames)}`);
@@ -361,7 +375,7 @@ export default function CameraScreen() {
       const again = command.kind === 'size' ? 900 : 4000;
       if (key === lastCommand.current.key && now - lastCommand.current.at < again) continue;
       lastCommand.current = { key, at: now };
-      void obey(command, text);
+      void obey(command, text).catch(() => setStatus('That didn’t work. Try again.'));
     }
   }
   const readLatest = useRef(readCommands);
@@ -484,18 +498,102 @@ export default function CameraScreen() {
   }
   const onPlaces = (places: Place[]) => `on your ${places.map(placeLabel).join(' and ')}`;
 
+  // "Give me a mug" and there is none: its picture is made while the camera and voice carry on, then it
+  // goes where it was asked for. From then on it is a prop like any other.
+  async function make(command: Make) {
+    if (command.unknown) return cantPlace(command.unknown);
+    const { name } = command;
+    if (command.camera) setCamera(command.camera);
+    endPrompt();
+    const running = jobs.current.get(name);
+    if (running) {
+      // Asked for again: the same one, wherever was said last.
+      jobs.current.set(name, { ...running, want: command, dropped: false });
+      if (running.dropped) setMaking((list) => [...list, { name, step: 'drawing' }]);
+      return;
+    }
+    if (jobs.current.size >= MOST_AT_ONCE) return setStatus('Two at a time: ask again when one is ready.');
+    jobs.current.set(name, { want: command, at: Date.now() });
+    setStatus('');
+    setMaking((list) => [...list, { name, step: 'drawing' }]);
+    try {
+      const { picture, saved } = await makeSpoken(name, (step) => setMaking((list) => list.map((m) => (m.name === name ? { ...m, step } : m))));
+      const uri = await addProp(picture);
+      const job = jobs.current.get(name);
+      if (job && !job.dropped) placeLatest.current(job.want, uri, saved);
+      else setStatus(`Your ${name} is in your props.`);
+    } catch (problem) {
+      if (__DEV__) console.log(`[make] ${name}: ${String(problem)}`);
+      const dropped = jobs.current.get(name)?.dropped;
+      if (!dropped) setStatus(`Couldn’t make “${name}”. ${problem instanceof MakeError ? problem.message : 'Ask again to retry.'}`);
+    }
+    jobs.current.delete(name);
+    setMaking((list) => list.filter((m) => m.name !== name));
+  }
+  // The new prop, put where it was asked for.
+  function placeMade(want: Make, uri: string, saved: string) {
+    const what = { thing: saved, colors: '', source: uri };
+    const current = want.swap ? it() : null;
+    if (want.onFace) {
+      setFaceProp({ uri: saved, source: uri });
+      setPlumOn(false);
+      setFace('prop');
+      setStatus(`Your ${want.name}, on your face.`);
+    } else if (current?.where === 'body') {
+      setWorn((list) => list.map((w) => (w.id === current.id ? { ...w, ...what } : w)));
+      latest.current = { where: 'body', at: Date.now() };
+      setStatus(`Your ${want.name} instead.`);
+    } else if (want.places) {
+      putOn(want.places, { ...what, size: 1 });
+      setStatus(`Your ${want.name}, ${onPlaces(want.places)}.`);
+    } else {
+      setFireball(false);
+      setHeldProp(uri);
+      setHeldUri(saved);
+      setHandSize(1);
+      latest.current = { where: 'hand', at: Date.now() };
+      setStatus(`Here’s your ${want.name}. Hold up your hand.`);
+    }
+  }
+  // It arrives seconds after it was asked for: placed among what is on by then.
+  const placeLatest = useRef(placeMade);
+  useEffect(() => {
+    placeLatest.current = placeMade;
+  });
+  // What is being made is no longer to be put on. It is paid for, so it is kept among the props.
+  function dropMaking() {
+    for (const [name, job] of jobs.current) jobs.current.set(name, { ...job, dropped: true });
+    setMaking([]);
+  }
+  // "On my shoulder", "move it to my head" while the last thing asked for is still being made.
+  function redirect(command: Extract<VoiceCommand, { kind: 'move' }>) {
+    const last = [...jobs.current].findLast(([, job]) => !job.dropped);
+    if (!last || last[1].at < latest.current.at || isThing(command)) return false;
+    if (command.unknown) {
+      cantPlace(command.unknown);
+      return true;
+    }
+    const [name, job] = last;
+    const hand = command.places[0] === 'hand';
+    const places = hand ? undefined : command.also ? [...new Set([...(job.want.places ?? []), ...command.places])] : command.places;
+    jobs.current.set(name, { ...job, want: { ...job.want, places, onFace: undefined, swap: undefined } });
+    setStatus(`Your ${name} will go ${onPlaces(places ?? ['hand'])}.`);
+    return true;
+  }
+
   // Things on parts of the body: put on, moved, swapped, resized, coloured, taken off.
   async function dress(command: Extract<VoiceCommand, { kind: 'pin' | 'move' | 'unpin' | 'swap' | 'size' | 'color' }>) {
     const current = it();
     if (command.kind === 'pin') {
       if (command.unknown) return cantPlace(command.unknown);
       const what = command.unnamed ? null : await thingFor(command);
-      if (!what) return setStatus('No prop by that name yet: add it on the Collection tab.');
+      if (!what) return setStatus('No prop by that name yet: say “give me a mug” and I’ll make one.');
       if (command.camera) setCamera(command.camera);
       endPrompt();
       putOn(command.places, { ...what, size: 1 });
       setStatus(`${thingLabel(what.source)} ${onPlaces(command.places)}.`);
     } else if (command.kind === 'move') {
+      if (redirect(command)) return;
       // A place said on its own only means something just after asking for a thing.
       if (command.late && Date.now() - latest.current.at > 6000) return;
       if (command.unknown) return cantPlace(command.unknown);
@@ -516,7 +614,7 @@ export default function CameraScreen() {
       setStatus(`${thingLabel(source)} ${onPlaces(command.places)}.`);
     } else if (command.kind === 'swap') {
       const what = await thingFor(command);
-      if (!what) return setStatus('No prop by that name yet: add it on the Collection tab.');
+      if (!what) return setStatus('No prop by that name yet: say “give me a mug” and I’ll make one.');
       if (!current || current.where === 'hand') await putInHand(what, what.source ? undefined : what.colors);
       else {
         setWorn((list) => list.map((w) => (w.id === current.id ? { ...w, ...what } : w)));
@@ -588,7 +686,15 @@ export default function CameraScreen() {
       setStatus('');
       return;
     }
+    if (command.kind === 'make') return make(command);
+    if (command.kind === 'cancel') {
+      if (!jobs.current.size) return;
+      dropMaking();
+      setStatus('OK, never mind.');
+      return;
+    }
     if (command.kind === 'clear') {
+      dropMaking();
       setPlumOn(false);
       setCharacterOn(false);
       setFace('bare');
@@ -636,7 +742,7 @@ export default function CameraScreen() {
         setStatus('Fire character on.');
       } else if (command.effect === 'fireball') {
         if (command.unnamed) {
-          setStatus('No prop by that name yet: add it on the Collection tab.');
+          setStatus('No prop by that name yet: say “give me a mug” and I’ll make one.');
           return;
         }
         lightFireball(command.color);
@@ -953,12 +1059,21 @@ export default function CameraScreen() {
         </Pressable>
       )}
 
+      {/* Props being made. Not recorded. */}
+      {making.length > 0 && (
+        <View pointerEvents="none" style={[styles.making, { top: insets.top + (voiceDown ? 100 : 48) }]}>
+          {making.map((m) => (
+            <MakingBar key={m.name} name={m.name} step={m.step} />
+          ))}
+        </View>
+      )}
+
       {/* First time: what to say. */}
       {showPrompt && (
         <Pressable
           onPress={() => {
             endPrompt();
-            for (const command of findCommands(EXAMPLES[example], 0, true, []).commands) void obey(command, EXAMPLES[example]);
+            for (const command of findCommands(EXAMPLES[example], 0, true, propNames, true).commands) void obey(command, EXAMPLES[example]);
           }}
           accessibilityRole="button"
           accessibilityLabel={`Say: Anima! ${EXAMPLES[example]}. Or tap to do it.`}
@@ -1196,6 +1311,11 @@ const styles = StyleSheet.create({
     fontSize: 24,
     lineHeight: 30,
     textAlign: 'center',
+  },
+  making: {
+    position: 'absolute',
+    alignSelf: 'center',
+    gap: 8,
   },
   voiceDown: {
     position: 'absolute',

@@ -73,7 +73,7 @@ export async function listSavedArt(kind: SavedKind = 'fx-art'): Promise<string[]
   return index.map((entry) => new File(dir, entry.file)).filter((f) => f.exists).map((f) => f.uri);
 }
 
-function bytesFromBase64(base64: string) {
+export function bytesFromBase64(base64: string) {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);

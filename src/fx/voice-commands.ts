@@ -42,6 +42,11 @@ export type VoiceCommand =
   | { kind: 'color'; color: string }
   // "Call this my sword", "name prop 2 lucky cat".
   | { kind: 'name'; name: string; index?: number }
+  // "Give me a mug" with no such prop: a picture of it is made (this costs money), then it goes where
+  // asked. No `places`: in the hand. `swap`: in place of the last thing asked for.
+  | { kind: 'make'; name: string; places?: Place[]; onFace?: boolean; swap?: boolean; camera?: 'front' | 'back'; unknown?: Placed['unknown'] }
+  // "Never mind": what is being made isn't wanted.
+  | { kind: 'cancel' }
   | { kind: 'action' }
   | { kind: 'cut' };
 
@@ -50,9 +55,14 @@ const WAKE = /\b(anima|animal|anime|animo|an ima|in ima|enema)\b[,.!]?\s*/gi;
 export function hasWake(text: string) {
   return new RegExp(WAKE.source, 'i').test(text);
 }
-const VERB = /\b(put|set|place|stick|add|give|wear|show|make|take|hold|grab|switch|flip|use|turn on|switch on|remove|take off|turn off|switch off|hide|get rid of|turn|change|dress|paint|cover|throw|launch|hurl|toss|clear|extinguish|blow out|stop(?= (?:the |that |this |my )?(?:fire|flame))|move|swap|replace|light|shrink|grow|call|name|rename)\b/gi;
+const VERB = /\b(put|set|place|stick(?= (?:an?|the|my|it|that|this|some|fire|flames?|on (?:an?|the|my|some))\b)|add|give|get(?= me\b)|bring(?= me\b)|wear|show|make|take|hold|grab|switch|flip|use|turn on|switch on|remove|take off|turn off|switch off|hide|get rid of|turn|change|dress|paint|cover|throw|launch|hurl|toss|clear|extinguish|blow out|stop(?= (?:the |that |this |my )?(?:fire|flame))|move|swap|replace|light(?= (?:my|it|the|his|her|their|an?|up)\b)|shrink|grow|call|name|rename)\b/gi;
 const OFF_VERB = /\b(remove|take off|turn off|switch off|hide|get rid of|clear|extinguish|blow out|stop the)\b|\btake\b.*\boff\b|\bput\b.*\bout\b/;
 const EVERYTHING = /\b(everything|it all|all of (it|them|this|that))\b/;
+
+// A verb's word that names a thing instead: "a red light", "the cover", "a hockey stick".
+const NOUN_NEXT = /\b(?:an?|some|another)\s+(?:(?:big|small|little|tiny|giant|huge|red|orange|yellow|gold|golden|silver|green|blue|purple|pink|black|white|brown|gr[ae]y|new|old)\s+)*$/i;
+// "A stuffed animal", "an animal mask": not the wake word.
+const REAL_ANIMAL = /\b(?:an?|the|stuffed|toy|balloon|cute|little|big|party|farm|wild|spirit)\s+$/i;
 
 // What speech recognition writes for "fireball" when it mishears it.
 const heard = (phrase: string) =>
@@ -201,8 +211,11 @@ function otherColorFireball(phrase: string, name?: string) {
   return !!color && !!name && FIRE_COLOR.test(name.toLowerCase()) && !new RegExp(`\\b${color}\\b`, 'i').test(name);
 }
 
-function named(name: string | undefined, phrase: string, index?: number): VoiceCommand {
+function named(name: string | undefined, phrase: string, index?: number, canMake = false): VoiceCommand {
   if (OFF_VERB.test(phrase.toLowerCase())) return { kind: 'off', effect: 'prop', name, index };
+  // A hat goes on top of the head and glasses on the eyes, the same as when they were made.
+  const rest = canMake && name && !/\b(face|hands?)\b/i.test(phrase) ? restsOn(name) : undefined;
+  if (rest && rest !== 'face') return { kind: 'pin', places: [rest], name, index, camera: whoIn(phrase) };
   const command: VoiceCommand = { kind: 'on', effect: 'prop', camera: whoIn(phrase), name, index };
   // "…on my face" (not a name that has "head" in it). Things worn on the head go there unless the
   // hand is named ("put on the mask").
@@ -348,9 +361,100 @@ function wornIn(phrase: string, names: string[]): VoiceCommand | undefined {
   return { kind: 'pin', places: placed.places, unnamed: true };
 }
 
+// Where a thing is worn when nobody says where. 'face': as a mask. undefined: held in the hand.
+function restsOn(name: string): Place | 'face' | undefined {
+  if (/\bmasks?$/i.test(name)) return 'face';
+  if (/\b(hats?|caps?|crowns?|tiaras?|helmets?|wigs?|halos?|beanies?|berets?|headbands?|sombreros?|fedoras?|turbans?|antlers|horns|(?:bunny|cat|dog|mouse|rabbit|fox) ears)$/i.test(name)) return 'head';
+  if (/\b(glasses|sunglasses|goggles|shades|spectacles|monocle)$/i.test(name)) return 'eyes';
+  if (/\b(moustaches?|mustaches?)$/i.test(name)) return 'mouth';
+  if (/\bbeards?$/i.test(name)) return 'chin';
+  if (/\b(necklaces?|scarf|scarves|bow ?ties?|neckties?|pendants?|medals?)$/i.test(name)) return 'neck';
+  return undefined;
+}
+
+// Asked for without a verb the list above has, so only after "Anima": "I want a mug", "a mug please".
+const ASKS = /^(?:(?:i want|i'd like|i would like|i need|can i have|can i get|could i have|could i get|may i have|let me have)\s+)?(?=(?:an?|some|another)\s)/;
+// What follows is a thing. Holding, wearing and the like need an "a": "wear it", "add more" are not.
+const GIVES = /^(?:(?:please )?(?:give|get|bring|hand|throw|toss|show) (?:me|us) |(?:put on|put|place|stick|add) |(?:make|make me|wear|hold|grab|use) (?=(?:an?|some|another) ))/;
+const SWAPS = /^(?:swap|replace|change|switch|turn) (?:it|that|this|the [\w ]+?|my [\w ]+?) (?:for|with|to|into|by) (?=(?:an?|some|another) )/;
+// Everyday talk that starts the same way: "give me a second", "give me a hand", "take a picture".
+const NOT_THINGS = new RegExp(
+  '\\b(seconds?|secs?|minutes?|mins?|moments?|hours?|days?|while|time|breaks?|chances?|hints?|clues?|hands?|kiss|hugs?|smiles?|calls?|rides?|lifts?|thumbs? up|' +
+    'high five|five|shot|try|go|look|reasons?|ideas?|answers?|questions?|names?|numbers?|lists?|examples?|options?|space|room|money|credit|attention|help|advice|' +
+    'feedback|permission|wish|mess|deal|difference|decision|mistakes?|sense|noise|face|video|movie|clip|recording|picture|photo|selfie|bit|lot|little|more|less|one|ones|' +
+    'thing|things|something|anything|everything|nothing|stuff|props?|bigger|larger|smaller|better|again)$',
+);
+const NOT_ALONE = /^(?:(?:big|small|little|tiny|giant|huge|nice|cool|really|very|red|orange|yellow|gold|golden|silver|green|blue|purple|violet|pink|black|white|brown|gr[ae]y|turquoise|teal|cyan)\s*)+$/;
+// Words of a sentence, not of a thing's name; or the sentence stops partway.
+const TALK = /\b(i|i'm|me|my|you|your|he|she|we|they|them|it|its|it's|that|that's|this|is|are|was|were|will|would|can|could|do|does|don't|did|if|so|because|but|what|when|where|how|who|why|let's|gonna|uh|um)\b|\b(?:on|in|onto|into|to|with|of|for|and|or|an?|the|from|at|like)$/;
+const PLAIN = (w: string) => w.replace(/(?<=[^s])s$/, '');
+
+// A thing nobody has yet: "give me a mug", "put a crown on my head". undefined: something else, or a
+// prop already there. Strict, since making one costs money: a phrase that stops partway or reads
+// like talk makes nothing.
+function makeIn(phrase: string, names: string[], wake: boolean): VoiceCommand | undefined {
+  const p = heard(phrase).replace(/[.,!?]/g, ' ').replace(/’/g, "'").replace(/\s+/g, ' ').trim();
+  const face = p.match(/^(.*?) (?:on|onto|over|to) (?:my|his|her|their|the) face\b/);
+  const placed = face ? null : placesIn(p);
+  let said = (face ? face[1] : placed ? placed.rest : p)
+    .replace(/^please /, '')
+    .replace(/(?: (?:please|now|right now|for me|thanks|thank you|too|as well|instead|again))+$/, '');
+  const swap = SWAPS.test(said);
+  const lead = said.match(swap ? SWAPS : GIVES) ?? (wake ? said.match(ASKS) : null);
+  if (!lead) return undefined;
+  const somewhere = !!face || !!placed;
+  said = said.slice(lead[0].length);
+  // "Put a crown on": worn. "Put a mug" says no place yet.
+  const puts = /^(?:put|place|stick|add) $/.test(lead[0]);
+  const puttingOn = lead[0] === 'put on ' || (puts && / on$/.test(said));
+  if (puttingOn) said = said.replace(/ on$/, '');
+  const article = said.match(/^(an?|the|some|another|my)\s+/)?.[1];
+  // The person's own thing is one they have, not one to make.
+  if (article === 'my' || (!article && /^(his|her|their|your|our|back|all|both|up|down)\b/.test(said))) return undefined;
+  if (article) said = said.slice(article.length + 1);
+  const fresh = article === 'another' || /^(new|different|other)\b/.test(said);
+  // One thing at a time: "a mug and a crown" is the mug.
+  const name = said.replace(/^(?:new|different|other)\s+/, '').replace(/\s+and (?:an?|some|the) .*$/, '').trim();
+  const words = name.split(' ').filter(Boolean);
+  if (!words.length || words.length > 6 || !/[a-z]{2}/.test(name)) return undefined;
+  if (NOT_THINGS.test(name) || NOT_ALONE.test(name) || TALK.test(name) || propNumberIn(p)) return undefined;
+  // What the app already has: fire, the avatar, the suit, the masks and the art.
+  if (/\b(fire|fire ?balls?|flames?|flaming|burning|cameras?|art|arts|artwork|drawing|character|shiv'?s?)\b/.test(name)) return undefined;
+  if (/^(ball|masks?|shirts?|t ?-?shirts?|tee)$/.test(name) || CHARACTER.test(name) || PLUM.test(name) || new RegExp(`\\b${SUIT}$`).test(name)) return undefined;
+  const rest = restsOn(name);
+  if ((puts && !somewhere && !puttingOn && article !== 'a' && article !== 'an') || (puttingOn && !somewhere && !rest)) return undefined;
+  if (puts && !somewhere && !puttingOn && !/^add/.test(lead[0])) return undefined;
+  // Already among the props: every word asked for is in its name ("a mug" is the red mug, "a blue mug"
+  // isn't). "The mug" is whichever comes closest.
+  if (!fresh) {
+    const has = (prop: string) => {
+      const own = wordsOf(prop).map(PLAIN);
+      return wordsOf(name).every((w) => own.includes(PLAIN(w)));
+    };
+    if (names.some((n) => n && has(n)) || (article === 'the' && propNameIn(name, names))) return undefined;
+  }
+  const command: VoiceCommand = { kind: 'make', name, camera: placed?.places.length ? whose(p, placed.places) : whoIn(p) };
+  if (swap) command.swap = true;
+  if (placed?.unknown) command.unknown = placed.unknown;
+  // A mask on the head is worn on the face.
+  const mask = rest === 'face' && (!placed || placed.places.every((x) => x === 'head' || x === 'forehead'));
+  if (face || mask) command.onFace = true;
+  else if (placed) {
+    if (!(placed.places.length === 1 && placed.places[0] === 'hand')) command.places = placed.places;
+  } else if (rest && !swap) command.places = [rest];
+  return command;
+}
+
+const CANCEL = /^(?:please )?(?:never ?mind|forget it|cancel(?: (?:it|that|this))?|stop making (?:it|that|this|the .+|an? .+)|don't make (?:it|that|this|the .+|an? .+))(?: please)?$/;
+function cancelIn(phrase: string): VoiceCommand | undefined {
+  return CANCEL.test(phrase.toLowerCase().replace(/[.,!?]/g, '').replace(/’/g, "'").trim()) ? { kind: 'cancel' } : undefined;
+}
+
 // After "Anima": effects on/off, camera, action, cut.
-function parseWake(phrase: string, names: string[]): VoiceCommand | null {
+function parseWake(phrase: string, names: string[], canMake: boolean): VoiceCommand | null {
   const p = phrase.toLowerCase();
+  const making = canMake ? (cancelIn(phrase) ?? makeIn(phrase, names, true)) : undefined;
+  if (making) return making;
   if (EVERYTHING.test(p) && OFF_VERB.test(p)) return { kind: 'clear' };
   const thrown = throwIn(heard(phrase));
   if (thrown !== undefined) return thrown;
@@ -363,7 +467,7 @@ function parseWake(phrase: string, names: string[]): VoiceCommand | null {
   const shiv = /\bshiv/.test(p);
   const index = shiv ? undefined : propNumberIn(p);
   const name = shiv || ((CHARACTER.test(p) || PLUM.test(p)) && !exactPropName(p, names)) ? undefined : (propNameIn(p, names) ?? maskProp(p, names));
-  if (index || (name && !otherColorFireball(p, name))) return named(name, p, index);
+  if (index || (name && !otherColorFireball(p, name))) return named(name, p, index, canMake);
   const effect = effectIn(p);
   if (effect) return OFF_VERB.test(p) || /\b(off|stop|no more)\b/.test(p) ? { kind: 'off', effect } : on(effect, p);
   if (/\b(action|roll|record|start)\b/.test(p)) return { kind: 'action' };
@@ -372,8 +476,10 @@ function parseWake(phrase: string, names: string[]): VoiceCommand | null {
 }
 
 // Starting with a verb, no wake word: effects and the camera.
-function parseVerb(phrase: string, names: string[]): VoiceCommand | null {
+function parseVerb(phrase: string, names: string[], canMake: boolean): VoiceCommand | null {
   const p = phrase.toLowerCase();
+  const making = canMake ? (cancelIn(phrase) ?? makeIn(phrase, names, false)) : undefined;
+  if (making) return making;
   if (EVERYTHING.test(p) && OFF_VERB.test(p)) return { kind: 'clear' };
   const thrown = throwIn(heard(phrase));
   if (thrown !== undefined) return thrown;
@@ -386,7 +492,7 @@ function parseVerb(phrase: string, names: string[]): VoiceCommand | null {
   const shiv = /\bshiv/.test(p);
   const index = shiv ? undefined : propNumberIn(p);
   const name = shiv || ((CHARACTER.test(p) || PLUM.test(p)) && !exactPropName(p, names)) ? undefined : (propNameIn(p, names) ?? maskProp(p, names));
-  if (index || (name && !otherColorFireball(p, name))) return named(name, p, index);
+  if (index || (name && !otherColorFireball(p, name))) return named(name, p, index, canMake);
   const effect = effectIn(p);
   if (!effect) return null;
   return OFF_VERB.test(p) ? { kind: 'off', effect } : on(effect, p);
@@ -425,17 +531,20 @@ export function unfinished(text: string) {
 // Speech arrives word by word, so the last phrase may be unfinished ("…art on my T" before
 // "T-shirt"): it is only read once `settled` (the speaker paused). Earlier phrases, already
 // followed by another command, are read straight away.
+// `canMake`: things nobody has yet can be made ("give me a mug"). Those are only ever read once
+// `settled`, wherever they stand, since the words may still change and making costs money.
 // `names`: the user's prop names, so "hold my red fireball" picks that prop.
-export function findCommands(transcript: string, from: number, settled = false, names: string[] = []) {
+export function findCommands(transcript: string, from: number, settled = false, names: string[] = [], canMake = false) {
   const commands: VoiceCommand[] = [];
   let used = from;
   const text = transcript.slice(from);
+  const isNoun = (at: number) => NOUN_NEXT.test(text.slice(0, at));
   const starts = [
     // Words before any verb or wake word still count when they say what and where on their own
     // ("Art on my face", "fire mask on my face"): recognition often drops "put" or "Anima".
     { at: 0, body: 0, wake: false, bare: true },
-    ...[...text.matchAll(WAKE)].map((m) => ({ at: m.index, body: m.index + m[0].length, wake: true })),
-    ...[...text.matchAll(VERB)].map((m) => ({ at: m.index, body: m.index, wake: false, bare: false })),
+    ...[...text.matchAll(WAKE)].filter((m) => !(/^anim(al|e)/i.test(m[0]) && REAL_ANIMAL.test(text.slice(0, m.index)))).map((m) => ({ at: m.index, body: m.index + m[0].length, wake: true })),
+    ...[...text.matchAll(VERB)].filter((m) => !isNoun(m.index)).map((m) => ({ at: m.index, body: m.index, wake: false, bare: false })),
   ]
     .map((s) => ({ bare: false, verb: '', ...s }))
     .sort((a, b) => a.at - b.at || Number(a.bare) - Number(b.bare))
@@ -449,7 +558,9 @@ export function findCommands(transcript: string, from: number, settled = false, 
       starts.splice(i + 1, 0, { at: start.body + next.at, body: start.body + next.body, wake: false, bare: false, verb });
     }
   }
+  let held = false;
   starts.forEach((start, i) => {
+    if (held) return;
     const end = i + 1 < starts.length ? starts[i + 1].at : text.length;
     // "Anima, put the fireball on me": the verb phrase right after the wake word carries the command.
     let words = text.slice(start.body, end).trim();
@@ -471,10 +582,15 @@ export function findCommands(transcript: string, from: number, settled = false, 
     // unless it already ends with where the effect goes.
     const early = end === text.length && !settled;
     // A prop's name on its own ("my flame man") is a whole command once the speaker pauses.
-    const sayingName = !early && (propNameIn(words, names, false) !== undefined || describedFireProp(words, names) || ASKS_PLUM.test(words));
+    const sayingName = !early && (propNameIn(words, names, false) !== undefined || describedFireProp(words, names) || ASKS_PLUM.test(words) || (canMake && !!cancelIn(words)));
     const resizing = !early && /^(a (bit|little) |much |even )?(bigger|larger|smaller)$/i.test(words);
     if ((early || start.bare) && !COMPLETE.test(words) && !sayingName && !goesOn && !resizing) return;
-    const command = start.wake ? parseWake(words, names) : parseVerb(words, names);
+    const command = start.wake ? parseWake(words, names, canMake) : parseVerb(words, names, canMake);
+    // Paid for, so only once the speaker has paused; what comes after it waits its turn.
+    if (command?.kind === 'make' && !settled) {
+      held = true;
+      return;
+    }
     // "make my T-shirt…" / "make his body…" may go on to say what with ("…hot", "…an art").
     if (early && command?.kind === 'on' && (command.effect === 'shirt' || command.effect === 'suit') && !command.source) return;
     if (command) {
@@ -483,6 +599,17 @@ export function findCommands(transcript: string, from: number, settled = false, 
     }
   });
   return { commands, used };
+}
+
+// Why to wait for more words before acting. 'make': something would be made, which is paid for.
+// 'more': a prop is guessed from part of its name ("give me a red…" is the red mug, unless "apple" follows).
+export function waitFor(transcript: string, from: number, names: string[]): 'make' | 'more' | undefined {
+  const { commands } = findCommands(transcript, from, true, names, true);
+  if (commands.some((c) => c.kind === 'make')) return 'make';
+  const last = commands.at(-1);
+  if (!last || !('name' in last) || !last.name || last.kind === 'name' || COMPLETE.test(transcript)) return undefined;
+  const ends = (t: string) => PLAIN(wordsOf(t).at(-1) ?? '');
+  return ends(transcript) === ends(last.name) ? undefined : 'more';
 }
 
 // The recognizer sometimes rewrites or restarts its transcript without starting a new segment

@@ -72,6 +72,8 @@ type Studio = {
   // Drawings of objects (props) and backdrops (sets), kept apart from the character's artwork.
   props: string[];
   setProps: (update: (current: string[]) => string[]) => void;
+  // Adds a prop; resolves with the lasting address it is known by from then on.
+  addProp: (uri: string) => Promise<string>;
   sets: string[];
   setSets: (update: (current: string[]) => string[]) => void;
   // 3D Gaussian splats made from props, keyed by the prop's address.
@@ -94,6 +96,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [splats, setSplats] = useState<Record<string, string>>({});
   // A prop's address changes once it's saved; a splat that finishes later still finds it.
   const renamed = useRef(new Map<string, string>());
+  const onKept = useRef(new Map<string, (kept: string) => void>());
   // The Artwork tab's uploads are saved on the device and come back on the next launch;
   // they're only removed when the user deletes them.
   const [restored, setRestored] = useState(false);
@@ -142,7 +145,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         setSplats((current) =>
           Object.fromEntries(Object.entries(current).map(([prop, splat]) => [to(prop), to(splat)])),
         );
-        for (const [from, kept] of swap) renamed.current.set(from, kept);
+        for (const [from, kept] of swap) {
+          renamed.current.set(from, kept);
+          onKept.current.get(from)?.(kept);
+        }
         return;
       }
       await saveLibrary({
@@ -159,6 +165,14 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     };
   }, [restored, artworks, props, sets, splats]);
 
+  const addProp = useCallback(async (uri: string) => {
+    const kept = new Promise<string>((resolve) => onKept.current.set(uri, resolve));
+    setProps((current) => [...current, uri]);
+    // Should saving it fail, it keeps the address it has.
+    const address = await Promise.race([kept, new Promise<string>((resolve) => setTimeout(() => resolve(uri), 3000))]);
+    onKept.current.delete(uri);
+    return address;
+  }, []);
   const addSplat = useCallback((prop: string, splat: string) => {
     setSplats((current) => ({ ...current, [renamed.current.get(prop) ?? prop]: splat }));
   }, []);
@@ -208,13 +222,14 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       setRevealPanel,
       props,
       setProps,
+      addProp,
       sets,
       setSets,
       splats,
       addSplat,
       removeSplat,
     }),
-    [photo, artworks, overrides, shots, panels, revealPanel, props, sets, splats, addSplat, removeSplat],
+    [photo, artworks, overrides, shots, panels, revealPanel, props, sets, splats, addProp, addSplat, removeSplat],
   );
 
   return <StudioContext value={value}>{children}</StudioContext>;
