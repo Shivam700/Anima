@@ -5,23 +5,13 @@ This is an Expo/React Native mobile application. Prioritize mobile-first pattern
 **Goal (the owner's):** a painter promotes their art by filming live on an iPhone. They ask out loud, and it
 appears on them or around them, with no editing afterwards.
 
-**The features**, each separate, so that one can be tested, switched off or rolled back alone:
+| Read | For |
+|---|---|
+| [docs/product.md](docs/product.md) | What it is, the six features, the flow: before, while and after filming |
+| [docs/features.md](docs/features.md) | What "done" means for each feature, how it is tested, what to prove first |
+| [docs/architecture.md](docs/architecture.md) | How it is built and where code goes. Read it before adding a file. Until a move is done, the code is where CLAUDE.md says |
 
-1. **Props** in the hand and on the body, live.
-2. **Avatar** that is clear and covers the person: no hand and no face showing underneath.
-3. **Wear my painting:** as a mask, a bag, and later clothes.
-4. **Sky:** the painting as the sky.
-5. **Dreamy:** a blurred, dreamlike background.
-6. **Lights** on the person.
-
-The order after the avatar is a suggestion; the owner has not confirmed it.
-
-**The flow** (proposed): set the scene by voice before filming (optional), ask for things while filming, and an optional
-AI pass on the finished clip that changes one thing and keeps the rest. Speed comes first: whatever can be instant is.
-**How it is built, and where code goes:** [docs/architecture.md](docs/architecture.md). Read it before adding a file.
-It is a proposal: until a move is done, the code is where CLAUDE.md says.
-
-**Done** means it works in a recording made on the owner's iPhone, not only on test videos. No partial features.
+**Done** means every line of the feature's list is true in a recording made on the owner's iPhone. No partial features.
 **Not now:** the brushstroke suit, the live AI suit, the gold fire character.
 
 ### How to work
@@ -33,9 +23,10 @@ It is a proposal: until a move is done, the code is where CLAUDE.md says.
 - Say plainly what was not tested. Swift can't be compiled or run without a Mac, and tests on a computer say
   nothing about how it looks or how fast it is on the phone.
 - When something breaks, add its rule below, in one line, in the same pull request as the fix.
+- Spending money, sending someone's video anywhere, merging and deleting need the owner's yes.
 - Delete what an experiment leaves behind when it is dropped.
 - Each feature says what is instant, what takes seconds and what waits until after filming.
-- Features ask for a job ("draw a prop") and never name an AI model, so a better one can be swapped in (proposed).
+- Features ask for a job ("draw a prop") and never name an AI model, so a better one can be swapped in.
 - A feature never uses another feature's code. What two need goes in the shared part.
 
 ### Rules we broke
