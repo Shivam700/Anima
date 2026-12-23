@@ -151,3 +151,11 @@ const FRESH: Case[] = [
   { said: 'the food was so good last time', on: ['fire on head'], want: null },
 ];
 CASES.push(...FRESH.map((c) => ({ ...c, fresh: true })));
+// From the phone, 2026-12-22: refused as "No prop by that name yet". New ones go at the end, since saved
+// answers go by number.
+CASES.push(
+  { said: 'Knife in my hand', want: /make.*knife/ },
+  { said: 'a banana on my shoulder', want: /make.*banana.*houlder/ },
+  { said: 'I want a knife', want: /make.*knife/ },
+  { said: 'there is a pain in my neck', want: null },
+);

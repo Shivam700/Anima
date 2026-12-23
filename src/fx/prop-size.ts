@@ -9,6 +9,8 @@ const BIG =
   /^(sword|saber|sabre|lightsaber|katana|axe|hammer|spear|staff|stick|bat|racket|guitar|ukulele|violin|saxophone|trumpet|umbrella|broom|bow|shield|surfboard|skateboard|balloon|flag|fishing rod|rod|lamp|chair|bouquet|torch|sign)s?$/;
 const CREATURE =
   /^(dragon|parrot|bird|owl|eagle|hawk|falcon|raven|crow|cat|kitten|dog|puppy|monkey|fox|bear|panda|koala|bunny|rabbit|penguin|dinosaur|unicorn|sloth|squirrel|raccoon|lizard|snake|animal|monster|alien|robot|ghost|angel|devil|fairy|wing|wings)s?$/;
+// Of the usual size, and well enough known to be asked for in passing ("knife in my hand").
+const ORDINARY = /^(knife|knive|spoon|fork|scissor|brush|flashlight|feather|leaf|pizza|burger|sandwich|salad|bowl|book|bottle|wand|microphone|chainsaw|basketball|football|teddy)s?$/;
 
 // Where a thing is worn when nobody says where. 'face': as a mask. undefined: held in the hand.
 export function restsOn(name: string): Place | 'face' | undefined {
@@ -24,7 +26,7 @@ export function restsOn(name: string): Place | 'face' | undefined {
 // A thing by its last word, sure enough not to be a word heard wrong.
 export function isKnownThing(name: string): boolean {
   const last = name.toLowerCase().trim().split(/\s+/).at(-1) ?? '';
-  return !!restsOn(name) || SMALL.test(last) || BIG.test(last) || CREATURE.test(last);
+  return !!restsOn(name) || SMALL.test(last) || BIG.test(last) || CREATURE.test(last) || ORDINARY.test(last);
 }
 
 // How a thing is held in the hand, from its last words: a `Hold` in HandGrip.swift, which looks at the
