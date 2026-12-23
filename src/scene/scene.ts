@@ -97,6 +97,10 @@ export function createScene(parts: SceneParts) {
     return { names: named.names, paintings: named.paintings };
   }
 
+  // "Put the prop on my face": the one named, else the one in the hand, else the newest.
+  const propFor = (command: On, said: string) =>
+    command.name || command.index ? props.meant(command, said) : (props.held() ?? things().props.at(-1));
+
   // Which feature a command needs, if it puts something on or changes it. Taking off always works.
   function needs(command: VoiceCommand, said: string): Feature | undefined {
     switch (command.kind) {
@@ -115,14 +119,14 @@ export function createScene(parts: SceneParts) {
         return 'props';
       case 'avatar':
         // The next one is whichever is on offer.
-        if (command.off || command.step) return undefined;
+        if (command.off || command.step || (command.body === false && !command.plum)) return undefined;
         return command.character || command.plum || command.body !== undefined ? 'avatar' : 'wearables';
       case 'on': {
         if (command.effect === 'plum') return 'avatar';
-        if (command.effect === 'mask') return 'wearables';
+        if (command.effect === 'mask' || command.effect === 'art') return 'wearables';
         if (command.effect === 'fireball') return 'props';
         if (command.effect !== 'prop') return undefined;
-        const uri = command.onFace && props.meant(command, said);
+        const uri = propFor(command, said);
         return command.onFace && !(uri && isModel(uri)) ? 'wearables' : 'props';
       }
       default:
@@ -283,7 +287,7 @@ export function createScene(parts: SceneParts) {
         if (command.unnamed) return say('No prop by that name yet: say “give me a mug” and I’ll make one.');
         return props.lightFireball(command.color);
       case 'prop': {
-        const uri = command.name || command.index ? props.meant(command, said) : (props.held() ?? mine.at(-1));
+        const uri = propFor(command, said);
         if (!uri) return say(mine.length ? 'No prop by that name or number.' : NO_PROPS);
         if (!command.onFace) return props.take(uri);
         if (isModel(uri)) return props.putOnNose(uri);

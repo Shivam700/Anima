@@ -507,10 +507,14 @@ export default function CameraScreen() {
       >
         <Controls
           pinning={pinning}
-          onPin={() => {
-            setPinning((on) => !on);
-            setStatus(pinning ? '' : 'Tap the view to pin your prop there.');
-          }}
+          onPin={
+            on.props
+              ? () => {
+                  setPinning(!pinning);
+                  setStatus(pinning ? '' : 'Tap the view to pin your prop there.');
+                }
+              : undefined
+          }
           recording={recording}
           onShutter={record}
           onFlip={() => scene.turnTo(camera === 'front' ? 'back' : 'front')}

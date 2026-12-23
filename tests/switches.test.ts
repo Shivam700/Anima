@@ -6,7 +6,7 @@ import { CASES, SCENE } from '../scripts/voice-test/cases';
 import { knownCharacter } from '../src/features/avatar/characters';
 import { FEATURES, isOn, type Feature } from '../src/features/registry';
 import type { Things } from '../src/shared/things';
-import { fakePhone } from './fake-phone';
+import { fakePhone, settled } from './fake-phone';
 
 const sample = new Uint8Array(4);
 const HAS: Things = {
@@ -14,7 +14,16 @@ const HAS: Things = {
   names: ['red mug', 'pirate sword', 'wolf mask'],
   paintings: SCENE.paintings.map((name) => ({ uri: `${name}.jpg`, name, sample })),
 };
-const without = (...off: Feature[]) => fakePhone(HAS, { isOn: (feature) => !off.includes(feature) });
+function without(...off: Feature[]) {
+  const phone = fakePhone(HAS, {
+    isOn: (feature) => !off.includes(feature),
+    async design(words) {
+      phone.did.push(`designed ${words}`);
+      return { name: words, look: knownCharacter('fox')!.look };
+    },
+  });
+  return phone;
+}
 
 // What the camera draws of each feature.
 type Look = ReturnType<ReturnType<typeof fakePhone>['look']>;
@@ -26,7 +35,14 @@ const DRAWN: Record<Feature, (look: Look) => boolean> = {
 const PHRASES = [
   ...CASES.map((c) => c.said),
   ...['give me a fireball', 'put fire on my head', 'throw it', 'make it bigger', 'swap it for the red mug'],
-  ...['give me an avatar', 'give me a fox avatar', 'next avatar', 'previous avatar', 'full body avatar'],
+  ...[
+    'give me an avatar',
+    'give me a fox avatar',
+    'give me a platypus avatar',
+    'next avatar',
+    'previous avatar',
+    'full body avatar',
+  ],
   ...['starry night face mask', 'put on the mask', 'put fire on my face', "put on shiv's mask"],
   ...['put a cowboy hat on my face', 'put the red mug on my face', 'put a crown on my face', 'avatar number 2'],
 ];
@@ -42,7 +58,8 @@ for (const off of Object.keys(FEATURES) as Feature[]) {
       const phone = without(off);
       const look = await phone.hear(words);
       assert.equal(DRAWN[off](look), false, words);
-      if (off === 'props') assert.deepEqual(phone.did, [], words);
+      const costs = { props: /^paid for/, avatar: /^designed/, wearables: undefined }[off];
+      assert.ok(!costs || !phone.did.some((did) => costs.test(did)), words);
       for (const other of Object.keys(FEATURES) as Feature[]) if (DRAWN[other](look)) others.add(other);
     }
     assert.equal(others.size, Object.keys(FEATURES).length - 1);
@@ -50,10 +67,17 @@ for (const off of Object.keys(FEATURES) as Feature[]) {
 
   test(`${off} off: tapping doesn't bring it back`, async () => {
     const phone = without(off);
-    for (const at of [0, 1]) phone.scene.wearAvatar(at);
-    phone.scene.pick('mug', false);
-    await phone.scene.hold('mug.png');
-    assert.equal(DRAWN[off](phone.look()), false);
+    const taps = [
+      () => phone.scene.wearAvatar(0),
+      () => phone.scene.wearAvatar(1),
+      () => phone.scene.pick('mug', false),
+      () => phone.scene.hold('mug.png'),
+    ];
+    for (const tap of taps) {
+      await tap();
+      await settled();
+      assert.equal(DRAWN[off](phone.look()), false);
+    }
   });
 }
 
@@ -80,4 +104,10 @@ test('"next avatar" passes over what is switched off', async () => {
   assert.equal(noMasks.scene.snapshot().avatar, 'fox');
   const noCharacters = fakePhone(HAS, { ...parts, isOn: (f) => f !== 'avatar' });
   assert.equal((await noCharacters.hear('next avatar')).face, 'starry night.jpg#whole');
+});
+
+test('masks off: a 3D prop still goes on the face, where it stands on the nose', async () => {
+  const phone = without('wearables');
+  await phone.hear('give me a mug');
+  assert.deepEqual((await phone.hear('put the prop on my face')).body, ['model:mug on nose']);
 });

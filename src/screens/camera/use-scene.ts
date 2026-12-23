@@ -93,7 +93,8 @@ export function useScene(isFocused: boolean, fireFace: string, say: (text: strin
         ...Object.fromEntries(props.flatMap((uri, i) => (found[i] ? [[uri, found[i]]] : []))),
       }));
       for (const [i, uri] of props.entries()) {
-        if (!found[i]) await nameOnce(uri);
+        // Names are asked of a paid service: only for what they can be said to.
+        if (!found[i] && (isOn('props') || isOn('wearables'))) await nameOnce(uri);
         if (!alive) return;
       }
     })();

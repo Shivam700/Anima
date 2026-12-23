@@ -24,7 +24,8 @@ export function ShinyGlass() {
 
 type Props = {
   pinning: boolean;
-  onPin: () => void;
+  // Left out when there is nothing to pin: props are switched off.
+  onPin?: () => void;
   recording: boolean;
   onShutter: () => void;
   onFlip: () => void;
@@ -36,16 +37,20 @@ type Props = {
 export function Controls({ pinning, onPin, recording, onShutter, onFlip, glow }: Props) {
   return (
     <>
-      <Pressable
-        onPress={onPin}
-        accessibilityRole="button"
-        accessibilityLabel="Pin a prop"
-        accessibilityState={{ selected: pinning }}
-        style={({ pressed }) => [styles.round, pinning && styles.roundOn, pressed && styles.pressed]}
-      >
-        {pinning ? null : <ShinyGlass />}
-        <Icon name="ar" size={24} color={pinning ? '#000000' : ON_DARK} />
-      </Pressable>
+      {onPin ? (
+        <Pressable
+          onPress={onPin}
+          accessibilityRole="button"
+          accessibilityLabel="Pin a prop"
+          accessibilityState={{ selected: pinning }}
+          style={({ pressed }) => [styles.round, pinning && styles.roundOn, pressed && styles.pressed]}
+        >
+          {pinning ? null : <ShinyGlass />}
+          <Icon name="ar" size={24} color={pinning ? '#000000' : ON_DARK} />
+        </Pressable>
+      ) : (
+        <View style={styles.noPin} />
+      )}
 
       <View>
         {/* Glows when "Hey Anima" is heard: a wide pink aura, a tight bright glow, a lit ring. */}
@@ -89,6 +94,8 @@ export function Controls({ pinning, onPin, recording, onShutter, onFlip, glow }:
 
 const styles = StyleSheet.create({
   // Clear glass with a soft light across the top, like the Shots tab's button beside the nav bar.
+  // Keeps the shutter in the middle.
+  noPin: { width: 62 },
   round: {
     width: 62,
     height: 62,
