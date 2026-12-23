@@ -45,6 +45,10 @@ the Camera tab's top left.
   - **Plum's head:** `PlumHead.swift` wears `assets/plum-head.usdz` (made by `scripts/plum/build.py`)
     over the person's head and moves its mouth, eyes and ears with ARKit's face. Say "give me an
     avatar" or "Plum".
+  - **Plum's body:** `PlumBody.swift` wears `assets/plum-body.usdz` (made in Blender by `scripts/plum/body.py`)
+    over the whole person. MediaPipe's pose points (`PoseMarks.swift`) become joints in `BodySolver.swift`,
+    which is only arithmetic; `PersonEraser.swift` paints out what still shows of the person round it. On with
+    Plum; "just the head" takes it off, "full body avatar" puts it back.
   - **Faces worn on the face:** `FaceHandFx.swift` maps a picture onto the live ARKit face mesh,
     with its eyes lined up to the real eyes. This is Shiv's fire-mask technique, also used for
     props worn as masks. `ArtMask.swift` cuts the picture out and finds its eyes with Vision.

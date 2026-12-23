@@ -18,6 +18,7 @@ final class PlumHead {
   private let key = DirectionalLight()
   private var model: ModelEntity?
   private var loading: AnyCancellable?
+  private var shade: Entity?
 
   private var joints: [String: Int] = [:]
   private var rest: [Transform] = []
@@ -57,7 +58,8 @@ final class PlumHead {
     self.arView = arView
     root.isEnabled = false
     root.addChild(head)
-    if let shade = Self.makeShade() { head.addChild(shade) }
+    shade = Self.makeShade()
+    if let shade { head.addChild(shade) }
     key.light.intensity = 1500
     root.addChild(key)
     arView.scene.addAnchor(root)
@@ -79,6 +81,14 @@ final class PlumHead {
 
   // In the picture now, not only asked for.
   var isOn: Bool { shown && root.isEnabled }
+
+  // The middle of the head in the world, while it is on.
+  var middle: SIMD3<Float>? { isOn ? head.position : nil }
+
+  // With Plum's body under it (PlumBody.swift), no shadow is thrown on the person's own neck.
+  var wearsBody = false {
+    didSet { if wearsBody != oldValue { shade?.isEnabled = !wearsBody } }
+  }
 
   // Where that part of Plum is in the world. Things on an ear swing with it.
   func spot(_ place: String) -> SIMD3<Float>? {
@@ -102,7 +112,7 @@ final class PlumHead {
       receiveValue: { [weak self] in self?.use($0) })
   }
 
-  private static func asset(_ name: String, _ ext: String) -> URL? {
+  static func asset(_ name: String, _ ext: String) -> URL? {
     Bundle.main.url(forResource: "ArCameraAssets", withExtension: "bundle").flatMap { Bundle(url: $0)?.url(forResource: name, withExtension: ext) }
   }
 
@@ -123,7 +133,7 @@ final class PlumHead {
     status = "ready, \(layers) layers of fur" + (hairs == nil ? ", plum-hair.png is missing" : "")
   }
 
-  private static func skinned(in entity: Entity) -> ModelEntity? {
+  static func skinned(in entity: Entity) -> ModelEntity? {
     if let model = entity as? ModelEntity, !model.jointNames.isEmpty { return model }
     for child in entity.children { if let found = skinned(in: child) { return found } }
     return nil
@@ -131,7 +141,7 @@ final class PlumHead {
 
   // Fur is darker between the hairs: each layer is shaded by its height, which is its opacity
   // threshold. Returns how many layers there are.
-  private static func groom(_ entity: ModelEntity, hairs: TextureResource?) -> Int {
+  static func groom(_ entity: ModelEntity, hairs: TextureResource?) -> Int {
     guard var model = entity.model else { return 0 }
     var layers = 0
     model.materials = model.materials.map { (given: any RealityKit.Material) -> any RealityKit.Material in

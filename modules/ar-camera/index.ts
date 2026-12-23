@@ -53,7 +53,8 @@ export type ArCameraViewProps = ViewProps & {
 // 'avatar': the rigged 3D fire character (assets/fire-figure.usdz) moving with the person's body:
 // ARKit body tracking on the back camera, Vision's 3D body pose on the front (iOS 17).
 // 'plum': the furry head of Plum (assets/plum-head.usdz) worn over the person's head (front camera).
-export type FxEffect = 'plum' | 'mask' | 'fireball' | 'headfire' | 'art' | 'shirt' | 'suit' | 'prop' | 'avatar';
+// 'plumbody': with 'plum', Plum's body over the person's whole body too.
+export type FxEffect = 'plum' | 'plumbody' | 'mask' | 'fireball' | 'headfire' | 'art' | 'shirt' | 'suit' | 'prop' | 'avatar';
 // `thing`: 'fire', or a picture's file:// URI. `colors`: the fire's, like `fireColors`. `size`: 1 = the
 // usual size for that part of the body.
 export type BodyPin = { id: string; place: string; thing: string; colors: string; size: number; hold?: string };
@@ -88,6 +89,8 @@ export type FxStats = {
   avatar?: string;
   // Plum's head: 'loading', 'ready …' or 'failed: …'.
   plum?: string;
+  // Plum's body: its model, whether it is on, looks since the last stats, which tracker and how long each takes.
+  plumBody?: string;
 };
 
 // iOS only. Import this file from `.ios.tsx` code so other platforms never load it.

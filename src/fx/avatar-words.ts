@@ -1,10 +1,11 @@
 // The avatars worn on the face: Plum, then the person's own paintings (uploaded whole on the
 // Collection tab). What asks for one, out loud: "give me my painting as a face mask", "starry night
 // face mask", "turn me into the Mona Lisa", "next avatar", "avatar number 2", "take off my painting".
+// Plum also has a body: "full body avatar", "just the head".
 
 // `painting`: its place among the paintings, from 0; -1: a painting, but there is none yet.
-// `step`: the next avatar or the one before.
-export type AvatarCommand = { kind: 'avatar'; painting?: number; plum?: boolean; step?: 1 | -1; off?: boolean };
+// `step`: the next avatar or the one before. `body`: Plum with the whole body, or the head alone.
+export type AvatarCommand = { kind: 'avatar'; painting?: number; plum?: boolean; step?: 1 | -1; off?: boolean; body?: boolean };
 
 const PAINTING = 'painting|portrait|artwork|art|drawing';
 const NUMBERS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
@@ -19,11 +20,24 @@ const WORN = /\b(face|mask|facemask|avatar|head)\b/;
 const ASKED = /^(?:give|put|wear|show|make me|turn me|use|try|switch|change|go|get me|bring|i want|i'd like|i would like|can i|could i|let me|be|become|add|set|my|the)\b/;
 const OFF = /\b(?:remove|take off|turn off|hide|get rid of|no more)\b|\btake\b.*\boff\b/;
 
+// Plum's body. Nothing else may be said: "put fire on my whole body" is about something else.
+const ASK = "(?:(?:please|can i have|can i get|can i|i want|i'd like|i would like|let me have|give me|get me|show me|show|put on|wear|use|add|make it|turn on|bring back|switch to|go to|be) )*";
+const PLUM = "(?:plum|plum's|plums|avatar|avatar's|avatars)";
+const END = '(?: (?:on|back|too|again|now|please))*$';
+const FULL = new RegExp(`^${ASK}(?:a |an |the )?(?:(?:${PLUM} )?(?:full|whole|entire) body(?: ${PLUM}| character)?|${PLUM} body|${PLUM} with (?:a |the |its |her |his )?(?:(?:full|whole|entire) )?body)${END}`);
+const THE_BODY = new RegExp(`^(?:give me|show me|show|put on|turn on|bring back|add|i want) (?:a |the )?body${END}`);
+const NO_BODY = new RegExp(`^(?:take off|remove|hide|turn off|get rid of|no more|no) (?:the |${PLUM} )?(?:(?:full|whole|entire) )?body${END}|^take (?:the |${PLUM} )(?:(?:full|whole|entire) )?body off${END}`);
+const HEAD_ONLY = new RegExp(`^${ASK}(?:(?:just|only) (?:the |a |${PLUM} )?(?:head|${PLUM} head)|(?:the |${PLUM} )?head only)${END}`);
+
 const plain = (t: string) => t.toLowerCase().replace(/[.,!?“”"]/g, ' ').replace(/’/g, "'").replace(/\s+/g, ' ').trim();
 
 export function avatarIn(phrase: string, paintings: string[], props: string[] = []): AvatarCommand | undefined {
   const p = plain(phrase).replace(/^(?:hey )?anima /, '');
   if (!p || /^(?:call|name|rename|make it|move|swap)\b/.test(p)) return undefined;
+
+  if (NO_BODY.test(p)) return { kind: 'avatar', body: false };
+  if (HEAD_ONLY.test(p)) return { kind: 'avatar', plum: true, body: false };
+  if (FULL.test(p) || THE_BODY.test(p)) return { kind: 'avatar', plum: true, body: true };
 
   // "Next avatar", "give me another painting", "switch avatars".
   const ask = '(?:(?:please|show me|show|give me|try|go to|switch to|change to|use|put on|wear) )?(?:the |a |an |my )?';

@@ -188,6 +188,22 @@ final class HeldProp {
   private static let round = MeshResource.generatePlane(width: 1, height: 1, cornerRadius: 0.5)
 
   private var picture: (opacity: Data, aspect: Float)?
+  // A paw covers the hand (PlumBody): the picture is in front of all of it, so no real fingers show.
+  var overPaw = false {
+    didSet { if overPaw != oldValue { HeldProp.solid(card, overPaw) } }
+  }
+
+  // Leaves a depth where the picture is, as solid things do, so that PersonEraser keeps off it.
+  static func solid(_ card: ModelEntity, _ on: Bool) {
+    guard #available(iOS 18.0, *), var model = card.model else { return }
+    model.materials = model.materials.map { (given: any RealityKit.Material) -> any RealityKit.Material in
+      guard var material = given as? UnlitMaterial else { return given }
+      material.opacityThreshold = on ? 0.3 : nil
+      material.writesDepth = on
+      return material
+    }
+    card.model = model
+  }
   private var grip: PropGrip?
   private var meshes: (plain: MeshResource, mirrored: MeshResource)?
   private var mirrored = false
@@ -222,6 +238,7 @@ final class HeldProp {
     guard let plain = Self.quad(mirrored: false), let flipped = Self.quad(mirrored: true) else { return }
     meshes = (plain, flipped)
     card.model = ModelComponent(mesh: plain, materials: [material])
+    if overPaw { Self.solid(card, true) }
     mirrored = false
     picture = (art.opacityPNG, Float(art.height) / Float(art.width))
     self.hold(as: hold)
@@ -259,7 +276,7 @@ final class HeldProp {
   // by then, so no holes; and soon the prop shrinks away.
   func tick(gone: Double) {
     guard root.isEnabled else { return }
-    front.isEnabled = CACurrentMediaTime() - lastSeen < 0.15
+    front.isEnabled = !overPaw && CACurrentMediaTime() - lastSeen < 0.15
     guard gone < 0.35, let position else {
       root.isEnabled = false
       return

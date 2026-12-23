@@ -139,6 +139,14 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   private var avatar: FireAvatar?
   // The "plum" effect: Plum's furry head worn over the person's.
   private var plum: PlumHead?
+  // The "plumbody" effect, with "plum": Plum's body over the person's.
+  private var plumBody: PlumBody?
+  // What paints out the person round it (read by the render step, so behind the suit's lock).
+  private var eraser: PersonEraser? {
+    get { suitLock.lock(); defer { suitLock.unlock() }; return _eraser }
+    set { suitLock.lock(); _eraser = newValue; suitLock.unlock() }
+  }
+  private var _eraser: PersonEraser?
   // Which AR configuration is running, so a change of effects that needs another one restarts it.
   private var configKind = ""
   private func configName(_ config: ARConfiguration) -> String { String(describing: type(of: config)) }
@@ -203,12 +211,14 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       self?.body?.tick(event.deltaTime)
       self?.avatar?.tick()
       self?.plum?.tick()
+      self?.plumBody?.tick(event.deltaTime)
     }
 
     // Every frame: show it as usual, and hand it to the recorder while one is running.
     arView.renderCallbacks.postProcess = { [weak self] context in
       // The art suit is drawn over the camera picture here; otherwise the picture as rendered.
-      let dressed = self?.suit?.render(context)
+      let suited = self?.suit?.render(context)
+      let dressed = self?.eraser?.render(context, over: suited) ?? suited
       if let blit = context.commandBuffer.makeBlitCommandEncoder() {
         blit.copy(from: dressed ?? context.sourceColorTexture, to: context.targetColorTexture)
         blit.endEncoding()
@@ -311,15 +321,29 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   // Plum's head follows ARKit's face, which only the front camera has.
   private func updatePlum() {
     if rear {
-      plum?.remove()
-      plum = nil
-      drawLighter(false)
+      removePlum()
       return
     }
     if plum == nil { plum = PlumHead(arView: arView) }
     let on = effects.contains("plum")
     plum?.show(on)
     drawLighter(on)
+    let whole = on && effects.contains("plumbody")
+    // Made the first time it is asked for: its trackers take memory.
+    if whole, plumBody == nil, let plum {
+      plumBody = PlumBody(arView: arView, plum: plum)
+      eraser = plumBody?.eraser
+    }
+    plumBody?.show(whole)
+  }
+
+  private func removePlum() {
+    eraser = nil
+    plumBody?.remove()
+    plumBody = nil
+    plum?.remove()
+    plum = nil
+    drawLighter(false)
   }
 
   // Not made until something is worn. The world AR camera has none.
@@ -426,9 +450,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     body = nil
     avatar?.remove()
     avatar = nil
-    plum?.remove()
-    plum = nil
-    drawLighter(false)
+    removePlum()
     configKind = ""
     suit = nil
     statsTimer?.invalidate()
@@ -465,11 +487,13 @@ class ArCameraView: ExpoView, ARSessionDelegate {
         "recorder": self.recorderProblem,
         "avatar": self.avatar.map { "\($0.status), \($0.poses) poses" } ?? "",
         "plum": self.plum?.status ?? "",
+        "plumBody": self.plumBody?.state ?? "",
       ])
       fx.resetCounts()
       self.longestFrame = 0
       self.body?.clearHandLog()
       self.suit?.resetCounts()
+      self.plumBody?.resetCounts()
     }
   }
 
@@ -586,9 +610,14 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   func session(_ session: ARSession, didUpdate frame: ARFrame) {
     fx?.takenHands = body?.takenHands ?? []
     body?.handHolds = fx?.isHolding ?? false
+    let worn = plumBody?.isOn == true ? plumBody : nil
+    fx?.overBody = worn
+    outgoing?.overBody = worn
+    body?.overBody = worn
     fx?.update(frame: frame)
     outgoing?.update(frame: frame)
     body?.update(frame: frame)
+    plumBody?.update(frame: frame)
     suit?.update(frame: frame, view: arView)
     avatar?.update(frame: frame)
   }

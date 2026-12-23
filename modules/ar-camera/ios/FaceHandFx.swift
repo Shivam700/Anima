@@ -876,8 +876,14 @@ final class FaceHandFx {
     return length > 1 ? CGPoint(x: (b.x - a.x) / length, y: (b.y - a.y) / length) : CGPoint(x: 0, y: -1)
   }
 
-  private func place(_ palm: CGPoint, _ up: CGPoint, _ depth: Float, _ seen: HandSeen, _ sky: CGPoint) {
+  // Plum's body, while it is worn: what is in the hand goes in front of the paw.
+  weak var overBody: PlumBody?
+
+  private func place(_ palm: CGPoint, _ up: CGPoint, _ seenDepth: Float, _ seen: HandSeen, _ sky: CGPoint) {
     guard let arView else { return }
+    var depth = seenDepth
+    if let overBody, let ray = arView.ray(through: palm) { depth = overBody.front(of: ray.origin + simd_normalize(ray.direction) * depth, depth) }
+    held?.overPaw = overBody != nil
     if let held {
       if let at = held.update(seen, depth: depth, size: HeldProp.usual * handSize, sky: sky, face: face, in: arView) {
         let side: Float = seen.looksRight ? 1 : -1

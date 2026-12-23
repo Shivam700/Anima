@@ -46,6 +46,8 @@ modules/ar-camera/ios/assets/*.usdz
 !modules/ar-camera/ios/assets/fire-figure.usdz
 # Plum's head is part of the app too (made by scripts/plum/build.py).
 !modules/ar-camera/ios/assets/plum-head.usdz
+# Plum's body, made by scripts/plum/body.py.
+!modules/ar-camera/ios/assets/plum-body.usdz
 modules/ar-camera/ios/assets/*.glb
 
 # Live FX test takes and stats sent from the phone to the dev server
@@ -53,3 +55,4 @@ fx-takes/
 
 # Splat avatar experiments
 /scratch-splat/
+__pycache__/

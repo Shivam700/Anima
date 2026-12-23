@@ -144,6 +144,8 @@ export default function CameraScreen() {
   // Plum's furry head over the person's own. One thing on the head at a time: anything else worn
   // there takes it off.
   const [plumOn, setPlumOn] = useState(false);
+  // Plum with the whole body, or the head alone.
+  const [plumBody, setPlumBody] = useState(true);
   // What is worn on the face, by voice: the fire character's face (the painting's), Shiv's fire mask
   // (Live FX's "mask"), one of the props, or nothing.
   const [face, setFace] = useState<'fire' | 'shiv' | 'prop' | 'bare'>('bare');
@@ -300,13 +302,14 @@ export default function CameraScreen() {
     else if (face === 'prop' ? faceProp : face === 'fire' && fire) list.push('art');
     if (characterOn) list.push('avatar');
     if (plumOn) list.push('plum');
+    if (plumOn && plumBody) list.push('plumbody');
     if (heldUri) list.push('prop');
     else if (fireball) list.push('fireball');
     return list;
-  }, [characterOn, plumOn, face, faceProp, fire, heldUri, fireball]);
+  }, [characterOn, plumOn, plumBody, face, faceProp, fire, heldUri, fireball]);
 
   // Words for speech recognition to expect, the props' names first.
-  const voiceHints = useMemo(() => [...OFTEN_MADE, 'give me my painting as a face mask', 'next avatar', ...paintingNames.filter(Boolean).slice(-20), ...propNames.filter(Boolean).slice(-40).map((name) => `my ${name}`), ...PLACE_WORDS], [propNames, paintingNames]);
+  const voiceHints = useMemo(() => [...OFTEN_MADE, 'give me my painting as a face mask', 'next avatar', 'full body avatar', 'just the head', ...paintingNames.filter(Boolean).slice(-20), ...propNames.filter(Boolean).slice(-40).map((name) => `my ${name}`), ...PLACE_WORDS], [propNames, paintingNames]);
 
   // How the phone should hold a prop: by its handle, its loops, its grip.
   const heldBy = heldProp ? holdFor(propNames[props.indexOf(heldProp)] ?? '') : 'auto';
@@ -764,7 +767,7 @@ export default function CameraScreen() {
   // Development: how fast it runs with Plum or anything worn on, every time it is measured (2 s).
   const dressed = [plumOn && 'plum', ...worn.map((w) => w.place)].filter(Boolean).join(' ');
   useEffect(() => {
-    if (__DEV__ && dressed && stats) console.log(`[camera speed] ${dressed}: fps=${Math.round(stats.fps)} longest=${Math.round(stats.longestMs ?? 0)}ms plum=${stats.plum ?? ''}`);
+    if (__DEV__ && dressed && stats) console.log(`[camera speed] ${dressed}: fps=${Math.round(stats.fps)} longest=${Math.round(stats.longestMs ?? 0)}ms plum=${stats.plum ?? ''} body=${stats.plumBody ?? ''}`);
   }, [dressed, stats]);
   const fxHandLog = stats?.handLog ?? '';
   useEffect(() => {
@@ -816,6 +819,12 @@ export default function CameraScreen() {
     if (command.kind === 'avatar') {
       endPrompt();
       if (command.off) return avatarOff();
+      if (command.body !== undefined) {
+        setPlumBody(command.body);
+        if (command.plum) wearAvatar(0);
+        if (!command.body) setStatus('Just Plum’s head.');
+        return;
+      }
       if (command.painting === -1) return setStatus('No painting yet: add one on the Collection tab.');
       const count = artworks.length + 1;
       if (command.step) return wearAvatar(avatarOn < 0 ? 0 : (avatarOn + command.step + count) % count);

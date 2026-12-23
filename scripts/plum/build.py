@@ -346,7 +346,8 @@ def write_json(parts, joints, path):
 
 def write_usdz(parts, joints, path, textures):
     """One mesh, one skeleton, one material per layer of fur. PlumHead.swift tells the layers apart by
-    their opacity threshold."""
+    their opacity threshold. A joint may have a fourth item: how it is turned at rest (3x3, its axes as
+    columns), if its parent isn't turned."""
     from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, UsdSkel, UsdUtils, Vt
     work = path.parent / (path.stem + '-usd')
     work.mkdir(exist_ok=True)
@@ -360,21 +361,24 @@ def write_usdz(parts, joints, path, textures):
     root = UsdSkel.Root.Define(stage, '/Plum')
     stage.SetDefaultPrim(root.GetPrim())
 
+    turns = [np.array(j[3], float) if len(j) > 3 else np.eye(3) for j in joints]
+    joints = [j[:3] for j in joints]
     at = {n: np.array(c, float) / 100 for n, _, c in joints}
     parent = {n: q for n, q, _ in joints}
     full = lambda n: f'{full(parent[n])}/{n}' if parent[n] else n
     names = [full(n) for n, _, _ in joints]
-    move = lambda v: Gf.Matrix4d().SetTranslate(Gf.Vec3d(*map(float, v)))
+    quats = [Gf.Matrix3d(*map(float, r.T.reshape(-1))).ExtractRotation().GetQuat() for r in turns]
+    move = lambda v, q: Gf.Matrix4d(Gf.Rotation(q), Gf.Vec3d(*map(float, v)))
     step = [at[n] - (at[q] if q else 0) for n, q, _ in joints]
     skeleton = UsdSkel.Skeleton.Define(stage, '/Plum/Skeleton')
     skeleton.CreateJointsAttr(names)
-    skeleton.CreateBindTransformsAttr(Vt.Matrix4dArray([move(at[n]) for n, _, _ in joints]))
-    skeleton.CreateRestTransformsAttr(Vt.Matrix4dArray([move(v) for v in step]))
+    skeleton.CreateBindTransformsAttr(Vt.Matrix4dArray([move(at[n], q) for (n, _, _), q in zip(joints, quats)]))
+    skeleton.CreateRestTransformsAttr(Vt.Matrix4dArray([move(v, q) for v, q in zip(step, quats)]))
     # A still pose, so that every reader treats the mesh as an animated one.
     pose = UsdSkel.Animation.Define(stage, '/Plum/Skeleton/Rest')
     pose.CreateJointsAttr(names)
     pose.CreateTranslationsAttr(Vt.Vec3fArray([Gf.Vec3f(*map(float, v)) for v in step]))
-    pose.CreateRotationsAttr(Vt.QuatfArray([Gf.Quatf(1)] * len(names)))
+    pose.CreateRotationsAttr(Vt.QuatfArray([Gf.Quatf(q) for q in quats]))
     pose.CreateScalesAttr(Vt.Vec3hArray([Gf.Vec3h(1)] * len(names)))
     UsdSkel.BindingAPI.Apply(skeleton.GetPrim()).CreateAnimationSourceRel().SetTargets([pose.GetPath()])
 

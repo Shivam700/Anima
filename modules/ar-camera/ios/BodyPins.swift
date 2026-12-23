@@ -80,6 +80,7 @@ final class BodyPins {
     var inHand: Bool { fire == nil && (pin.place == "hand" || pin.place.hasSuffix("Hand")) }
     var aspect: Float = 0  // of the picture, 0 until it is ready
     var failed = false
+    var solid = false  // its card leaves a depth
     var at: SIMD3<Float>?
     init(_ pin: Pin) { self.pin = pin }
   }
@@ -87,6 +88,8 @@ final class BodyPins {
   private weak var arView: ARView?
   private let rear: Bool
   private var onPlum = false  // Plum's head is on: things sit on it, not on the face inside it
+  // Plum's body, while it is worn: things sit on its fur, not on the person inside.
+  weak var overBody: PlumBody?
   private var items: [Item] = []
   private var leaving: [Fireball] = []  // taken off or thrown: they die down on their own
   private var spots: [String: (at: SIMD3<Float>, seen: TimeInterval)] = [:]
@@ -201,7 +204,11 @@ final class BodyPins {
       let p = anchor.transform * SIMD4<Float>(offset, 1)
       put(name, [p.x, p.y, p.z], now)
     }
-    guessBody(from: Self.position(anchor.transform), now)
+    if let overBody {
+      for (name, fit) in Self.fits where !fit.ofFace { if let spot = overBody.spot(name) { put(name, spot, now) } }
+    } else {
+      guessBody(from: Self.position(anchor.transform), now)
+    }
   }
 
   // From the face alone, for what Vision hasn't found in the last half second. A person's shoulders
@@ -374,7 +381,7 @@ final class BodyPins {
       measured[name] = now
       put(name, p, now)
     }
-    if let depth {
+    if let depth, overBody == nil {
       for (name, p) in body where name != "hips" {
         // On the front camera ARKit's face is better than Vision's.
         if !rear, Self.fits[name]?.ofFace == true { continue }
@@ -400,6 +407,18 @@ final class BodyPins {
         }
       }
     }
+    // In front of the paw, when there is one.
+    var hands = hands
+    if let overBody {
+      for i in hands.indices { if let at = world(hands[i].palm, hands[i].depth) { hands[i].depth = overBody.front(of: at, hands[i].depth) } }
+    }
+    for item in items where item.fire == nil {
+      if item.inHand { item.held.overPaw = overBody != nil }
+      if item.solid != (overBody != nil), item.card.model != nil {
+        item.solid = overBody != nil
+        HeldProp.solid(item.card, item.solid)
+      }
+    }
     // Either hand: the one it is in already, while that one is seen.
     let either = hands.compactMap { world($0.palm, $0.depth - 0.03) }
     let last = spots["hand"].flatMap { now - $0.seen < 1 ? $0.at : nil }
@@ -415,7 +434,7 @@ final class BodyPins {
     for (hand, isLeft) in zip(hands, used) {
       let side = isLeft ? "left" : "right"
       if let at = world(hand.palm, hand.depth - 0.03) { found(side + "Hand", at) }
-      if let at = world(hand.wrist, hand.depth) { found(side + "Wrist", at) }
+      if overBody == nil, let at = world(hand.wrist, hand.depth) { found(side + "Wrist", at) }
     }
     // Pictures in a hand sit in its grip.
     for item in items where item.inHand && item.aspect > 0 {
