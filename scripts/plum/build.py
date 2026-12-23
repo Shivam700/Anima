@@ -24,7 +24,7 @@ from skimage.measure import marching_cubes
 
 import shape as S
 
-SHELLS = 14
+SHELLS = 8  # with 14 and fire on the head, an iPhone 17 Pro fell to about 35 frames a second
 TEXTURE = 2048
 rng = np.random.default_rng(7)
 
@@ -269,7 +269,7 @@ LID_REST = np.radians(140)  # which way the open lid's dome points, up from stra
 
 
 def head_parts(out):
-    p, t = surface(S.head, (-32, -17, -17), (32, 29, 19), 0.3, 11000)
+    p, t = surface(S.head, (-32, -17, -17), (32, 29, 19), 0.3, 6500)
     n = S.gradient(S.head, p)
     length, lie = S.head_fur(p, n)
     pieces = [(p, n, t, length, lie, head_weights(p))]

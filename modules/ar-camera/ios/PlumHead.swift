@@ -6,7 +6,7 @@ import UIKit
 // "plum": the head of Plum, a furry character of our own, worn over the person's whole head. ARKit's
 // face gives its place and turn, and the face's expressions move Plum's mouth, eyes, lids and brows.
 //
-// The model (assets/plum-head.usdz, made by scripts/plum/build.py) is one skinned mesh. Its fur is 14
+// The model (assets/plum-head.usdz, made by scripts/plum/build.py) is one skinned mesh. Its fur is 8
 // copies of the skin, each a little further out and cut away where its hairs are shorter: ordinary
 // materials with an opacity threshold, no shader.
 //
