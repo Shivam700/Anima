@@ -76,7 +76,7 @@ export function promptFor(said: string, { names, paintings, on }: Scene) {
 }
 
 // Speaking to the app, by the words alone. Only this may start what costs money or stops a recording.
-const SPOKEN_TO = /\b(?:(?:can|could|would|will) you|(?:can|could|may) i (?:maybe |please |just |also )?(?:have|get|be|wear)|i (?:wanna|(?:want|need)(?! to (?!be |look|wear|hold|have |see |get )))|i(?:'d| would) (?:like|love|rather)|let me|let's|lemme|gimme|get (?:all|this|that|it|these|everything)|please|hook me up|make me|turn me|dress me|stick|slap|throw|pop|chuck|drop|toss|put|give|get rid|take|remove|lose|swap|switch|change|light|set)\b/i;
+const SPOKEN_TO = /\b(?:(?:can|could|would|will) you|(?:can|could|may) i (?:maybe |please |just |also )?(?:have|get|be|wear)|i (?:wanna|(?:want|need)(?! to (?!be |look|wear|hold|have |see |get )))|i(?:'d| would) (?:like|love|rather)|i feel like|let me|let's|lemme|gimme|get (?:all|this|that|it|these|everything)|please|hook me up|make me|turn me|dress me|stick|slap|throw|pop|chuck|drop|toss|put|give|get rid|take|remove|lose|swap|trade|exchange|switch|change|light|set)\b/i;
 export const isSpokenTo = (text: string) => hasWake(text) || isAsking(text) || SPOKEN_TO.test(text.replace(/’/g, "'"));
 
 // Whether it is worth asking the model. Chat with nothing on is left alone.
@@ -231,9 +231,11 @@ export function commandsFor(json: string, said: string, scene: Scene): Understoo
   const allowed = commands.filter((c) => {
     // Remarks that only mention a thing or a place: "this song is fire", "my shoulder hurts".
     if (!spokenTo && answer.action === 'give' && c.kind !== 'move') return /\b(?:my|me)\b/i.test(said) && SAYS_PLACE.test(said);
-    if (!spokenTo && c.kind === 'move') return /\b(?:not|other|wrong|opposite|on|onto|to|lower|higher|up|down|over|here|there|instead)\b/i.test(said);
+    if (!spokenTo && c.kind === 'move') return /\b(?:not|meant|mean|other|wrong|opposite|on|onto|to|lower|higher|up|down|over|here|there|instead)\b/i.test(said);
     if (c.kind === 'action' || c.kind === 'cut') return hasWake(said) || RECORDING.test(said);
-    if (c.kind === 'clear' || c.kind === 'camera') return spokenTo;
+    if (c.kind === 'clear') return spokenTo;
+    // "Let's take a picture together" is not about which camera.
+    if (c.kind === 'camera') return spokenTo && !/\b(?:picture|photo|selfie)s?\b/i.test(said);
     // "No prop by that name": the list got no further with it.
     return !('unnamed' in c && c.unnamed);
   });
