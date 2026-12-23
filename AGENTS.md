@@ -15,6 +15,9 @@ appears on them or around them, with no editing afterwards.
 6. **Lights** on the person.
 
 The order after the avatar is a suggestion; the owner has not confirmed it.
+
+**The flow** (proposed): set the scene by voice before filming (optional), ask for things while filming, and an optional
+AI pass on the finished clip that changes one thing and keeps the rest. Speed comes first: whatever can be instant is.
 **How it is built, and where code goes:** [docs/architecture.md](docs/architecture.md). Read it before adding a file.
 It is a proposal: until a move is done, the code is where CLAUDE.md says.
 
@@ -31,6 +34,8 @@ It is a proposal: until a move is done, the code is where CLAUDE.md says.
   nothing about how it looks or how fast it is on the phone.
 - When something breaks, add its rule below, in one line, in the same pull request as the fix.
 - Delete what an experiment leaves behind when it is dropped.
+- Each feature says what is instant, what takes seconds and what waits until after filming.
+- Features ask for a job ("draw a prop") and never name an AI model, so a better one can be swapped in (proposed).
 - A feature never uses another feature's code. What two need goes in the shared part.
 
 ### Rules we broke

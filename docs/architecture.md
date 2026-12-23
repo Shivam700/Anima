@@ -3,7 +3,7 @@
 **Status: proposal, 2026-12-23. No code has moved yet.** "Today" describes the code as it is; "Target" is where it goes.
 
 A painter films with an iPhone and asks for things out loud. What they ask for appears live, made from their
-own art, and is in the video when they stop. No editing afterwards.
+own art, and is in the video when they stop. No editing tools afterwards.
 
 ## 1. The features
 
@@ -17,6 +17,47 @@ Each one can be built, tested, switched off and rolled back without the others.
 | **Sky** (`sky`) | Their painting as the sky | Not started |
 | **Dreamy** (`dreamy`) | The background soft and glowing, the person sharp | Not started |
 | **Lights** (`lights`) | Colored light on them, or glowing things worn | Not started. Worn fire exists |
+
+### The flow: before, while and after filming (proposed, not confirmed by the owner)
+
+1. **Before (optional).** Set the scene by voice: "we're going to walk down the street, turn the sky into my
+   painting". Slow things get ready here. Skipping it must never block filming.
+2. **While filming.** "Give me a hat." What is ready appears at once. What has to be made takes seconds, the camera
+   keeps going, and the screen says it is coming.
+3. **After (optional).** One sentence about the finished clip: "make the bag leather, keep everything else the same".
+   An AI model changes that one thing. The live clip is already good enough to post without this.
+
+Every feature says which of its parts are instant, take seconds, or wait until after. A new feature fills in its row first:
+
+| Feature | Instant, on the phone | Seconds, needs the server | After filming |
+|---|---|---|---|
+| **Props** | The five 3D ones (mug, knife, scissors, sword, crown), fire, anything made before | A new thing, drawn once and then kept | Make it look more real |
+| **Avatar** | Plum, about 40 common animals and characters | An unusual one: a model picks its ears, colors and markings | Clean up what still shows of the person |
+| **Wear my painting** | A painting added beforehand, as a mask. Target: the bag too | Nothing | Real cloth, real folds |
+| **Sky, dreamy, lights** | Target: all of it | Nothing | A finer edge, a richer look |
+
+**When words go to an AI model.** The phone's own phrase list answers first, at once. Only what it doesn't know goes to
+Apple's model on the phone (free, about 1.6 s on a Mac). Only a new thing or an unusual character goes to a paid model.
+So "change me into my painting" needs none.
+
+**The after step has a start in the code.** `/api/make-real` sends a clip to FLUX 3 video edit and can change only some
+seconds of it, keeping the original sound. Only the two older camera screens use it, and it took 44 s for a 10 s clip.
+[Segmind's comparison](https://blog.segmind.com/best-ai-video-editing-model-kling-4-0-edit-vs-flux-3-video-edit-vs-seedance-2-5-edit-vs-p-video-edit/),
+one 6 s clip **with no people in it**:
+
+| Model | Wait | Price | Note |
+|---|---|---|---|
+| FLUX 3 | 41 to 56 s | $0.26 | Changed the rest least; kept the sound |
+| P Video | 100 to 295 s | $0.27 | Smaller picture; kept the sound |
+| Kling 4.0 | 82 to 93 s | $1.20 | Redrew the whole picture; new sound |
+| Seedance 2.5 | 154 to 172 s | $1.66 | Refuses real faces; new sound |
+
+We have not run this comparison ourselves. Whether a face stays the same is the first thing to test, and "keep
+everything else the same" is a request to the model, not a guarantee.
+
+Rules for the after step: the original clip is always kept; it runs in the background; the price is shown and the
+painter says yes each time, because their video leaves the phone and it costs money. FLUX takes clips under 15 s.
+Cutting and joining uses the Mac's ffmpeg today, so a hosted server needs its own.
 
 ## 2. The four parts
 
@@ -50,6 +91,26 @@ also needs a sign-in and a spending limit first, or strangers could spend the ow
 | **SFSpeechRecognizer + Apple's on-device model** | Hear the words, and work out unusual ones |
 | **fal, Replicate** | Paid AI, back end only: draw a prop, clean up a photo, design a character |
 
+### Every AI model sits behind a slot (proposed)
+
+Models change every month, so a feature asks for a job and never names a model. A slot is one file per job, with one
+fixed input and output. Swapping the model changes that file and nothing else.
+
+| Slot | Today | Where the slot goes |
+|---|---|---|
+| Hear | Apple's speech recognizer | `Listening/` (Swift) |
+| Understand | Phrase list, then Apple's on-device model | `Listening/`, `shared/voice` |
+| Find the body | MediaPipe | `Seeing/` |
+| Cut out the person | Apple Vision | `Seeing/` |
+| Find the sky | None yet | `Seeing/` |
+| Draw a prop | FLUX Schnell | `src/server` |
+| Design a character | A language model on fal | `src/server` |
+| Edit a finished clip | FLUX 3 video edit | `src/server` |
+
+A new model goes in only after it beats the old one on the same saved clips or phrases, for quality, speed and price,
+and its license allows selling the app. The old one stays one line away until the new one has worked on the phone.
+Today the server's model names are written inside the routes; step 7 below moves them.
+
 **InstantHMR is not used.** On our test clips MediaPipe placed raised hands better than the version of InstantHMR
 that may be sold, though InstantHMR's bodies looked more natural.
 **ARView**, which draws everything, is the older of Apple's two views. The newer one, RealityView, got
@@ -72,10 +133,11 @@ src/
     avatar/  wearables/  sky/  dreamy/  lights/
   shared/               business logic all features use
     voice/  paintings/  recording/  scene.ts
-  server/               back end: one file per AI service, one spending limit
+  server/               back end: one file per slot (section 3), one spending limit
 modules/ar-camera/ios/
   Camera/               the view, the session, the recorder, the microphone
   Seeing/               hands, face, body, person cut-out, sky: each found once
+  Listening/            hearing, and Apple's on-device model
   Features/             Props/  Avatar/  Wearables/  Sky/  Dreamy/  Lights/
 ```
 
@@ -211,8 +273,9 @@ with every frame. Start with a soft colored glow on the face and the outline. Gl
 - The gold fire character and the art suit: `FireAvatar`, `AvatarRig`, `BodySuit`, `SuitImage` (1,215 lines), and their words.
 - `fx.tsx` (818 lines), the older second camera screen, once the Collection's button for it opens the Camera tab instead.
 
-**For the owner to decide:** the flying planes (`ar.tsx`, `ar-take.tsx`), turning a prop into a 3D
-splat on the Collection, and "make it real" after a take. They aren't part of the goal.
+**For the owner to decide:** the flying planes (`ar.tsx`, `ar-take.tsx`) and turning a prop into a 3D splat on the
+Collection. They aren't part of the goal. **To keep:** "make it real" (`make-real+api.ts`, `make-real.ts`), as the start
+of the after step. Move it out of those screens before they are deleted.
 
 ## 11. The order of the moves
 
@@ -225,8 +288,8 @@ One pull request each. The app works after every one, and the recorded clips loo
 4. **Business logic out of the camera screen**, one feature at a time, each with its tests. Then the import rules.
 5. **`Seeing/`**: hands found once, then the person, then face and body.
 6. **The feature shape in Swift**, the single `scene` setting, the switches and the crash note.
-7. **The back end off the Mac**, with a sign-in and a spending limit.
+7. **The back end off the Mac**, one slot per AI job, with a sign-in and a spending limit.
 
 Steps 1 to 4 can be checked without a phone. Steps 5 and 6 change what is drawn, so each is checked on recorded clips
 and then on the phone. New features wait for step 6. Suggested order: finish props, finish the avatar, then dreamy,
-the bag, sky, lights.
+the bag, sky, lights. The after step can be tried on saved clips at any time, but goes into the app after the avatar.
