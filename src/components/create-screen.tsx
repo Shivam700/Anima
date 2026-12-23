@@ -5,7 +5,18 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router, useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import { ActionSheetIOS, ActivityIndicator, Alert, Animated, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import {
+  ActionSheetIOS,
+  ActivityIndicator,
+  Alert,
+  Animated,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { cleanUpProp, DescribeError, DescribeSheet, nameProp } from '@/components/describe-sheet';
@@ -29,13 +40,17 @@ function sayHint(name: string) {
 }
 
 // A typed name as voice will hear it.
-const spokenName = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}' -]/gu, ' ').replace(/\s+/g, ' ').trim();
+const spokenName = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}' -]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 
 async function openInLiveFx(uri: string, as: 'prop' | 'art') {
   const saved = await saveArt(uri, as === 'prop' ? 'fx-props' : 'fx-art');
   router.push({ pathname: '/fx', params: { [as]: saved } });
 }
-
 
 const CARD_W = 100;
 const CARD_H = 124;
@@ -62,7 +77,8 @@ function DescribeCard({ onPress }: { onPress: () => void }) {
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel="Describe one to make it"
-      style={({ pressed }) => [styles.card, styles.cardNext, pressed && styles.pressed]}>
+      style={({ pressed }) => [styles.card, styles.cardNext, pressed && styles.pressed]}
+    >
       <View style={[styles.cardFrame, styles.cardDashed]}>
         <View style={styles.cardPlus}>
           <Icon name="sparkles" size={18} color={INK} />
@@ -200,7 +216,8 @@ export function Library({
         <ThemedText
           type="caption"
           accessibilityLiveRegion="polite"
-          style={[styles.splatNote, problem && !busy ? styles.splatProblem : null]}>
+          style={[styles.splatNote, problem && !busy ? styles.splatProblem : null]}
+        >
           {busy ? 'Building a 3D version. This takes about a minute.' : problem}
         </ThemedText>
       ) : null}
@@ -209,7 +226,8 @@ export function Library({
         horizontal
         showsHorizontalScrollIndicator={false}
         style={styles.carousel}
-        contentContainerStyle={styles.cards}>
+        contentContainerStyle={styles.cards}
+      >
         {items.map((uri, i) => (
           <Pressable
             key={uri}
@@ -217,7 +235,8 @@ export function Library({
             accessibilityRole="button"
             accessibilityLabel={`${copy.noun} ${i + 1}`}
             accessibilityState={{ selected: i === index }}
-            style={[styles.card, i === index && styles.cardSelected]}>
+            style={[styles.card, i === index && styles.cardSelected]}
+          >
             <View style={styles.cardFrame}>
               <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" />
             </View>
@@ -232,7 +251,8 @@ export function Library({
           onPress={add}
           accessibilityRole="button"
           accessibilityLabel={`Add ${copy.noun}`}
-          style={({ pressed }) => [styles.card, styles.cardNext, pressed && styles.pressed]}>
+          style={({ pressed }) => [styles.card, styles.cardNext, pressed && styles.pressed]}
+        >
           <View style={[styles.cardFrame, styles.cardDashed]}>
             <View style={styles.cardPlus}>
               <Icon name="add" size={18} color={INK} />
@@ -338,7 +358,11 @@ export default function CreateScreen() {
   // A painting (or any picture) to wear on the face: kept whole, never cut out.
   async function addPaintings() {
     setStatus('');
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, quality: 0.9 });
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsMultipleSelection: true,
+      quality: 0.9,
+    });
     if (result.canceled) return;
     const taken = new Set(artworks.map((a) => a.name));
     for (const { uri } of result.assets) {
@@ -417,7 +441,13 @@ export default function CreateScreen() {
     const title = label.replace(/\b\w/g, (c) => c.toUpperCase());
     if (Platform.OS === 'ios') {
       ActionSheetIOS.showActionSheetWithOptions(
-        { title, options: ['Rename', 'Delete', 'Cancel'], destructiveButtonIndex: 1, cancelButtonIndex: 2, userInterfaceStyle: 'dark' },
+        {
+          title,
+          options: ['Rename', 'Delete', 'Cancel'],
+          destructiveButtonIndex: 1,
+          cancelButtonIndex: 2,
+          userInterfaceStyle: 'dark',
+        },
         (index) => {
           if (index === 0) rename();
           else if (index === 1) remove();
@@ -489,7 +519,8 @@ export default function CreateScreen() {
           accessibilityRole="button"
           accessibilityLabel="Add a painting"
           accessibilityHint="Any picture, to wear on your face in the camera"
-          style={({ pressed }) => [style, styles.addTile, pressed && styles.pressed]}>
+          style={({ pressed }) => [style, styles.addTile, pressed && styles.pressed]}
+        >
           <View style={[styles.dropZone, styles.dropZoneStack]}>
             <View style={styles.tileIcon}>
               <Icon name="artwork" size={18} color={INK} />
@@ -508,7 +539,8 @@ export default function CreateScreen() {
           accessibilityRole="button"
           accessibilityLabel="Add a prop"
           accessibilityHint="Works best with a photo of one thing on a plain surface, not in a hand"
-          style={({ pressed }) => [style, styles.addTile, pressed && styles.pressed]}>
+          style={({ pressed }) => [style, styles.addTile, pressed && styles.pressed]}
+        >
           <View style={[styles.dropZone, styles.dropZoneStack]}>
             <View style={styles.tileIcon}>
               <Icon name="add" size={18} color={INK} />
@@ -526,7 +558,8 @@ export default function CreateScreen() {
           onPress={() => setDescribing(true)}
           accessibilityRole="button"
           accessibilityLabel="Describe a prop to make it"
-          style={({ pressed }) => [style, pressed && styles.pressed]}>
+          style={({ pressed }) => [style, pressed && styles.pressed]}
+        >
           <View style={[styles.dropZone, styles.dropZoneStack]}>
             <View style={styles.tileIcon}>
               <Icon name="sparkles" size={18} color={INK} />
@@ -550,7 +583,8 @@ export default function CreateScreen() {
       );
     }
     if ((tile.kind === 'prop' || tile.kind === 'painting') && tile.uri) {
-      const uri = tile.uri, painting = tile.kind === 'painting';
+      const uri = tile.uri,
+        painting = tile.kind === 'painting';
       const name = painting ? tile.name : names[uri];
       const label = name || `prop ${tile.number}`;
       return (
@@ -564,7 +598,8 @@ export default function CreateScreen() {
           }}
           accessibilityRole="button"
           accessibilityLabel={painting ? `${label}, wear it on the camera` : `${label}, hold it in Live FX`}
-          style={({ pressed }) => [style, styles.propTile, pressed && styles.pressed]}>
+          style={({ pressed }) => [style, styles.propTile, pressed && styles.pressed]}
+        >
           <View style={[styles.tileImage, styles.propImage]}>
             <Image
               source={{ uri }}
@@ -583,13 +618,22 @@ export default function CreateScreen() {
           <Pressable
             onPress={() =>
               painting
-                ? tileMenu(label, () => renamePainting(uri, label), () => setArtworks((current) => current.filter((a) => a.uri !== uri)))
-                : tileMenu(label, () => renameProp(uri), () => removeProp(uri))
+                ? tileMenu(
+                    label,
+                    () => renamePainting(uri, label),
+                    () => setArtworks((current) => current.filter((a) => a.uri !== uri)),
+                  )
+                : tileMenu(
+                    label,
+                    () => renameProp(uri),
+                    () => removeProp(uri),
+                  )
             }
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel={`More for ${label}`}
-            style={styles.tileMore}>
+            style={styles.tileMore}
+          >
             <Icon name="more" size={14} color="#FFFFFF" />
           </Pressable>
         </Pressable>
@@ -626,7 +670,9 @@ export default function CreateScreen() {
           colors={['rgba(0, 0, 0, 0.5)', 'rgba(34, 33, 33, 0)']}
           style={[styles.heroFade, { height: 425 * scale }]}
         />
-        <Animated.View style={[styles.collectionTitleWrap, { top: insets.top - 8, transform: [{ translateY: titleDrop }] }]}>
+        <Animated.View
+          style={[styles.collectionTitleWrap, { top: insets.top - 8, transform: [{ translateY: titleDrop }] }]}
+        >
           <ThemedText accessibilityRole="header" style={styles.collectionTitle}>
             Collection
           </ThemedText>
@@ -637,9 +683,7 @@ export default function CreateScreen() {
           colors={['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0.7)']}
           style={[styles.nameShade, { top: sheetTop - 170, height: 170 + 32 }]}
         />
-        <Animated.Text
-          style={[styles.artName, { top: sheetTop - 64, opacity: nameOpacity }]}
-          numberOfLines={1}>
+        <Animated.Text style={[styles.artName, { top: sheetTop - 64, opacity: nameOpacity }]} numberOfLines={1}>
           Midianga
         </Animated.Text>
       </View>
@@ -655,12 +699,14 @@ export default function CreateScreen() {
         onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], {
           useNativeDriver: true,
         })}
-        contentContainerStyle={{ paddingTop: sheetTop }}>
+        contentContainerStyle={{ paddingTop: sheetTop }}
+      >
         <View
           style={[
             styles.sheet,
             { minHeight: height - insets.top, paddingBottom: TabBarSpace + insets.bottom + Spacing.three },
-          ]}>
+          ]}
+        >
           {isLiquidGlassAvailable() ? (
             <GlassView style={StyleSheet.absoluteFill} glassEffectStyle="regular" colorScheme="dark" />
           ) : (

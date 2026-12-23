@@ -38,12 +38,28 @@ const ffmpeg = (args: string[]) => node().run('ffmpeg', ['-v', 'error', '-y', ..
 function cut(video: Uint8Array, stamp: string, from: number, to: number): Uint8Array {
   try {
     const { fs, tmp } = node();
-    const input = `${tmp}/make-real-${stamp}-in.mp4`, output = `${tmp}/make-real-${stamp}-cut.mp4`;
+    const input = `${tmp}/make-real-${stamp}-in.mp4`,
+      output = `${tmp}/make-real-${stamp}-cut.mp4`;
     fs.writeFileSync(input, video);
     try {
       const length = Math.min(to - from, 14.5);
       // Re-encoded, so the cut lands on the exact frame (a copy would start at the nearest keyframe).
-      ffmpeg(['-ss', String(from), '-i', input, '-t', String(length), '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', output]);
+      ffmpeg([
+        '-ss',
+        String(from),
+        '-i',
+        input,
+        '-t',
+        String(length),
+        '-an',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'veryfast',
+        '-crf',
+        '18',
+        output,
+      ]);
       return fs.readFileSync(output);
     } finally {
       fs.rmSync(output, { force: true });
@@ -60,23 +76,77 @@ function splice(id: string, made: Uint8Array): string | null {
     const { fs, tmp } = node();
     const job = `${tmp}/make-real-${id}.json`;
     if (!fs.existsSync(job)) return null;
-    const { input, from } = JSON.parse(new TextDecoder().decode(fs.readFileSync(job))) as { input: string; from: number };
-    const madePath = `${tmp}/make-real-${id}-made.mp4`, output = `${tmp}/make-real-${id}-final.mp4`;
+    const { input, from } = JSON.parse(new TextDecoder().decode(fs.readFileSync(job))) as {
+      input: string;
+      from: number;
+    };
+    const madePath = `${tmp}/make-real-${id}-made.mp4`,
+      output = `${tmp}/make-real-${id}-final.mp4`;
     fs.writeFileSync(madePath, made);
     const probe = (file: string, entries: string) =>
-      new TextDecoder().decode(node().run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', entries, '-of', 'csv=p=0', file])).trim();
+      new TextDecoder()
+        .decode(
+          node().run('ffprobe', [
+            '-v',
+            'error',
+            '-select_streams',
+            'v:0',
+            '-show_entries',
+            entries,
+            '-of',
+            'csv=p=0',
+            file,
+          ]),
+        )
+        .trim();
     const [w, h] = probe(input, 'stream=width,height').split(',').map(Number);
-    const total = Number(new TextDecoder().decode(node().run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', input])).trim());
-    const madeLength = Number(new TextDecoder().decode(node().run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', madePath])).trim());
+    const total = Number(
+      new TextDecoder()
+        .decode(node().run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', input]))
+        .trim(),
+    );
+    const madeLength = Number(
+      new TextDecoder()
+        .decode(node().run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', madePath]))
+        .trim(),
+    );
     const after = from + madeLength;
     const look = `scale=${w}:${h},setsar=1,fps=30,format=yuv420p,setpts=PTS-STARTPTS`;
-    const parts: string[] = [], labels: string[] = [];
-    if (from > 0.05) { parts.push(`[0:v]trim=0:${from},${look}[a]`); labels.push('[a]'); }
-    parts.push(`[1:v]${look}[b]`); labels.push('[b]');
-    if (total - after > 0.05) { parts.push(`[0:v]trim=start=${after},${look}[c]`); labels.push('[c]'); }
+    const parts: string[] = [],
+      labels: string[] = [];
+    if (from > 0.05) {
+      parts.push(`[0:v]trim=0:${from},${look}[a]`);
+      labels.push('[a]');
+    }
+    parts.push(`[1:v]${look}[b]`);
+    labels.push('[b]');
+    if (total - after > 0.05) {
+      parts.push(`[0:v]trim=start=${after},${look}[c]`);
+      labels.push('[c]');
+    }
     const graph = `${parts.join(';')};${labels.join('')}concat=n=${labels.length}:v=1:a=0[v]`;
-    ffmpeg(['-i', input, '-i', madePath, '-filter_complex', graph, '-map', '[v]', '-map', '0:a?', '-c:v', 'libx264',
-      '-preset', 'veryfast', '-crf', '18', '-c:a', 'aac', '-shortest', output]);
+    ffmpeg([
+      '-i',
+      input,
+      '-i',
+      madePath,
+      '-filter_complex',
+      graph,
+      '-map',
+      '[v]',
+      '-map',
+      '0:a?',
+      '-c:v',
+      'libx264',
+      '-preset',
+      'veryfast',
+      '-crf',
+      '18',
+      '-c:a',
+      'aac',
+      '-shortest',
+      output,
+    ]);
     fs.rmSync(madePath, { force: true });
     return output;
   } catch {
@@ -118,7 +188,8 @@ export async function POST(request: Request) {
     if (params.has('from')) {
       const { fs, tmp } = node();
       const input = `${tmp}/make-real-${stamp}-in.mp4`;
-      if (fs.existsSync(input)) fs.writeFileSync(`${tmp}/make-real-${request_id}.json`, JSON.stringify({ input, from }));
+      if (fs.existsSync(input))
+        fs.writeFileSync(`${tmp}/make-real-${request_id}.json`, JSON.stringify({ input, from }));
     } else {
       node().fs.rmSync(`${node().tmp}/make-real-${stamp}-in.mp4`, { force: true });
     }
@@ -136,7 +207,9 @@ export async function GET(request: Request) {
   if (file) {
     const path = `${node().tmp}/make-real-${file.replace(/[^a-z0-9-]/gi, '')}-final.mp4`;
     if (!node().fs.existsSync(path)) return Response.json({ error: 'Not found.' }, { status: 404 });
-    return new Response(node().fs.readFileSync(path) as Uint8Array<ArrayBuffer>, { headers: { 'Content-Type': 'video/mp4' } });
+    return new Response(node().fs.readFileSync(path) as Uint8Array<ArrayBuffer>, {
+      headers: { 'Content-Type': 'video/mp4' },
+    });
   }
   const id = new URL(request.url).searchParams.get('id');
   if (!id) return Response.json({ error: 'Missing id.' }, { status: 400 });

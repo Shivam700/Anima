@@ -50,32 +50,34 @@ export async function loadBoard(): Promise<Panel[] | null> {
 }
 
 export function saveBoard(panels: Panel[]) {
-  queue = queue.catch(() => {}).then(async () => {
-    await ensureDir();
-    for (const panel of panels) {
-      for (const take of panel.takes) {
-        // The take's still and the clip it came from (the same clip is copied once).
-        for (const uri of [uriOf(take.source), take.video]) {
-          if (!uri) continue;
-          try {
-            await keep(uri);
-          } catch (error) {
-            console.warn('[board] could not keep a take:', error);
+  queue = queue
+    .catch(() => {})
+    .then(async () => {
+      await ensureDir();
+      for (const panel of panels) {
+        for (const take of panel.takes) {
+          // The take's still and the clip it came from (the same clip is copied once).
+          for (const uri of [uriOf(take.source), take.video]) {
+            if (!uri) continue;
+            try {
+              await keep(uri);
+            } catch (error) {
+              console.warn('[board] could not keep a take:', error);
+            }
           }
         }
       }
-    }
-    const saved = toSaved(panels, (uri) => names.get(uri));
-    await writeAsStringAsync(MANIFEST, JSON.stringify(saved));
+      const saved = toSaved(panels, (uri) => names.get(uri));
+      await writeAsStringAsync(MANIFEST, JSON.stringify(saved));
 
-    // Pictures and clips no longer on the board were removed by the user.
-    const kept = new Set([
-      'board.json',
-      ...saved.flatMap((p) => p.takes.flatMap((t) => (t.video ? [t.image, t.video] : [t.image]))),
-    ]);
-    for (const name of await readDirectoryAsync(DIR)) {
-      if (!kept.has(name)) await deleteAsync(`${DIR}${name}`, { idempotent: true });
-    }
-  });
+      // Pictures and clips no longer on the board were removed by the user.
+      const kept = new Set([
+        'board.json',
+        ...saved.flatMap((p) => p.takes.flatMap((t) => (t.video ? [t.image, t.video] : [t.image]))),
+      ]);
+      for (const name of await readDirectoryAsync(DIR)) {
+        if (!kept.has(name)) await deleteAsync(`${DIR}${name}`, { idempotent: true });
+      }
+    });
   return queue;
 }

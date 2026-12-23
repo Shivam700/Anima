@@ -59,31 +59,33 @@ export async function loadBoard(): Promise<Panel[] | null> {
 }
 
 export function saveBoard(panels: Panel[]) {
-  queue = queue.catch(() => {}).then(async () => {
-    for (const panel of panels) {
-      for (const take of panel.takes) {
-        const uri = uriOf(take.source);
-        if (!uri) continue;
-        try {
-          await keep(uri);
-        } catch (error) {
-          console.warn('[board] could not keep a take:', error);
+  queue = queue
+    .catch(() => {})
+    .then(async () => {
+      for (const panel of panels) {
+        for (const take of panel.takes) {
+          const uri = uriOf(take.source);
+          if (!uri) continue;
+          try {
+            await keep(uri);
+          } catch (error) {
+            console.warn('[board] could not keep a take:', error);
+          }
         }
       }
-    }
-    const saved = toSaved(panels, (uri) => ids.get(uri));
-    try {
-      localStorage.setItem(MANIFEST, JSON.stringify(saved));
-    } catch {
-      return;
-    }
+      const saved = toSaved(panels, (uri) => ids.get(uri));
+      try {
+        localStorage.setItem(MANIFEST, JSON.stringify(saved));
+      } catch {
+        return;
+      }
 
-    // Blobs no longer on the board were removed by the user.
-    const kept = new Set(saved.flatMap((p) => p.takes.map((t) => t.image)));
-    const stored = await run<IDBValidKey[]>('readonly', (store) => store.getAllKeys());
-    for (const key of stored) {
-      if (!kept.has(String(key))) await run('readwrite', (store) => store.delete(key));
-    }
-  });
+      // Blobs no longer on the board were removed by the user.
+      const kept = new Set(saved.flatMap((p) => p.takes.map((t) => t.image)));
+      const stored = await run<IDBValidKey[]>('readonly', (store) => store.getAllKeys());
+      for (const key of stored) {
+        if (!kept.has(String(key))) await run('readwrite', (store) => store.delete(key));
+      }
+    });
   return queue;
 }

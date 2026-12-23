@@ -23,7 +23,11 @@ test('props saved at the same moment all keep their names', async () => {
 test('a prop that moves or goes while another is saved loses nothing', async () => {
   const { aliasArt, forgetArt, namesOf, saveArt } = await art;
   await Promise.all([saveArt(picture('fan'), 'fx-props', 'fan'), saveArt(picture('old'), 'fx-props', 'old')]);
-  await Promise.all([aliasArt(picture('fan'), picture('fan-kept')), saveArt(picture('book'), 'fx-props', 'book'), forgetArt(picture('old'), 'fx-props')]);
+  await Promise.all([
+    aliasArt(picture('fan'), picture('fan-kept')),
+    saveArt(picture('book'), 'fx-props', 'book'),
+    forgetArt(picture('old'), 'fx-props'),
+  ]);
   assert.deepEqual(await namesOf(['fan', 'fan-kept', 'book', 'old'].map(picture)), ['fan', 'fan', 'book', '']);
 });
 

@@ -34,7 +34,8 @@ export function MakingBar({ name, step }: { name: string; step: Step }) {
       accessible
       accessibilityRole="progressbar"
       accessibilityLiveRegion="polite"
-      accessibilityLabel={`Making ${name}. ${STEPS[step].words}.`}>
+      accessibilityLabel={`Making ${name}. ${STEPS[step].words}.`}
+    >
       <ThemedText type="caption" numberOfLines={1} style={styles.words}>
         {`Making: ${name} · ${STEPS[step].words}`}
       </ThemedText>

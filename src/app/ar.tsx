@@ -119,13 +119,15 @@ export default function ArScreen() {
 
       <View
         style={[styles.overlay, { paddingTop: insets.top + Spacing.two, paddingBottom: insets.bottom + Spacing.four }]}
-        pointerEvents="box-none">
+        pointerEvents="box-none"
+      >
         <View style={styles.top} pointerEvents="box-none">
           <Pressable
             onPress={() => router.back()}
             accessibilityRole="button"
             accessibilityLabel="Close AR camera"
-            style={styles.round}>
+            style={styles.round}
+          >
             <Icon name="close" color={ON_DARK} />
           </Pressable>
           {status.placed > 0 && !recording && (
@@ -133,7 +135,8 @@ export default function ArScreen() {
               onPress={clear}
               accessibilityRole="button"
               accessibilityLabel={`Remove the ${name}s`}
-              style={styles.round}>
+              style={styles.round}
+            >
               <Icon name="remove" color={ON_DARK} />
             </Pressable>
           )}
@@ -144,7 +147,8 @@ export default function ArScreen() {
             onPress={() => openTake(ready.id)}
             accessibilityRole="button"
             accessibilityLiveRegion="polite"
-            style={[styles.banner, { top: insets.top + Spacing.two + 56 }]}>
+            style={[styles.banner, { top: insets.top + Spacing.two + 56 }]}
+          >
             <Icon name="sparkles" color="#000000" size={18} />
             <ThemedText style={styles.bannerText}>Your {ready.subject} is real</ThemedText>
             <ThemedText style={[styles.bannerText, styles.bannerAction]}>View</ThemedText>
@@ -170,7 +174,8 @@ export default function ArScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={recording ? 'Stop recording' : 'Record'}
                 accessibilityHint={`Films up to ${MAX_SECONDS} seconds of the camera with your AR objects`}
-                style={[styles.shutter, recording && styles.shutterRecording]}>
+                style={[styles.shutter, recording && styles.shutterRecording]}
+              >
                 <View style={[styles.shutterDot, recording && styles.shutterDotOn]} />
               </Pressable>
             ) : (
@@ -182,7 +187,8 @@ export default function ArScreen() {
           <View
             style={[styles.picker, recording && styles.hidden]}
             accessibilityRole="radiogroup"
-            pointerEvents={recording ? 'none' : 'auto'}>
+            pointerEvents={recording ? 'none' : 'auto'}
+          >
             {MODELS.map((option) => {
               const selected = option.id === model.id;
               return (
@@ -191,10 +197,9 @@ export default function ArScreen() {
                   onPress={() => setModel(option)}
                   accessibilityRole="radio"
                   accessibilityState={{ selected }}
-                  style={[styles.option, selected && styles.optionOn]}>
-                  <ThemedText style={[styles.chipText, selected && styles.optionTextOn]}>
-                    {option.label}
-                  </ThemedText>
+                  style={[styles.option, selected && styles.optionOn]}
+                >
+                  <ThemedText style={[styles.chipText, selected && styles.optionTextOn]}>{option.label}</ThemedText>
                 </Pressable>
               );
             })}

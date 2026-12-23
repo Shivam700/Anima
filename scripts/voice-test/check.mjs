@@ -10,14 +10,21 @@ const [out, answersFile] = process.argv.slice(2);
 if (!answersFile) {
   const questions = rows.filter((r) => r.asks).map((r) => ({ i: r.i, prompt: promptFor(r.said, r.scene) }));
   writeFileSync(out, JSON.stringify({ instructions: INSTRUCTIONS, form: FORM, questions }, null, 1));
-  console.log(`${rows.length} phrases: ${rows.filter((r) => r.byList.length && !r.asks).length} by the list, ${questions.length} for the model, the rest left alone`);
+  console.log(
+    `${rows.length} phrases: ${rows.filter((r) => r.byList.length && !r.asks).length} by the list, ${questions.length} for the model, the rest left alone`,
+  );
 }
 const answers = new Map(
   answersFile
-    ? readFileSync(answersFile, 'utf8').split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l)).map((a) => [a.i, a])
+    ? readFileSync(answersFile, 'utf8')
+        .split('\n')
+        .filter((l) => l.startsWith('{'))
+        .map((l) => JSON.parse(l))
+        .map((a) => [a.i, a])
     : [],
 );
-let right = 0, before = 0;
+let right = 0,
+  before = 0;
 const fresh = { right: 0, all: 0 };
 for (const r of rows) {
   const got = answers.get(r.i);
@@ -28,10 +35,14 @@ for (const r of rows) {
   if (r.fresh) fresh.all++;
   if (r.fresh && ok) fresh.right++;
   if (answersFile || (r.byList.length && !r.asks)) {
-    if (!ok) console.log(`✗ "${r.said}" ${got?.answer ?? (r.asks ? 'no answer' : 'not asked')} → ${JSON.stringify(commands)}`);
+    if (!ok)
+      console.log(`✗ "${r.said}" ${got?.answer ?? (r.asks ? 'no answer' : 'not asked')} → ${JSON.stringify(commands)}`);
   } else if (!r.asks && r.want) console.log(`✗ "${r.said}" never asked`);
 }
 const times = [...answers.values()].map((a) => a.ms).sort((a, b) => a - b);
 console.log(`the list alone: ${before} of ${rows.length}`);
-if (answersFile) console.log(`with the model: ${right} of ${rows.length}; ${times[times.length >> 1]} ms in the middle, ${times.at(-1)} at most`);
+if (answersFile)
+  console.log(
+    `with the model: ${right} of ${rows.length}; ${times[times.length >> 1]} ms in the middle, ${times.at(-1)} at most`,
+  );
 if (answersFile) console.log(`of the fresh ones: ${fresh.right} of ${fresh.all}`);

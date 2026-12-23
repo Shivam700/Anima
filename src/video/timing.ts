@@ -8,10 +8,7 @@ const MAX_PANELS = 12;
 
 // One panel every few seconds, each taken from the middle of its slice of the clip.
 export function frameTimes(duration: number) {
-  const count = Math.min(
-    MAX_PANELS,
-    Math.max(MIN_PANELS, Math.round(duration / SECONDS_PER_PANEL)),
-  );
+  const count = Math.min(MAX_PANELS, Math.max(MIN_PANELS, Math.round(duration / SECONDS_PER_PANEL)));
   return Array.from({ length: count }, (_, i) => ((i + 0.5) / count) * duration);
 }
 

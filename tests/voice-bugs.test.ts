@@ -38,7 +38,12 @@ test('"Pikachu avatar" is its own character, not Plum', () => {
 // tests can't run. Here: the side that was said is the side that is passed on, never swapped.
 test('left stays left and right stays right', () => {
   for (const side of ['left', 'right']) {
-    for (const [part, place] of [['hand', 'Hand'], ['shoulder', 'Shoulder'], ['knee', 'Knee'], ['ear', 'Ear']]) {
+    for (const [part, place] of [
+      ['hand', 'Hand'],
+      ['shoulder', 'Shoulder'],
+      ['knee', 'Knee'],
+      ['ear', 'Ear'],
+    ]) {
       const said = `put fire on my ${side} ${part}`;
       const [command] = hear(said);
       assert.equal(command?.kind, 'pin', said);
@@ -63,13 +68,23 @@ test('nothing is paid for before the speaker pauses', () => {
 });
 
 test('"give me a suit" is a suit, not the fire face', () => {
-  assert.deepEqual(hear('give me a suit').map((c) => 'effect' in c && c.effect), ['suit']);
+  assert.deepEqual(
+    hear('give me a suit').map((c) => 'effect' in c && c.effect),
+    ['suit'],
+  );
 });
 
 test('the fire character comes on only when asked for by name', () => {
   const isCharacter = (said: string) => hear(said).some((c) => c.kind === 'on' && c.effect === 'avatar');
   assert.ok(isCharacter('put on the fire character'));
-  for (const said of ['give me a fireball', 'give me fire', 'give me an avatar', 'give me a suit', 'put the mask on my face', 'set my hair on fire']) {
+  for (const said of [
+    'give me a fireball',
+    'give me fire',
+    'give me an avatar',
+    'give me a suit',
+    'put the mask on my face',
+    'set my hair on fire',
+  ]) {
     assert.ok(!isCharacter(said), said);
   }
 });

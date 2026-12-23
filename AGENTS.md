@@ -15,7 +15,7 @@ This is an Expo/React Native mobile application. Prioritize mobile-first pattern
 - One task per pull request, never a cleanup and a feature together. Branch from the default branch, and get
   one merged before starting the next: no stacks of unmerged pull requests.
 - A bug starts with a test: put what was really said or done in `tests/`, see it fail, then fix it.
-- `npm test`, `npx tsc --noEmit` and `npx expo lint` pass before a change is done. Never weaken a test to pass.
+- `npm run format`, then `npm test`, `npx tsc --noEmit` and `npx expo lint` pass before a change is done. Never weaken a test to pass.
 - Say plainly what was not tested. Swift can't be compiled or run without a Mac, and tests on a computer say
   nothing about how it looks or how fast it is on the phone.
 - When something breaks, add its rule below, in one line, in the same pull request as the fix.
@@ -63,6 +63,7 @@ npx expo start              # start the dev server
 npx expo lint               # lint
 npx tsc --noEmit            # typecheck
 npm test                    # tests
+npm run format              # format TypeScript (Prettier); the checks refuse unformatted code
 npx expo-doctor             # diagnose dependency and config issues
 npx expo install --fix      # fix incompatible package versions
 ```

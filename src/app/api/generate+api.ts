@@ -24,7 +24,14 @@ export async function POST(request: Request) {
     );
   }
 
-  const body = (await request.json().catch(() => null)) as { prompt?: unknown; kind?: unknown; reference?: unknown; name?: unknown; check?: unknown; where?: unknown };
+  const body = (await request.json().catch(() => null)) as {
+    prompt?: unknown;
+    kind?: unknown;
+    reference?: unknown;
+    name?: unknown;
+    check?: unknown;
+    where?: unknown;
+  };
   const prompt = typeof body?.prompt === 'string' ? body.prompt.trim().slice(0, 600) : '';
   const kind = body?.kind as Kind;
   if (!prompt || !(kind in FRAMING)) {
@@ -98,7 +105,11 @@ async function meantBy(key: string | undefined, heard: string, where: string): P
     prompt: where ? `${heard} (wanted on the ${where})` : heard,
   }).catch(() => null);
   const output = answer?.ok && typeof answer.result?.output === 'string' ? answer.result.output : '';
-  const thing = output.toLowerCase().replace(/[^a-z0-9' ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const thing = output
+    .toLowerCase()
+    .replace(/[^a-z0-9' ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (thing === 'none') return null;
   return thing && thing.split(' ').length <= 6 ? thing : heard;
 }
@@ -152,7 +163,12 @@ async function callFal(key: string, model: string, input: object) {
 // The LLM reads the request against the picture and writes Kontext's instruction. Two kinds:
 // "edit": keep part of the picture as it is and change it ("take his head, keep the face, add flames");
 // "style": something new drawn in the picture's style ("a fireball like my painting").
-async function makeFromReference(key: string, request: string, kind: Kind, reference: string): Promise<string | Response> {
+async function makeFromReference(
+  key: string,
+  request: string,
+  kind: Kind,
+  reference: string,
+): Promise<string | Response> {
   const direction = await callFal(key, 'fal-ai/any-llm/vision', {
     system_prompt:
       'You direct FLUX Kontext, an image EDITING model that is given the reference picture and your instruction. ' +
@@ -160,8 +176,8 @@ async function makeFromReference(key: string, request: string, kind: Kind, refer
       'EDIT: they want part of the picture kept (a face, a head, a figure, an expression) and changed or added to. ' +
       'Write an edit instruction that says exactly what to keep unchanged (shapes, expression, colours, dots and ' +
       'patterns, the painted look) and what to change or add, and to remove everything else.\n' +
-      'STYLE: they want a new thing drawn in the picture\'s style. Describe the style precisely (medium, brushwork, ' +
-      'palette, motifs, outlines) and the new thing\'s shape concretely (a fireball is a glowing ball of fire with ' +
+      "STYLE: they want a new thing drawn in the picture's style. Describe the style precisely (medium, brushwork, " +
+      "palette, motifs, outlines) and the new thing's shape concretely (a fireball is a glowing ball of fire with " +
       'flames trailing upward, not a sun), and say to remove the original subject.\n' +
       `Either way the result must be ${WHAT[kind]}. Under 120 words. No text or lettering in the picture.\n` +
       'Reply as JSON only: {"mode": "edit" or "style", "instruction": "...", "name": "1-3 lowercase words naming the ' +
@@ -189,15 +205,26 @@ async function makeFromReference(key: string, request: string, kind: Kind, refer
   const url = images?.[0]?.url;
   if (!made.ok || !url) {
     const detail = made.result?.detail;
-    return Response.json({ error: typeof detail === 'string' ? detail : 'The image could not be made. Try again.' }, { status: 502 });
+    return Response.json(
+      { error: typeof detail === 'string' ? detail : 'The image could not be made. Try again.' },
+      { status: 502 },
+    );
   }
   return url;
 }
 
 // Words left when no LLM is reachable: the request without filler, at most 3 words.
-const FILLER = new Set('a an the of from that this it me my can you please make give create draw hey and into with to in on as image picture prop props character set some'.split(' '));
+const FILLER = new Set(
+  'a an the of from that this it me my can you please make give create draw hey and into with to in on as image picture prop props character set some'.split(
+    ' ',
+  ),
+);
 function plainName(request: string) {
-  const words = request.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w && !FILLER.has(w));
+  const words = request
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w && !FILLER.has(w));
   return words.slice(-3).join(' ');
 }
 
@@ -212,7 +239,11 @@ async function nameOf(key: string | undefined, request: string, kind: Kind): Pro
       prompt: request,
     }).catch(() => null);
     const output = typeof named?.result?.output === 'string' ? named.result.output : '';
-    const name = output.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+    const name = output
+      .toLowerCase()
+      .replace(/[^a-z0-9 ]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
     if (name && name.split(' ').length <= 4) return name;
   }
   return plainName(request);
@@ -223,10 +254,7 @@ async function inline(imageUrl: string | Response, naming: Promise<string>) {
   if (typeof imageUrl !== 'string') return imageUrl;
   const image = await fetch(imageUrl);
   if (!image.ok) {
-    return Response.json(
-      { error: 'The image could not be downloaded. Try again.' },
-      { status: 502 },
-    );
+    return Response.json({ error: 'The image could not be downloaded. Try again.' }, { status: 502 });
   }
   const bytes = new Uint8Array(await image.arrayBuffer());
   let binary = '';

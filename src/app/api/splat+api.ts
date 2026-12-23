@@ -42,8 +42,7 @@ export async function POST(request: Request) {
   const auth = { Authorization: `Bearer ${token}` };
 
   const body = (await request.json().catch(() => null)) as { image?: unknown } | null;
-  const match =
-    typeof body?.image === 'string' ? body.image.match(/^data:(image\/[\w.+-]+);base64,(.+)$/) : null;
+  const match = typeof body?.image === 'string' ? body.image.match(/^data:(image\/[\w.+-]+);base64,(.+)$/) : null;
   if (!match) return fail('Send the prop as an image.', 400);
 
   // Upload the drawing so the model can fetch it, whatever its size.

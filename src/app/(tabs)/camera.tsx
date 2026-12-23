@@ -33,10 +33,30 @@ import { fireColors } from '@/fx/fire-colors';
 import { modelState, warmUp } from '@/fx/apple-model';
 import { useFxScene } from '@/fx/fx-scene';
 import { eachPlace, isAmong, PLACE_WORDS, placeLabel, type Place } from '@/fx/places';
-import { holdFor, isKnownThing, isModel, modelBase, modelFor, modelName, MODELS, restsOn, sizeFor } from '@/fx/prop-size';
+import {
+  holdFor,
+  isKnownThing,
+  isModel,
+  modelBase,
+  modelFor,
+  modelName,
+  MODELS,
+  restsOn,
+  sizeFor,
+} from '@/fx/prop-size';
 import { namesOf, saveArt } from '@/fx/saved-art';
 import { INSTRUCTIONS, isSpokenTo, understand, unsure, worthAsking } from '@/fx/understand';
-import { carryUsed, findCommands, hasWake, isAsking, unfinished, waitFor, whyNothing, type Thing, type VoiceCommand } from '@/fx/voice-commands';
+import {
+  carryUsed,
+  findCommands,
+  hasWake,
+  isAsking,
+  unfinished,
+  waitFor,
+  whyNothing,
+  type Thing,
+  type VoiceCommand,
+} from '@/fx/voice-commands';
 import { makeCharacter } from '@/props/make-character';
 import { MakeError, makeSpoken, meantBy, readyMaker, type MakeStep } from '@/props/make-spoken';
 import { useCharacters } from '@/state/characters';
@@ -51,8 +71,15 @@ const MAX_SECONDS = 15;
 const CUE_SECONDS = 9;
 const EXAMPLE_SECONDS = 3;
 // Things to say, shown one after the other. Only those the app understands are shown.
-const EXAMPLES = ['Give me a fireball', 'Give me a fox avatar', 'Turn me into a dragon', 'Put fire on my head', 'Give me a mug', 'Put a crown on my head', 'Put a parrot on my shoulder']
-  .filter((words) => findCommands(words, 0, true, [], true, false, []).commands.length);
+const EXAMPLES = [
+  'Give me a fireball',
+  'Give me a fox avatar',
+  'Turn me into a dragon',
+  'Put fire on my head',
+  'Give me a mug',
+  'Put a crown on my head',
+  'Put a parrot on my shoulder',
+].filter((words) => findCommands(words, 0, true, [], true, false, []).commands.length);
 
 const ON_DARK = '#FFFFFF';
 const SLOT_FILL = '#121212';
@@ -60,7 +87,6 @@ const MUTED = '#8E8E93';
 const GLASS = isLiquidGlassAvailable();
 
 const SHUTTER_ORB = require('@/assets/images/orb/shutter-orb.png');
-
 
 // "Put fire on my face": the painting's fire face, worn on ARKit's live face mesh, which moves with every
 // expression; eye holes let the person's own eyes, blinks and glances show.
@@ -135,7 +161,17 @@ const UNDERSTAND_MS = 700;
 const EXPLAIN_MS = 1800;
 const AGAIN_MS = 12_000;
 // Things often asked for, for speech recognition to expect.
-const OFTEN_MADE = ['Anima give me a coffee mug', 'a coffee mug', 'a crown', 'a cowboy hat', 'sunglasses', 'a sword', 'a parrot', 'a teddy bear', 'an umbrella'];
+const OFTEN_MADE = [
+  'Anima give me a coffee mug',
+  'a coffee mug',
+  'a crown',
+  'a cowboy hat',
+  'sunglasses',
+  'a sword',
+  'a parrot',
+  'a teddy bear',
+  'an umbrella',
+];
 
 // Avatars asked for, counted: one still being designed is dropped when something else is asked for.
 let asks = 0;
@@ -146,7 +182,8 @@ export default function CameraScreen() {
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
   const isFocused = useIsFocused();
-  const { setShots, setPanels, setRevealPanel, props, addProp, artworks, setArtworks, wearNext, setWearNext } = useStudio();
+  const { setShots, setPanels, setRevealPanel, props, addProp, artworks, setArtworks, wearNext, setWearNext } =
+    useStudio();
 
   const [onboarded, setOnboarded] = useState(readOnboarded);
   // Plum's furry head over the person's own. One thing on the head at a time: anything else worn
@@ -253,7 +290,10 @@ export default function CameraScreen() {
   const [nameOf, setNameOf] = useState<Record<string, string>>({});
   const propNames = useMemo(() => props.map((uri) => nameOf[uri] ?? ''), [props, nameOf]);
   // Everything that can be asked for by name: the app's own 3D props, the person's props, then the person's own paintings.
-  const things = useMemo(() => [...MODELS.map((m) => `model:${m}`), ...props, ...artworks.map((a) => a.uri)], [props, artworks]);
+  const things = useMemo(
+    () => [...MODELS.map((m) => `model:${m}`), ...props, ...artworks.map((a) => a.uri)],
+    [props, artworks],
+  );
   const paintingNames = useMemo(() => artworks.map((a) => a.name ?? ''), [artworks]);
   const thingNames = useMemo(() => [...MODELS, ...propNames, ...paintingNames], [propNames, paintingNames]);
   // One request per prop at a time; a failed one is asked again next time.
@@ -277,7 +317,10 @@ export default function CameraScreen() {
     void (async () => {
       const names = await namesOf(props, 'fx-props').catch(() => props.map(() => ''));
       if (!alive) return;
-      setNameOf((current) => ({ ...current, ...Object.fromEntries(props.flatMap((uri, i) => (names[i] ? [[uri, names[i]]] : []))) }));
+      setNameOf((current) => ({
+        ...current,
+        ...Object.fromEntries(props.flatMap((uri, i) => (names[i] ? [[uri, names[i]]] : []))),
+      }));
       for (const [i, uri] of props.entries()) {
         if (!names[i]) await nameOnce(uri);
         if (!alive) return;
@@ -318,7 +361,15 @@ export default function CameraScreen() {
   );
   const paintingOn = face === 'prop' && faceProp?.painting ? artworks.findIndex((a) => a.uri === faceProp.source) : -1;
   const characterAt = character ? characters.findIndex((c) => c.name === character.name) : -1;
-  const avatarOn = plumOn ? (character ? (characterAt >= 0 ? artworks.length + 1 + characterAt : -1) : 0) : paintingOn >= 0 ? paintingOn + 1 : -1;
+  const avatarOn = plumOn
+    ? character
+      ? characterAt >= 0
+        ? artworks.length + 1 + characterAt
+        : -1
+      : 0
+    : paintingOn >= 0
+      ? paintingOn + 1
+      : -1;
 
   const effects = useMemo<FxEffect[]>(() => {
     // Worn on the live face mesh: the fire face once its picture is ready, Shiv's fire mask with its
@@ -334,7 +385,24 @@ export default function CameraScreen() {
   }, [plumOn, plumBody, face, faceProp, fireFace, heldUri, fireball]);
 
   // Words for speech recognition to expect, the props' names first.
-  const voiceHints = useMemo(() => [...OFTEN_MADE, 'give me a fox avatar', 'turn me into a dragon', 'give me my painting as a face mask', 'next avatar', 'full body avatar', 'just the head', ...paintingNames.filter(Boolean).slice(-20), ...propNames.filter(Boolean).slice(-40).map((name) => `my ${name}`), ...PLACE_WORDS], [propNames, paintingNames]);
+  const voiceHints = useMemo(
+    () => [
+      ...OFTEN_MADE,
+      'give me a fox avatar',
+      'turn me into a dragon',
+      'give me my painting as a face mask',
+      'next avatar',
+      'full body avatar',
+      'just the head',
+      ...paintingNames.filter(Boolean).slice(-20),
+      ...propNames
+        .filter(Boolean)
+        .slice(-40)
+        .map((name) => `my ${name}`),
+      ...PLACE_WORDS,
+    ],
+    [propNames, paintingNames],
+  );
 
   // How the phone should hold a prop: by its handle, its loops, its grip.
   // (A 3D one knows.)
@@ -342,7 +410,14 @@ export default function CameraScreen() {
   const wornList = useMemo(
     () =>
       JSON.stringify(
-        worn.map(({ id, place, thing, colors, size, source }) => ({ id, place, thing, colors, size, hold: holdFor(propNames[props.indexOf(source)] ?? '') })),
+        worn.map(({ id, place, thing, colors, size, source }) => ({
+          id,
+          place,
+          thing,
+          colors,
+          size,
+          hold: holdFor(propNames[props.indexOf(source)] ?? ''),
+        })),
       ),
     [worn, propNames, props],
   );
@@ -392,16 +467,22 @@ export default function CameraScreen() {
         if (isAsking(text.slice(t.used))) lastAsk.current = Date.now();
         const more = !!wait || unfinished(text);
         if (more) {
-          const timer = setTimeout(() => {
-            waiting.current = null;
-            readLatest.current(text, true);
-          }, wait === 'make' ? SURE_MS : 700);
+          const timer = setTimeout(
+            () => {
+              waiting.current = null;
+              readLatest.current(text, true);
+            },
+            wait === 'make' ? SURE_MS : 700,
+          );
           waiting.current = { text, timer };
         }
         readCommands(text, !more);
         // Nothing came of it: see what was meant, or say why.
         if (explain.current) clearTimeout(explain.current);
-        explain.current = setTimeout(() => workOutLatest.current(), modelState() === 'ready' ? UNDERSTAND_MS : EXPLAIN_MS);
+        explain.current = setTimeout(
+          () => workOutLatest.current(),
+          modelState() === 'ready' ? UNDERSTAND_MS : EXPLAIN_MS,
+        );
       },
     },
     face === 'prop' && faceProp ? faceProp.uri : fireFace || undefined,
@@ -417,10 +498,20 @@ export default function CameraScreen() {
   // Does what the new words in the transcript ask for. `settled`: the last phrase is finished.
   function readCommands(text: string, settled: boolean) {
     const listening = hasWake(text.slice(transcript.current.used));
-    const found = findCommands(text, transcript.current.used, settled, thingNames, true, Date.now() - lastAsk.current < AGAIN_MS, paintingNames);
+    const found = findCommands(
+      text,
+      transcript.current.used,
+      settled,
+      thingNames,
+      true,
+      Date.now() - lastAsk.current < AGAIN_MS,
+      paintingNames,
+    );
     // Development: what was heard and understood, in the dev server's log.
     if (__DEV__ && found.commands.length) {
-      console.log(`[voice] "${text.slice(transcript.current.used)}" → ${JSON.stringify(found.commands)} props=${JSON.stringify(propNames)}`);
+      console.log(
+        `[voice] "${text.slice(transcript.current.used)}" → ${JSON.stringify(found.commands)} props=${JSON.stringify(propNames)}`,
+      );
     }
     const asked = text.slice(transcript.current.used, found.used);
     // What was heard, on screen, so a word heard wrong can be told from one not understood.
@@ -432,7 +523,10 @@ export default function CameraScreen() {
       showCue(false);
     } else if (listening) glowFor(2500);
     // Something came of it, but maybe not what was meant ("a crowd on my head"): ask first.
-    const doubt = found.commands.length && !thinking.current && modelState() === 'ready' ? unsure(found.commands, asked) : undefined;
+    const doubt =
+      found.commands.length && !thinking.current && modelState() === 'ready'
+        ? unsure(found.commands, asked)
+        : undefined;
     if (doubt) {
       void workOutWords(asked, () => doubt === 'list' && act(found.commands, text));
       return;
@@ -442,7 +536,8 @@ export default function CameraScreen() {
   function act(commands: VoiceCommand[], text: string) {
     for (const command of commands) {
       // A rewritten transcript can bring back a command already done: once is enough.
-      const key = JSON.stringify(command), now = Date.now();
+      const key = JSON.stringify(command),
+        now = Date.now();
       // ("Bigger, bigger" is meant.)
       const again = command.kind === 'size' ? 900 : 4000;
       if (key === lastCommand.current.key && now - lastCommand.current.at < again) continue;
@@ -493,7 +588,8 @@ export default function CameraScreen() {
       } else otherwise();
       return;
     }
-    const at = Date.now(), { text, segment } = transcript.current;
+    const at = Date.now(),
+      { text, segment } = transcript.current;
     thinking.current = true;
     const understood = await understand(said, scene);
     thinking.current = false;
@@ -537,7 +633,9 @@ export default function CameraScreen() {
   const fxArt = stats?.art ?? '';
   const fxMask = stats?.maskState ?? '';
   const fxBall = stats?.fireball ?? '';
-  const fxRates = stats ? `hands=${Math.round(stats.handsPerSecond)}/s look=${Math.round(stats.visionMs)}ms fps=${Math.round(stats.fps)}` : '';
+  const fxRates = stats
+    ? `hands=${Math.round(stats.handsPerSecond)}/s look=${Math.round(stats.visionMs)}ms fps=${Math.round(stats.fps)}`
+    : '';
   useEffect(() => {
     if (__DEV__ && fireball) console.log(`[camera fx] fireball=${fxBall} ${fxRates}`);
   }, [fireball, fxBall, fxRates]);
@@ -670,13 +768,21 @@ export default function CameraScreen() {
     const uri = propMeant(thing);
     if (!uri) return null;
     if (isModel(uri)) return { thing: uri, colors: '', source: uri };
-    return { thing: await (props.includes(uri) ? saveArt(uri, 'fx-props') : wholePicture(uri)), colors: '', source: uri };
+    return {
+      thing: await (props.includes(uri) ? saveArt(uri, 'fx-props') : wholePicture(uri)),
+      colors: '',
+      source: uri,
+    };
   }
   const thingLabel = (source: string) => (source ? propLabel(source) : 'Fire');
   const isThing = (thing: Thing) => !!(thing.fire || thing.name || thing.index);
   // "The mug" is also the blue one, or a picture of one.
   const isSame = (source: string, meant?: string) =>
-    source === meant || (!!source && !!meant && isModel(meant) && modelBase(isModel(source) ? source : (modelFor(propLabel(source)) ?? '')) === modelBase(meant));
+    source === meant ||
+    (!!source &&
+      !!meant &&
+      isModel(meant) &&
+      modelBase(isModel(source) ? source : (modelFor(propLabel(source)) ?? '')) === modelBase(meant));
   const isMeant = (w: Worn, thing: Thing) => (thing.fire ? !w.source : isSame(w.source, propMeant(thing)));
 
   // From its name; fire ('') has its own.
@@ -685,12 +791,15 @@ export default function CameraScreen() {
   // Puts things on the body: one thing on a part at a time.
   function putOn(places: Place[], what: Omit<Worn, 'id' | 'place'>, sized = (_: Place) => what.size) {
     const add = eachPlace(places, !what.source).map((place) => ({ ...what, place, size: clampSize(sized(place)) }));
-    setWorn((list) => [...list.filter((w) => !isAmong(w.place, places)), ...add.map((w) => ({ ...w, id: makeId() }))].slice(-MAX_WORN));
+    setWorn((list) =>
+      [...list.filter((w) => !isAmong(w.place, places)), ...add.map((w) => ({ ...w, id: makeId() }))].slice(-MAX_WORN),
+    );
     latest.current = { where: 'body', at: Date.now() };
   }
   // One of the app's 3D props, tapped in the drawer: where such a thing goes, or away again.
   function pickModel(model: string, on: boolean) {
-    const uri = `model:${model}`, place = restsOn(model);
+    const uri = `model:${model}`,
+      place = restsOn(model);
     if (on) {
       if (heldProp && modelBase(heldProp) === uri) void hold(null);
       setWorn((list) => list.filter((w) => modelBase(w.source) !== uri));
@@ -714,12 +823,21 @@ export default function CameraScreen() {
   // What "it" is: the last thing asked for, in the hand or on the body.
   function it(): { where: 'hand' | 'body'; what: Omit<Worn, 'id' | 'place'>; id?: string } | null {
     const last = worn.at(-1);
-    const inHand = heldProp && heldUri ? { thing: heldUri, colors: '', source: heldProp, size: handSize } : fireball ? { thing: 'fire', colors: ballColors, source: '', size: handSize } : null;
+    const inHand =
+      heldProp && heldUri
+        ? { thing: heldUri, colors: '', source: heldProp, size: handSize }
+        : fireball
+          ? { thing: 'fire', colors: ballColors, source: '', size: handSize }
+          : null;
     if (inHand && (latest.current.where === 'hand' || !last)) return { where: 'hand', what: inHand };
     return last ? { where: 'body', what: last, id: last.id } : null;
   }
   function cantPlace(unknown: { part: string; nearest?: string }) {
-    setStatus(unknown.nearest ? `I can’t follow your ${unknown.part}. Try your ${unknown.nearest}.` : 'I can only put things on you: try your head, shoulder or hand.');
+    setStatus(
+      unknown.nearest
+        ? `I can’t follow your ${unknown.part}. Try your ${unknown.nearest}.`
+        : 'I can only put things on you: try your head, shoulder or hand.',
+    );
   }
   const onPlaces = (places: Place[]) => `on your ${places.map(placeLabel).join(' and ')}`;
 
@@ -764,9 +882,26 @@ export default function CameraScreen() {
           jobs.current.delete(name);
           setMaking((list) => list.filter((m) => m.name !== name));
           const { places, onFace } = job.want;
-          const where = onFace ? ' on my face' : places ? ` on ${places.map((p) => `my ${placeLabel(p)}`).join(' and ')}` : '';
-          const [asked] = findCommands(`${where ? 'put' : 'give me'} a ${meant}${where}`, 0, true, thingNames, true, false, paintingNames).commands;
-          void obeyLatest.current(asked?.kind === 'make' ? { ...asked, sure: true, swap: job.want.swap } : (asked ?? { ...job.want, name: meant, sure: true }), meant);
+          const where = onFace
+            ? ' on my face'
+            : places
+              ? ` on ${places.map((p) => `my ${placeLabel(p)}`).join(' and ')}`
+              : '';
+          const [asked] = findCommands(
+            `${where ? 'put' : 'give me'} a ${meant}${where}`,
+            0,
+            true,
+            thingNames,
+            true,
+            false,
+            paintingNames,
+          ).commands;
+          void obeyLatest.current(
+            asked?.kind === 'make'
+              ? { ...asked, sure: true, swap: job.want.swap }
+              : (asked ?? { ...job.want, name: meant, sure: true }),
+            meant,
+          );
           return;
         }
       }
@@ -782,7 +917,8 @@ export default function CameraScreen() {
     } catch (problem) {
       if (__DEV__) console.log(`[make] ${name}: ${String(problem)}`);
       const dropped = jobs.current.get(name)?.dropped;
-      if (!dropped) setStatus(`Couldn’t make “${name}”. ${problem instanceof MakeError ? problem.message : 'Ask again to retry.'}`);
+      if (!dropped)
+        setStatus(`Couldn’t make “${name}”. ${problem instanceof MakeError ? problem.message : 'Ask again to retry.'}`);
     }
     jobs.current.delete(name);
     setMaking((list) => list.filter((m) => m.name !== name));
@@ -838,7 +974,8 @@ export default function CameraScreen() {
     if (isThing(command)) return false;
     if (command.kind === 'size' || command.kind === 'unpin') {
       if (command.places) return false;
-      if (command.kind === 'size') jobs.current.set(last[0], { ...last[1], size: clampSize((last[1].size ?? 1) * command.by) });
+      if (command.kind === 'size')
+        jobs.current.set(last[0], { ...last[1], size: clampSize((last[1].size ?? 1) * command.by) });
       else {
         jobs.current.set(last[0], { ...last[1], dropped: true });
         setMaking((list) => list.filter((m) => m.name !== last[0]));
@@ -852,16 +989,27 @@ export default function CameraScreen() {
     }
     const [name, job] = last;
     const hand = command.places[0] === 'hand';
-    const places = hand ? undefined : command.also ? [...new Set([...(job.want.places ?? []), ...command.places])] : command.places;
+    const places = hand
+      ? undefined
+      : command.also
+        ? [...new Set([...(job.want.places ?? []), ...command.places])]
+        : command.places;
     jobs.current.set(name, { ...job, want: { ...job.want, places, onFace: undefined, swap: undefined } });
     setStatus(`Your ${name} will go ${onPlaces(places ?? ['hand'])}.`);
     return true;
   }
 
   // Things on parts of the body: put on, moved, swapped, resized, coloured, taken off.
-  async function dress(command: Extract<VoiceCommand, { kind: 'pin' | 'move' | 'unpin' | 'swap' | 'size' | 'color' }>, said: string) {
+  async function dress(
+    command: Extract<VoiceCommand, { kind: 'pin' | 'move' | 'unpin' | 'swap' | 'size' | 'color' }>,
+    said: string,
+  ) {
     const current = it();
-    if ((command.kind === 'move' || command.kind === 'size' || command.kind === 'color' || command.kind === 'unpin') && redirect(command)) return;
+    if (
+      (command.kind === 'move' || command.kind === 'size' || command.kind === 'color' || command.kind === 'unpin') &&
+      redirect(command)
+    )
+      return;
     if (command.kind === 'pin') {
       if (command.unknown) return cantPlace(command.unknown);
       const what = command.unnamed ? null : await thingFor(command);
@@ -891,7 +1039,8 @@ export default function CameraScreen() {
       if (from.id && !command.also) setWorn((list) => list.filter((w) => w.id !== from.id));
       const { thing, colors, source, size } = from.what;
       // As much bigger or smaller than usual as it was where it comes from.
-      const times = size / usualSize(source, named?.place ?? (from.where === 'hand' ? 'hand' : (worn.at(-1)?.place ?? 'hand')));
+      const times =
+        size / usualSize(source, named?.place ?? (from.where === 'hand' ? 'hand' : (worn.at(-1)?.place ?? 'hand')));
       putOn(command.places, { thing, colors, source, size }, (place) => times * usualSize(source, place));
       setStatus(`${thingLabel(source)} ${onPlaces(command.places)}.`);
     } else if (command.kind === 'swap') {
@@ -899,7 +1048,9 @@ export default function CameraScreen() {
       if (!what) return setStatus('No prop by that name yet: say “give me a mug” and I’ll make one.');
       if (!current || current.where === 'hand') await putInHand(what, what.source ? undefined : what.colors);
       else {
-        setWorn((list) => list.map((w) => (w.id === current.id ? { ...w, ...what, size: usualSize(what.source, w.place) } : w)));
+        setWorn((list) =>
+          list.map((w) => (w.id === current.id ? { ...w, ...what, size: usualSize(what.source, w.place) } : w)),
+        );
         latest.current = { where: 'body', at: Date.now() };
         setStatus(`${thingLabel(what.source)} instead.`);
       }
@@ -908,7 +1059,12 @@ export default function CameraScreen() {
       const some = (command.places || isThing(command)) && worn.some(meant);
       if (!some && !current) return setStatus('Nothing to change yet: say “put fire on my head”.');
       if (!some && current?.where === 'hand') setHandSize((s) => clampSize(s * command.by));
-      else setWorn((list) => list.map((w) => ((some ? meant(w) : w.id === current?.id) ? { ...w, size: clampSize(w.size * command.by) } : w)));
+      else
+        setWorn((list) =>
+          list.map((w) =>
+            (some ? meant(w) : w.id === current?.id) ? { ...w, size: clampSize(w.size * command.by) } : w,
+          ),
+        );
       setStatus(command.by > 1 ? 'Bigger.' : 'Smaller.');
     } else if (command.kind === 'color') {
       const colors = fireColors(command.color);
@@ -934,7 +1090,9 @@ export default function CameraScreen() {
         return setStatus('');
       }
       if (places?.some((p) => /hand/i.test(p)) || (!places && current?.where === 'hand')) emptyHand();
-      setWorn((list) => list.filter((w) => (places ? !isAmong(w.place, places) : current?.where === 'hand' || w.id !== current?.id)));
+      setWorn((list) =>
+        list.filter((w) => (places ? !isAmong(w.place, places) : current?.where === 'hand' || w.id !== current?.id)),
+      );
       // A mask is worn on the face, which "off my head" can mean too.
       if (places?.includes('head') && !worn.some((w) => w.place === 'head')) setFace('bare');
       setStatus('');
@@ -949,7 +1107,10 @@ export default function CameraScreen() {
   // Development: how fast it runs with Plum or anything worn on, every time it is measured (2 s).
   const dressed = [plumOn && (character?.name ?? 'plum'), ...worn.map((w) => w.place)].filter(Boolean).join(' ');
   useEffect(() => {
-    if (__DEV__ && dressed && stats) console.log(`[camera speed] ${dressed}: fps=${Math.round(stats.fps)} longest=${Math.round(stats.longestMs ?? 0)}ms plum=${stats.plum ?? ''} body=${stats.plumBody ?? ''}`);
+    if (__DEV__ && dressed && stats)
+      console.log(
+        `[camera speed] ${dressed}: fps=${Math.round(stats.fps)} longest=${Math.round(stats.longestMs ?? 0)}ms plum=${stats.plum ?? ''} body=${stats.plumBody ?? ''}`,
+      );
   }, [dressed, stats]);
   const fxHandLog = stats?.handLog ?? '';
   useEffect(() => {
@@ -957,7 +1118,8 @@ export default function CameraScreen() {
   }, [fxHandLog]);
   // Which one to bring into the picture, when nothing else is being said.
   const unseen = fxPins.match(/(\w+):unseen/)?.[1];
-  const hint = unseen && worn.some((w) => w.place === unseen) ? `Move back a little: I can’t see your ${placeLabel(unseen)}.` : '';
+  const hint =
+    unseen && worn.some((w) => w.place === unseen) ? `Move back a little: I can’t see your ${placeLabel(unseen)}.` : '';
 
   // For what is worked out a moment after it was said.
   const obeyLatest = useRef(obey);
@@ -1035,15 +1197,23 @@ export default function CameraScreen() {
         setArtworks((current) => current.map((a, i) => (i === paintingOn ? { ...a, name: command.name } : a)));
         return setStatus(`Named “${command.name}”. Say “give me ${command.name}” to wear it.`);
       }
-      const uri = command.index ? props[command.index - 1] : (it()?.what.source || props.at(-1));
+      const uri = command.index ? props[command.index - 1] : it()?.what.source || props.at(-1);
       if (uri && isModel(uri)) return setStatus('That one keeps its name.');
-      if (!uri) return setStatus(props.length ? 'No prop by that number.' : 'No props yet: add one on the Collection tab.');
+      if (!uri)
+        return setStatus(props.length ? 'No prop by that number.' : 'No props yet: add one on the Collection tab.');
       await saveArt(uri, 'fx-props', command.name);
       setNameOf((current) => ({ ...current, [uri]: command.name }));
       setStatus(`Named “${command.name}”. Say “put my ${command.name} on my shoulder”.`);
       return;
     }
-    if (command.kind === 'pin' || command.kind === 'move' || command.kind === 'unpin' || command.kind === 'swap' || command.kind === 'size' || command.kind === 'color') {
+    if (
+      command.kind === 'pin' ||
+      command.kind === 'move' ||
+      command.kind === 'unpin' ||
+      command.kind === 'swap' ||
+      command.kind === 'size' ||
+      command.kind === 'color'
+    ) {
       await dress(command, said);
       return;
     }
@@ -1127,7 +1297,13 @@ export default function CameraScreen() {
       if (inHand) void hold(null);
       setWorn((list) => list.filter((w) => (meant ? !isSame(w.source, meant) : !w.source)));
       // "Remove the mask" with Shiv's mask on (and a prop called mask elsewhere): the face comes clear.
-      if (!onFace && !inHand && !(meant && worn.some((w) => isSame(w.source, meant))) && (face === 'shiv' || face === 'prop')) setFace('bare');
+      if (
+        !onFace &&
+        !inHand &&
+        !(meant && worn.some((w) => isSame(w.source, meant))) &&
+        (face === 'shiv' || face === 'prop')
+      )
+        setFace('bare');
       setStatus(meant ? `${propLabel(meant)} off.` : 'Prop off.');
     } else {
       // "Remove the mask": whatever is on the face comes off, and the person's own face shows.
@@ -1190,16 +1366,13 @@ export default function CameraScreen() {
     stopRef.current = stop;
   });
   useFocusEffect(
-    useCallback(
-      () => {
-        onScreen.current = true;
-        return () => {
-          onScreen.current = false;
-          if (take.current.started && !take.current.stopping) void stopRef.current();
-        };
-      },
-      [],
-    ),
+    useCallback(() => {
+      onScreen.current = true;
+      return () => {
+        onScreen.current = false;
+        if (take.current.started && !take.current.stopping) void stopRef.current();
+      };
+    }, []),
   );
 
   async function shoot() {
@@ -1239,7 +1412,10 @@ export default function CameraScreen() {
   const tabBarTop = window.height - (TabBarSpace + insets.bottom);
   const recessed = Math.max(
     0,
-    Math.min((drawerHeight - (TabBarSpace + insets.bottom) - PEEK) * 1.3, tabBarTop - 8 - (drawerTop - CONTROLS_ABOVE + SHUTTER)),
+    Math.min(
+      (drawerHeight - (TabBarSpace + insets.bottom) - PEEK) * 1.3,
+      tabBarTop - 8 - (drawerTop - CONTROLS_ABOVE + SHUTTER),
+    ),
   );
   // The first time, the drawer starts out of sight below and, once the tab shows, bounces up to
   // rest closed, the buttons riding up with it; the view stays clear for the first prompt.
@@ -1267,7 +1443,13 @@ export default function CameraScreen() {
   function record() {
     if (!recording && drawerOpen) {
       setDrawerOpen(false);
-      Animated.spring(drawerY, { toValue: recessed, useNativeDriver: true, damping: 13, stiffness: 200, mass: 0.9 }).start();
+      Animated.spring(drawerY, {
+        toValue: recessed,
+        useNativeDriver: true,
+        damping: 13,
+        stiffness: 200,
+        mass: 0.9,
+      }).start();
     }
     void shoot();
   }
@@ -1348,9 +1530,7 @@ export default function CameraScreen() {
         style={StyleSheet.absoluteFill}
       />
       {pins.map((pin, i) => (
-        <View
-          key={pin.id}
-          style={[styles.pin, { left: pin.x - PIN_SIZE / 2, top: pin.y - PIN_SIZE / 2 }]}>
+        <View key={pin.id} style={[styles.pin, { left: pin.x - PIN_SIZE / 2, top: pin.y - PIN_SIZE / 2 }]}>
           <Image
             source={{ uri: pin.uri }}
             style={StyleSheet.absoluteFill}
@@ -1362,7 +1542,8 @@ export default function CameraScreen() {
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel={`Remove pinned prop ${i + 1}`}
-            style={styles.pinRemove}>
+            style={styles.pinRemove}
+          >
             <Icon name="close" size={10} color={ON_DARK} />
           </Pressable>
         </View>
@@ -1375,7 +1556,8 @@ export default function CameraScreen() {
         active={isFocused}
         style={[styles.timer, { top: insets.top - 6 }]}
         accessible
-        accessibilityLabel={`${Math.ceil(MAX_SECONDS - elapsed)} seconds left`}>
+        accessibilityLabel={`${Math.ceil(MAX_SECONDS - elapsed)} seconds left`}
+      >
         <ThemedText style={styles.timerText}>
           {`00:${String(Math.max(0, Math.ceil(MAX_SECONDS - elapsed))).padStart(2, '0')}`}
         </ThemedText>
@@ -1388,7 +1570,8 @@ export default function CameraScreen() {
         accessible
         accessibilityElementsHidden={!recording}
         accessibilityLabel={`Say: Anima! ${EXAMPLES[example]}.`}
-        style={[styles.prompt, { top: window.height * (252 / 852), opacity: cue }]}>
+        style={[styles.prompt, { top: window.height * (252 / 852), opacity: cue }]}
+      >
         <PromptText words={EXAMPLES[example]} />
       </Animated.View>
 
@@ -1398,7 +1581,8 @@ export default function CameraScreen() {
           accessibilityRole="button"
           accessibilityLabel="Voice isn't available right now. Tap to try again."
           hitSlop={8}
-          style={({ pressed }) => [styles.voiceDown, { top: insets.top + 48 }, pressed && styles.pressed]}>
+          style={({ pressed }) => [styles.voiceDown, { top: insets.top + 48 }, pressed && styles.pressed]}
+        >
           <ThemedText type="caption" style={styles.status} accessibilityLiveRegion="polite">
             Voice isn’t available right now. Tap to try again.
           </ThemedText>
@@ -1420,11 +1604,14 @@ export default function CameraScreen() {
         <Pressable
           onPress={() => {
             endPrompt();
-            for (const command of findCommands(EXAMPLES[example], 0, true, thingNames, true, false, paintingNames).commands) void obey(command, EXAMPLES[example]);
+            for (const command of findCommands(EXAMPLES[example], 0, true, thingNames, true, false, paintingNames)
+              .commands)
+              void obey(command, EXAMPLES[example]);
           }}
           accessibilityRole="button"
           accessibilityLabel={`Say: Anima! ${EXAMPLES[example]}. Or tap to do it.`}
-          style={[styles.prompt, { top: window.height * (252 / 852) }]}>
+          style={[styles.prompt, { top: window.height * (252 / 852) }]}
+        >
           {/* Pink-to-white words, as on the board: the gradient shows through the text. */}
           <PromptText words={EXAMPLES[example]} />
         </Pressable>
@@ -1440,7 +1627,8 @@ export default function CameraScreen() {
             accessibilityLabel="AR camera"
             accessibilityHint="Opens the AR camera, where you can place objects in the world"
             hitSlop={8}
-            style={({ pressed }) => [styles.worldButton, pressed && styles.pressed]}>
+            style={({ pressed }) => [styles.worldButton, pressed && styles.pressed]}
+          >
             <ClearGlass style={StyleSheet.absoluteFill}>
               <LinearGradient
                 pointerEvents="none"
@@ -1457,7 +1645,8 @@ export default function CameraScreen() {
       {/* The words being heard; bright with a tick once they are understood. Not in the video. */}
       <Animated.View
         pointerEvents="none"
-        style={[styles.statusRow, { top: controlsTop - 96, transform: [{ translateY: drawerY }] }]}>
+        style={[styles.statusRow, { top: controlsTop - 96, transform: [{ translateY: drawerY }] }]}
+      >
         <HeardWords ref={heard} />
       </Animated.View>
 
@@ -1473,7 +1662,8 @@ export default function CameraScreen() {
       <Animated.View
         {...pan.panHandlers}
         style={[styles.controls, { top: controlsTop, transform: [{ translateY: drawerY }] }]}
-        pointerEvents="box-none">
+        pointerEvents="box-none"
+      >
         <Pressable
           onPress={() => {
             setPinning((on) => !on);
@@ -1482,15 +1672,18 @@ export default function CameraScreen() {
           accessibilityRole="button"
           accessibilityLabel="Pin a prop"
           accessibilityState={{ selected: pinning }}
-          style={({ pressed }) => [styles.round, pinning && styles.roundOn, pressed && styles.pressed]}>
-          {pinning ? null : <ClearGlass style={StyleSheet.absoluteFill}>
+          style={({ pressed }) => [styles.round, pinning && styles.roundOn, pressed && styles.pressed]}
+        >
+          {pinning ? null : (
+            <ClearGlass style={StyleSheet.absoluteFill}>
               <LinearGradient
                 pointerEvents="none"
                 colors={['rgba(255, 255, 255, 0.22)', 'rgba(255, 255, 255, 0)']}
                 locations={[0, 0.6]}
                 style={StyleSheet.absoluteFill}
               />
-            </ClearGlass>}
+            </ClearGlass>
+          )}
           <Icon name="ar" size={24} color={pinning ? '#000000' : ON_DARK} />
         </Pressable>
 
@@ -1503,7 +1696,8 @@ export default function CameraScreen() {
             accessibilityRole="button"
             accessibilityLabel={recording ? 'Stop recording' : 'Start recording'}
             accessibilityHint="Or say Hey Anima, action"
-            style={({ pressed }) => [styles.shutter, pressed && styles.pressed]}>
+            style={({ pressed }) => [styles.shutter, pressed && styles.pressed]}
+          >
             {/* The ring is clear glass, like the buttons beside it, with a thin bright rim. */}
             <ClearGlass style={StyleSheet.absoluteFill}>
               <LinearGradient
@@ -1516,7 +1710,11 @@ export default function CameraScreen() {
             <View pointerEvents="none" style={styles.shutterRim} />
             <View style={styles.shutterFace}>
               <View style={styles.record} />
-              <Image source={SHUTTER_ORB} style={[styles.shutterOrb, recording && styles.shutterOrbOn]} contentFit="cover" />
+              <Image
+                source={SHUTTER_ORB}
+                style={[styles.shutterOrb, recording && styles.shutterOrbOn]}
+                contentFit="cover"
+              />
             </View>
           </Pressable>
           <Animated.View pointerEvents="none" style={[styles.shutterRingLit, { opacity: glow }]} />
@@ -1527,7 +1725,8 @@ export default function CameraScreen() {
           disabled={recording}
           accessibilityRole="button"
           accessibilityLabel="Flip camera"
-          style={({ pressed }) => [styles.round, pressed && styles.pressed]}>
+          style={({ pressed }) => [styles.round, pressed && styles.pressed]}
+        >
           <ClearGlass style={StyleSheet.absoluteFill}>
             <LinearGradient
               pointerEvents="none"
@@ -1543,7 +1742,8 @@ export default function CameraScreen() {
       <Animated.View
         {...pan.panHandlers}
         style={[styles.drawer, { top: drawerTop, transform: [{ translateY: drawerY }] }]}
-        accessibilityLabel="Props drawer">
+        accessibilityLabel="Props drawer"
+      >
         {GLASS ? (
           <GlassView style={StyleSheet.absoluteFill} glassEffectStyle="regular" colorScheme="dark" />
         ) : (
@@ -1553,7 +1753,8 @@ export default function CameraScreen() {
           onPress={() => settleDrawer(!drawerOpen)}
           accessibilityRole="button"
           accessibilityLabel={drawerOpen ? 'Pull the drawer down' : 'Pull the drawer up'}
-          style={styles.grabberArea}>
+          style={styles.grabberArea}
+        >
           <View style={styles.grabber} />
         </Pressable>
         {/* The avatars, then the props, in a row: swipe left and right through them. Tap an avatar to
@@ -1565,7 +1766,8 @@ export default function CameraScreen() {
           decelerationRate="fast"
           style={styles.carousel}
           contentContainerStyle={styles.grid}
-          accessibilityLabel="Your avatars and props">
+          accessibilityLabel="Your avatars and props"
+        >
           {avatars.map((avatar, i) => (
             <Pressable
               key={avatar.uri}
@@ -1573,8 +1775,13 @@ export default function CameraScreen() {
               accessibilityRole="button"
               accessibilityLabel={avatarOn === i ? `Take off ${avatar.name}` : `Wear ${avatar.name}`}
               accessibilityState={{ selected: avatarOn === i }}
-              style={[styles.slot, styles.slotFilled, avatarOn === i && styles.slotOn]}>
-              {'look' in avatar ? <CharacterTile look={avatar.look} /> : <Image source={avatar.source} style={StyleSheet.absoluteFill} contentFit="cover" />}
+              style={[styles.slot, styles.slotFilled, avatarOn === i && styles.slotOn]}
+            >
+              {'look' in avatar ? (
+                <CharacterTile look={avatar.look} />
+              ) : (
+                <Image source={avatar.source} style={StyleSheet.absoluteFill} contentFit="cover" />
+              )}
               <ThemedText style={styles.slotName} numberOfLines={1}>
                 {avatar.name}
               </ThemedText>
@@ -1595,7 +1802,8 @@ export default function CameraScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={held ? `Put down prop ${i + 1}` : `Hold prop ${i + 1}`}
                 accessibilityState={{ selected: held }}
-                style={[styles.slot, styles.slotFilled, held && styles.slotOn]}>
+                style={[styles.slot, styles.slotFilled, held && styles.slotOn]}
+              >
                 {/* The prop fills the card, edge to edge, on black. */}
                 <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" />
               </Pressable>
@@ -1616,7 +1824,8 @@ export default function CameraScreen() {
 
 // "Say: 'Anima! Give me a fireball'" in the board's pink-to-white gradient, bottom to top.
 function PromptText({ words }: { words: string }) {
-  const all = words.split(' '), half = Math.ceil(all.length / 2);
+  const all = words.split(' '),
+    half = Math.ceil(all.length / 2);
   const lines = ['Say:', '“Anima!', all.slice(0, half).join(' '), `${all.slice(half).join(' ')}”`];
   // Each line takes its colour from where it sits in the gradient (#E33742 → #FF58FF → #FFF8FF).
   const colors = ['#FFE9FF', '#FF7BFF', '#F552B5', '#E8404F'];

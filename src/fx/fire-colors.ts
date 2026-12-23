@@ -43,7 +43,8 @@ function fromPainting(sample: ArtworkSample): string {
   for (let i = 0; i + 3 < sample.length; i += 4) {
     if (sample[i + 3] < 128) continue;
     const c: Rgb = [sample[i], sample[i + 1], sample[i + 2]];
-    const max = Math.max(...c), spread = max - Math.min(...c);
+    const max = Math.max(...c),
+      spread = max - Math.min(...c);
     // Too dark or too grey to be a flame's colour.
     if (max < 60 || spread / max < 0.3) continue;
     const [r, g, b] = c;

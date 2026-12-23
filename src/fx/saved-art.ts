@@ -79,7 +79,10 @@ export async function listSavedArt(kind: SavedKind = 'fx-art'): Promise<string[]
   const dir = folder(kind);
   if (!dir.exists) return [];
   const index = await inTurn(() => readIndex(kind));
-  return index.map((entry) => new File(dir, entry.file)).filter((f) => f.exists).map((f) => f.uri);
+  return index
+    .map((entry) => new File(dir, entry.file))
+    .filter((f) => f.exists)
+    .map((f) => f.uri);
 }
 
 export function bytesFromBase64(base64: string) {
@@ -119,7 +122,10 @@ async function save(uri: string, kind: SavedKind, name?: string): Promise<string
   } else {
     await new File(uri).copy(target);
   }
-  const next = [...index.filter((entry) => entry.source !== key), { source: key, file: fileName, ...(name ? { name } : {}) }];
+  const next = [
+    ...index.filter((entry) => entry.source !== key),
+    { source: key, file: fileName, ...(name ? { name } : {}) },
+  ];
   const file = indexFile(kind);
   if (!file.exists) file.create();
   await file.write(JSON.stringify(next));

@@ -243,9 +243,7 @@ export function DescribeSheet({
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.backdrop}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.backdrop}>
         <Pressable
           style={StyleSheet.absoluteFill}
           onPress={busy ? undefined : close}
@@ -263,7 +261,8 @@ export function DescribeSheet({
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel="Close"
-              style={styles.close}>
+              style={styles.close}
+            >
               <Icon name="close" size={14} color={INK} />
             </Pressable>
           </View>
@@ -287,7 +286,8 @@ export function DescribeSheet({
                 accessibilityRole="button"
                 accessibilityLabel={listening ? 'Stop listening' : 'Say it'}
                 accessibilityState={{ selected: listening }}
-                style={[styles.mic, listening && styles.micOn]}>
+                style={[styles.mic, listening && styles.micOn]}
+              >
                 <Icon name="mic" size={18} color={listening ? BOX : INK} />
               </Pressable>
             )}
@@ -300,7 +300,9 @@ export function DescribeSheet({
                 : 'Type it, or tap the microphone on the keyboard to say it.'}
           </ThemedText>
           <ThemedText type="caption" style={styles.muted}>
-            {reference ? 'Drawn in the style of this picture (takes about 10 seconds)' : 'Optional: draw it in the style of a picture'}
+            {reference
+              ? 'Drawn in the style of this picture (takes about 10 seconds)'
+              : 'Optional: draw it in the style of a picture'}
           </ThemedText>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.refs}>
             {pictures.map((uri, i) => {
@@ -313,7 +315,8 @@ export function DescribeSheet({
                     accessibilityRole="button"
                     accessibilityLabel={`Style picture ${i + 1}`}
                     accessibilityState={{ selected: on }}
-                    style={[styles.ref, on && styles.refOn]}>
+                    style={[styles.ref, on && styles.refOn]}
+                  >
                     <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" />
                   </Pressable>
                   <Pressable
@@ -322,7 +325,8 @@ export function DescribeSheet({
                     hitSlop={6}
                     accessibilityRole="button"
                     accessibilityLabel={`Delete style picture ${i + 1}`}
-                    style={styles.refDelete}>
+                    style={styles.refDelete}
+                  >
                     <Icon name="close" size={10} color="#FFFFFF" />
                   </Pressable>
                 </View>
@@ -333,7 +337,8 @@ export function DescribeSheet({
               disabled={busy}
               accessibilityRole="button"
               accessibilityLabel="Pick a style picture from Photos"
-              style={[styles.ref, styles.refAdd]}>
+              style={[styles.ref, styles.refAdd]}
+            >
               <Icon name="photo" size={18} color={INK} />
             </Pressable>
           </ScrollView>
@@ -348,16 +353,9 @@ export function DescribeSheet({
             disabled={!canCreate}
             accessibilityRole="button"
             accessibilityState={{ disabled: !canCreate, busy }}
-            style={({ pressed }) => [
-              styles.create,
-              !canCreate && styles.disabled,
-              pressed && styles.pressed,
-            ]}>
-            {busy ? (
-              <ActivityIndicator color={BOX} />
-            ) : (
-              <Icon name="sparkles" size={16} color={BOX} />
-            )}
+            style={({ pressed }) => [styles.create, !canCreate && styles.disabled, pressed && styles.pressed]}
+          >
+            {busy ? <ActivityIndicator color={BOX} /> : <Icon name="sparkles" size={16} color={BOX} />}
             <ThemedText type="label" style={{ color: BOX }}>
               {busy ? 'Making…' : 'Make it'}
             </ThemedText>

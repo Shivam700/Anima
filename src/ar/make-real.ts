@@ -29,14 +29,17 @@ export async function makeReal(
   // The take goes up as the raw request body: Expo's fetch rejects React Native's { uri } FormData parts.
   const bytes = await new File(takeUri).bytes();
   const started = await readJson(
-    await fetch(`${API}/api/make-real?${new URLSearchParams({
-      ...(prompt ? { prompt } : {}),
-      ...(part ? { from: part.from.toFixed(2), to: part.to.toFixed(2) } : {}),
-    }).toString()}`, {
-      method: 'POST',
-      body: bytes,
-      headers: { ...HEADERS, 'Content-Type': 'video/mp4' },
-    }),
+    await fetch(
+      `${API}/api/make-real?${new URLSearchParams({
+        ...(prompt ? { prompt } : {}),
+        ...(part ? { from: part.from.toFixed(2), to: part.to.toFixed(2) } : {}),
+      }).toString()}`,
+      {
+        method: 'POST',
+        body: bytes,
+        headers: { ...HEADERS, 'Content-Type': 'video/mp4' },
+      },
+    ),
   );
   const id = String(started.id ?? '');
   if (!id) throw new Error('The server did not start the job.');
@@ -44,7 +47,9 @@ export async function makeReal(
   const deadline = Date.now() + 5 * 60_000;
   while (Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 3000));
-    const state = await readJson(await fetch(`${API}/api/make-real?id=${encodeURIComponent(id)}`, { headers: HEADERS }));
+    const state = await readJson(
+      await fetch(`${API}/api/make-real?id=${encodeURIComponent(id)}`, { headers: HEADERS }),
+    );
     if (state.status === 'queued' || state.status === 'running') {
       onProgress(state.status);
       continue;

@@ -46,8 +46,16 @@ async function nameOf(token: string, image: string) {
     max_output_tokens: 20,
     thinking_level: 'none',
   }).catch((error: unknown) => ({ error: String(error) }) as Prediction);
-  const output = Array.isArray(named.output) ? named.output.join('') : typeof named.output === 'string' ? named.output : '';
-  const name = output.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const output = Array.isArray(named.output)
+    ? named.output.join('')
+    : typeof named.output === 'string'
+      ? named.output
+      : '';
+  const name = output
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (!name || name.split(' ').length > 4) {
     console.warn(`[cutout] naming failed: ${named.error ?? named.detail ?? `got "${output}"`}`);
     return '';
@@ -88,12 +96,16 @@ export async function POST(request: Request) {
   const url = Array.isArray(made.output) ? made.output[0] : made.output;
   if (made.status !== 'succeeded' || typeof url !== 'string') {
     console.warn(`[cutout] cutout failed: ${made.error ?? made.detail ?? made.status}`);
-    return Response.json({ error: made.error ?? made.detail ?? 'The photo could not be cleaned up. Try again.' }, { status: 502 });
+    return Response.json(
+      { error: made.error ?? made.detail ?? 'The photo could not be cleaned up. Try again.' },
+      { status: 502 },
+    );
   }
 
   // Replicate's file links expire, so the picture comes back inline.
   const picture = await fetch(url);
-  if (!picture.ok) return Response.json({ error: 'The cleaned-up photo could not be downloaded. Try again.' }, { status: 502 });
+  if (!picture.ok)
+    return Response.json({ error: 'The cleaned-up photo could not be downloaded. Try again.' }, { status: 502 });
   const out = new Uint8Array(await picture.arrayBuffer());
   let binary = '';
   for (let i = 0; i < out.length; i += 0x8000) binary += String.fromCharCode(...out.subarray(i, i + 0x8000));

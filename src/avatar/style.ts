@@ -47,10 +47,7 @@ function collectPixels(samples: ArtworkSample[]) {
 function kMeans(pixels: Rgb[], k: number) {
   const byLuma = [...pixels].sort((a, b) => luma(a) - luma(b));
   // Seeding across the tonal range keeps results stable between runs.
-  let centers = Array.from(
-    { length: k },
-    (_, i) => [...byLuma[Math.floor(((i + 0.5) / k) * byLuma.length)]] as Rgb,
-  );
+  let centers = Array.from({ length: k }, (_, i) => [...byLuma[Math.floor(((i + 0.5) / k) * byLuma.length)]] as Rgb);
 
   for (let round = 0; round < 8; round++) {
     const sums = centers.map(() => [0, 0, 0, 0]);
@@ -92,12 +89,7 @@ function measure(sample: ArtworkSample) {
   for (let y = 1; y < SAMPLE_SIZE - 1; y++) {
     for (let x = 1; x < SAMPLE_SIZE - 1; x++) {
       const i = y * SAMPLE_SIZE + x;
-      const [left, right, up, down] = [
-        gray[i - 1],
-        gray[i + 1],
-        gray[i - SAMPLE_SIZE],
-        gray[i + SAMPLE_SIZE],
-      ];
+      const [left, right, up, down] = [gray[i - 1], gray[i + 1], gray[i - SAMPLE_SIZE], gray[i + SAMPLE_SIZE]];
       gradient += Math.abs(right - left) + Math.abs(down - up);
       laplacian += Math.abs(4 * gray[i] - left - right - up - down);
       count += 1;
