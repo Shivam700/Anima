@@ -682,7 +682,10 @@ export default function CameraScreen() {
   }
   const thingLabel = (source: string) => (source ? propLabel(source) : 'Fire');
   const isThing = (thing: Thing) => !!(thing.fire || thing.name || thing.index);
-  const isMeant = (w: Worn, thing: Thing) => (thing.fire ? !w.source : w.source === propMeant(thing));
+  // "The mug" is also the blue one, or a picture of one.
+  const isSame = (source: string, meant?: string) =>
+    source === meant || (!!source && !!meant && isModel(meant) && modelBase(isModel(source) ? source : (modelFor(propLabel(source)) ?? '')) === modelBase(meant));
+  const isMeant = (w: Worn, thing: Thing) => (thing.fire ? !w.source : isSame(w.source, propMeant(thing)));
 
   // From its name; fire ('') has its own.
   const usualSize = (source: string, place: Place) => (source ? sizeFor(propLabel(source), place, isModel(source)) : 1);
@@ -1127,13 +1130,13 @@ export default function CameraScreen() {
     } else if (command.effect === 'prop') {
       // A named or numbered prop comes off wherever it is; "remove the prop" takes off both.
       const meant = propMeant(command);
-      const onFace = face === 'prop' && (!meant || faceProp?.source === meant);
-      const inHand = heldProp !== null && (!meant || heldProp === meant);
+      const onFace = face === 'prop' && (!meant || isSame(faceProp?.source ?? '', meant));
+      const inHand = heldProp !== null && (!meant || isSame(heldProp, meant));
       if (onFace) setFace('bare');
       if (inHand) void hold(null);
-      setWorn((list) => list.filter((w) => (meant ? w.source !== meant : !w.source)));
+      setWorn((list) => list.filter((w) => (meant ? !isSame(w.source, meant) : !w.source)));
       // "Remove the mask" with Shiv's mask on (and a prop called mask elsewhere): the face comes clear.
-      if (!onFace && !inHand && !(meant && worn.some((w) => w.source === meant)) && (face === 'shiv' || face === 'prop')) setFace('bare');
+      if (!onFace && !inHand && !(meant && worn.some((w) => isSame(w.source, meant))) && (face === 'shiv' || face === 'prop')) setFace('bare');
       setStatus(meant ? `${propLabel(meant)} off.` : 'Prop off.');
     } else {
       // "Remove the mask": whatever is on the face comes off, and the person's own face shows.
