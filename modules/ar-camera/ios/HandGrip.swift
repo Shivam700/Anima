@@ -494,6 +494,8 @@ final class HeldProp {
       var target = aside
       if grip.kind == .along || grip.kind == .middle { target = 0 }
       else if abs(handRight) + toward > 0.3 { target = max(least, min(.pi - least, atan2(toward, -handRight * seen))) }
+      // A mug never turns straight at the camera or away from it, in front of the hand: it stays on its side.
+      if grip.kind == .handle, target > 0.6, target < .pi - 0.6 { target = target + (aside > .pi / 2 ? 0.3 : -0.3) < .pi / 2 ? 0.6 : .pi - 0.6 }
       aside = ease(aside, target, 0.25)
       // Tipped a little, so its opening shows.
       let tip: Float = grip.kind == .tool ? 0.1 : grip.kind == .along ? 0.2 : 0.3
@@ -547,13 +549,30 @@ final class HeldProp {
         cover(p[.thumbIP]!, p[.thumbTip]!, 0.009)
       }
     }
-    if let mesh = Self.shape(bones, step: max(1, 0.003 * perMetre), person: hand.person, place: place) {
+    // The fingers go round a mug's handle, never through its side.
+    var person = hand.person
+    if let model, grip.kind == .handle, !carried {
+      let back = model.entity.orientation.inverse, scale = model.entity.scale.x, eye = back.act(camera.translation - model.entity.position) / scale
+      let real = hand.person
+      person = { v in Self.meetsMug(eye, back.act(place(v) - camera.translation) / scale) ? 0 : real?(v) ?? 1 }
+    }
+    if let mesh = Self.shape(bones, step: max(1, 0.003 * perMetre), person: person, place: place) {
       front.model = ModelComponent(mesh: mesh, materials: [OcclusionMaterial()])
     } else { front.model = nil }
     lastSeen = now
     front.isEnabled = true
     root.isEnabled = true
     return position
+  }
+
+  // Whether a line of sight goes through the mug's body (its size: scripts/props/build.py), in its own space.
+  private static func meetsMug(_ eye: SIMD3<Float>, _ way: SIMD3<Float>) -> Bool {
+    let radius: Float = 0.041, low: Float = -0.0475, high: Float = 0.0477
+    let x = eye.x + 0.062, a = way.x * way.x + way.z * way.z, b = x * way.x + eye.z * way.z, c = x * x + eye.z * eye.z - radius * radius
+    let root = b * b - a * c
+    guard root > 0, a > 1e-9 else { return false }
+    let y0 = eye.y + way.y * (-b - root.squareRoot()) / a, y1 = eye.y + way.y * (-b + root.squareRoot()) / a
+    return max(y0, y1) > low && min(y0, y1) < high
   }
 
   // A flat shape: everything within `half` of a bone that also shows the person. Cut out of a grid whose

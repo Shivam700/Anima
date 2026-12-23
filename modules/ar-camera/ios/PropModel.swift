@@ -32,6 +32,7 @@ struct PropModel {
     // In a holder: the file's own top may be turned.
     let entity = Entity()
     entity.addChild(copy)
+    bothSides(entity)
     if parts.count > 1, let color = color(parts[1]) { tint(entity, color, false) }
     let box = entity.visualBounds(relativeTo: nil)
     var grip = PropGrip.plain(aspect: 1)
@@ -43,6 +44,19 @@ struct PropModel {
     default: grip.kind = .tool
     }
     return PropModel(entity: entity, grip: grip, bottom: [box.center.x, box.min.y, box.center.z], middle: box.center, worn: name == "crown")
+  }
+
+  // The inside of a mug shows too: RealityKit leaves out what faces away.
+  private static func bothSides(_ entity: Entity) {
+    if let model = entity as? ModelEntity, var look = model.model {
+      look.materials = look.materials.map { (given: any RealityKit.Material) -> any RealityKit.Material in
+        guard var material = given as? PhysicallyBasedMaterial else { return given }
+        material.faceCulling = .none
+        return material
+      }
+      model.model = look
+    }
+    for child in entity.children { bothSides(child) }
   }
 
   private static func tint(_ entity: Entity, _ color: UIColor, _ inside: Bool) {

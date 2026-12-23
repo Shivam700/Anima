@@ -631,11 +631,11 @@ final class BodyPins {
     model.entity.position = spot - turned.act((fit.stands ? model.bottom : model.middle) * scale) - turned.act([0, fit.stands ? 0.012 : 0, 0])
     model.entity.isEnabled = true
     item.head.isEnabled = round && !onPlum && !rear && face != nil
-    if item.head.isEnabled, let face {
-      let at = face.transform * SIMD4<Float>(0, 0.01, -0.08, 1)
-      item.head.position = [at.x, at.y, at.z]
-      item.head.orientation = simd_quatf(face.transform)
-      item.head.scale = [0.074, 0.112, 0.092]
+    if item.head.isEnabled {
+      // Just inside the crown, so all of its far side is hidden.
+      item.head.position = model.entity.position - turned.act([0, 0.01, 0]) * scale
+      item.head.orientation = turned
+      item.head.scale = [0.084, 0.08, 0.084] * scale
     }
   }
 
