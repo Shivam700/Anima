@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/ui/themed-text';
-import type { MakeStep } from '@/features/props/make-spoken';
+import type { MakeStep } from '@/features/props/rules';
 
 type Step = MakeStep | 'designing';
 

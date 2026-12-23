@@ -1,7 +1,8 @@
 import type { FxEffect } from '../../modules/ar-camera';
 import { avatarIn, type AvatarCommand } from '@/features/avatar/avatar-words';
+import type { MakeCommand, PropCommand, Thing } from '@/features/props/commands';
 import { isKnownThing, restsOn } from '@/features/props/prop-size';
-import { isOnlyPlace, PLACE_UNFINISHED, placeNext, placesIn, type Place, type Placed } from '@/shared/places';
+import { isOnlyPlace, PLACE_UNFINISHED, placeNext, placesIn, type Place } from '@/shared/places';
 
 // Voice commands for Live FX. Two ways to give one:
 // - "Anima, …": anything after the wake word ("Anima, fireball", "Anima, action", "Anima, cut").
@@ -11,8 +12,6 @@ import { isOnlyPlace, PLACE_UNFINISHED, placeNext, placesIn, type Place, type Pl
 //   Every effect and every prop is taken off the same way: "remove / take off / get rid of …".
 //   Recognition
 //   often drops "Anima", and these phrases are clear enough on their own.
-// What is put somewhere: fire, or one of the user's props. Neither: "it", the last thing asked for.
-export type Thing = { fire?: boolean; color?: string; name?: string; index?: number };
 // The suit, the shirt and the gold fire character are still understood, so asking for one is answered
 // and never taken for something else, but there is nothing to put on.
 type Gone = 'suit' | 'shirt' | 'avatar';
@@ -44,40 +43,10 @@ export type VoiceCommand =
   | { kind: 'throw' }
   // "Take everything off": the person as they are.
   | { kind: 'clear' }
-  // A thing on parts of the body: "put fire on my left shoulder", "put the mug on my head".
-  // `unknown`: a part that can't be followed; `nearest`: one that can.
-  | ({
-      kind: 'pin';
-      places: Place[];
-      camera?: 'front' | 'back';
-      unnamed?: boolean;
-      unknown?: Placed['unknown'];
-    } & Thing)
-  // "Move it to my elbow"; `also`: "and my knee", there as well. `late`: only a place was said ("on my
-  // shoulder"), which means something just after asking for a thing.
-  | ({ kind: 'move'; places: Place[]; also?: boolean; late?: boolean; unknown?: Placed['unknown'] } & Thing)
-  // "Take it off", "take the fire off my head".
-  | ({ kind: 'unpin'; places?: Place[] } & Thing)
-  // "Swap it for the mug".
-  | ({ kind: 'swap' } & Thing)
-  // "Make it bigger": how many times bigger.
-  | ({ kind: 'size'; by: number; places?: Place[] } & Thing)
-  // "Make it blue": the fire.
-  | { kind: 'color'; color: string }
+  | PropCommand
   // "Call this my sword", "name prop 2 lucky cat".
   | { kind: 'name'; name: string; index?: number }
-  // "Give me a mug" with no such prop: a picture of it is made (this costs money), then it goes where
-  // asked. No `places`: in the hand. `swap`: in place of the last thing asked for. `sure`: checked that it was heard right.
-  | {
-      kind: 'make';
-      name: string;
-      places?: Place[];
-      onFace?: boolean;
-      swap?: boolean;
-      camera?: 'front' | 'back';
-      unknown?: Placed['unknown'];
-      sure?: boolean;
-    }
+  | MakeCommand
   // One of the person's paintings on the face, or the next avatar.
   | AvatarCommand
   // "Never mind": what is being made isn't wanted.

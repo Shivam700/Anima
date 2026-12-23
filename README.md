@@ -102,8 +102,8 @@ On a fresh clone, run `npx expo start` once before the type check. It creates `e
 ## Where things are
 
 - `src/app`: the routes only; the screens are in `src/screens`, the API routes in `src/app/api`
-- `src/features`: one folder for each feature (`props`, `avatar`); none uses another's code
-- `src/voice`: what the words mean
+- `src/features`: one folder for each feature (`props`, `avatar`, `wearables`); none uses another's code
+- `src/voice`: what the words mean; `src/scene`: what is on the person
 - `src/shared`, `src/ui`: what several features use, and the shared buttons and texts
 - `src/server`: for the API routes only
 - `scripts/plum`: makes Plum, the furry head worn by voice ("give me an avatar", "take off the avatar")
