@@ -557,6 +557,11 @@ export default function CameraScreen() {
   useEffect(() => {
     if (__DEV__ && fxPins) console.log(`[camera fx] pins ${fxPins}`);
   }, [fxPins]);
+  // Development: how fast it runs with Plum or anything worn on, every time it is measured (2 s).
+  const dressed = [plumOn && 'plum', ...worn.map((w) => w.place)].filter(Boolean).join(' ');
+  useEffect(() => {
+    if (__DEV__ && dressed && stats) console.log(`[camera speed] ${dressed}: fps=${Math.round(stats.fps)} longest=${Math.round(stats.longestMs ?? 0)}ms plum=${stats.plum ?? ''}`);
+  }, [dressed, stats]);
   // Which one to bring into the picture, when nothing else is being said.
   const unseen = fxPins.match(/(\w+):unseen/)?.[1];
   const hint = unseen && worn.some((w) => w.place === unseen) ? `Move back a little: I can’t see your ${placeLabel(unseen)}.` : '';

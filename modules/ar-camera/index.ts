@@ -59,6 +59,8 @@ export type FxEffect = 'plum' | 'mask' | 'fireball' | 'headfire' | 'art' | 'shir
 export type BodyPin = { id: string; place: string; thing: string; colors: string; size: number };
 export type FxStats = {
   fps: number;
+  // The longest wait between two frames, milliseconds.
+  longestMs?: number;
   handsPerSecond: number;
   faceFrames: number;
   visionMs: number;

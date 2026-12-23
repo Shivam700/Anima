@@ -150,6 +150,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   private var _suit: BodySuit?
   private let suitLock = NSLock()
   private var statsTimer: Timer?
+  private var longestFrame = 0.0  // seconds, since the last stats: a stutter the average hides
 
   private let arView = ARView(frame: .zero, cameraMode: .ar, automaticallyConfigureSession: false)
   var model = "plane"
@@ -194,6 +195,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     arView.addGestureRecognizer(tap)
 
     updates = arView.scene.subscribe(to: SceneEvents.Update.self) { [weak self] event in
+      self?.longestFrame = max(self?.longestFrame ?? 0, event.deltaTime)
       self?.fly(by: Float(event.deltaTime))
       self?.fx?.tick()
       self?.outgoing?.tick()
@@ -298,15 +300,26 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     }
   }
 
+  // Plum's fur is many see-through layers over most of the picture. At 2 pixels a point rather than 3
+  // it costs less than half, and recordings, 720 wide, are no softer.
+  private func drawLighter(_ on: Bool) {
+    let sharp = window?.screen.scale ?? UIScreen.main.scale
+    let scale = on ? min(2, sharp) : sharp
+    if arView.contentScaleFactor != scale { arView.contentScaleFactor = scale }
+  }
+
   // Plum's head follows ARKit's face, which only the front camera has.
   private func updatePlum() {
     if rear {
       plum?.remove()
       plum = nil
+      drawLighter(false)
       return
     }
     if plum == nil { plum = PlumHead(arView: arView) }
-    plum?.show(effects.contains("plum"))
+    let on = effects.contains("plum")
+    plum?.show(on)
+    drawLighter(on)
   }
 
   // Not made until something is worn. The world AR camera has none.
@@ -415,6 +428,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     avatar = nil
     plum?.remove()
     plum = nil
+    drawLighter(false)
     configKind = ""
     suit = nil
     statsTimer?.invalidate()
@@ -434,6 +448,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       last = now
       self.onFxStats([
         "fps": Double(fx.frames) / span,
+        "longestMs": self.longestFrame * 1000,
         "handsPerSecond": Double(fx.hands) / span,
         "art": fx.artStatus,
         "prop": fx.propStatus,
@@ -451,6 +466,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
         "plum": self.plum?.status ?? "",
       ])
       fx.resetCounts()
+      self.longestFrame = 0
       self.suit?.resetCounts()
     }
   }
