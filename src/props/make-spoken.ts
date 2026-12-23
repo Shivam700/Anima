@@ -46,14 +46,15 @@ function saveInTurn(picture: string, name: string) {
 
 // The words may have been heard wrong ("coffee mark"): what was most likely asked for ("coffee mug"), or
 // null when it makes no sense. A tenth of a cent. When it can't be asked, the words stand.
-export async function meantBy(name: string): Promise<string | null> {
+// `where`: the part of the body it is wanted on ("a crowd" on the head is a crown).
+export async function meantBy(name: string, where?: string): Promise<string | null> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), 6000);
   try {
     const response = await fetch(`${API}/api/generate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt: name, kind: 'props', check: true }),
+      body: JSON.stringify({ prompt: name, kind: 'props', check: true, where }),
       signal: stop.signal,
     });
     const result = (await response.json()) as { meant?: string | null };

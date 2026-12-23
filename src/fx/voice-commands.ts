@@ -62,7 +62,8 @@ export function hasWake(text: string) {
   return new RegExp(WAKE.source, 'i').test(text);
 }
 const VERB = /\b(put|set|place|stick(?= (?:an?|the|my|it|that|this|some|fire|flames?|on (?:an?|the|my|some))\b)|add|give|get(?= me\b)|bring(?= me\b)|wear|show|make|take|hold|grab|switch|flip|use|turn on|switch on|remove|take off|turn off|switch off|hide|get rid of|turn|change|dress|paint|cover|throw|launch|hurl|toss|clear|extinguish|blow out|stop(?= (?:the |that |this |my )?(?:fire|flame))|move|swap|replace|light(?= (?:my|it|the|his|her|their|an?|up)\b)|shrink|grow|call|name|rename)\b/gi;
-const OFF_VERB = /\b(remove|take off|turn off|switch off|hide|get rid of|clear|extinguish|blow out|stop the)\b|\btake\b.*\boff\b|\bput\b.*\bout\b/;
+// ("Take of the fire" is how "off" is often written down.)
+const OFF_VERB = /\btake of (?:the|my|this|that|it)\b|\b(remove|take off|turn off|switch off|hide|get rid of|clear|extinguish|blow out|stop the)\b|\btake\b.*\boff\b|\bput\b.*\bout\b/;
 const EVERYTHING = /\b(everything|it all|all of (it|them|this|that))\b/;
 
 // A verb's word that names a thing instead: "a red light", "the cover", "a hockey stick".
@@ -137,7 +138,7 @@ export function whoIn(phrase: string): 'front' | 'back' | undefined {
 const FILL = new Set(('a an the my me i you can could please give hold put place stick take get rid grab show want use wear ' +
   'on in at to of it its this that his her their them him with and now hey anima honey okay ok so just ' +
   'hand hands face head forehead one some make made turn create start stop let lets want need would like ' +
-  'is be do does are was am for up out there here yes yeah no not').split(' '));
+  'is be do does are was am for up out there here yes yeah no not today tonight').split(' '));
 const BUILT_IN = new Set('fire mask ball art arts artwork suit body clothes shirt prop props camera action cut off remove'.split(' '));
 const word = (w: string) => (/^(flam(e|es|ing)|fier[yi]|fire|fire ?balls?|burning|blaz(e|ing))$/.test(w) ? 'fire' : w);
 const wordsOf = (t: string) =>
@@ -156,7 +157,9 @@ function closestProp(phrase: string, names: string[]) {
     const own = new Set(wordsOf(name).filter((w) => !FILL.has(w) || w === 'head'));
     // "handbag" fits "bag", "swords" fits "sword": one word inside the other counts.
     const fits = (w: string) => own.has(w) || [...own].some((o) => o.length >= 3 && w.length >= 3 && (w.includes(o) || o.includes(w)));
-    const score = said.filter((w) => fits(w) && (!BUILT_IN.has(w) || described)).length;
+    const shared = said.filter((w) => fits(w) && (!BUILT_IN.has(w) || described));
+    // "A red fireball" is not the red mug: a color alone picks a prop only when nothing else was said.
+    const score = shared.every((w) => FIRE_COLOR.test(w)) && said.includes('fire') ? 0 : shared.length;
     if (score > 0 && score >= bestScore) { best = name; bestScore = score; }
   });
   return best;

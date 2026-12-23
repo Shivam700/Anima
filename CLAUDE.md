@@ -68,7 +68,9 @@ the Camera tab's top left.
   - **Recording:** `ArRecorder.swift` uses AVAssetWriter on RealityKit's post-process frames, so
     on-screen UI (tooltips, buttons) is never in the video.
   - **Voice:** `SpeechListener.swift` uses SFSpeechRecognizer. MediaPipe's face landmarker
-    covers the rear camera.
+    covers the rear camera. What the phrase list (`src/fx/voice-commands.ts`) doesn't know goes to
+    Apple's on-device language model (`Understand.swift`, asked by `src/fx/understand.ts`; iOS 26 and
+    Apple Intelligence). Tests that run on a Mac: `scripts/voice-test`.
   - The JS side is `src/fx/fx-scene.ios.tsx` (`useFxScene`).
 - **AI services**, called from the API routes:
   - **Replicate:** Google **Nano Banana** cuts a photographed prop out onto black
