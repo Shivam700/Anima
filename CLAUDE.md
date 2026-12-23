@@ -45,6 +45,10 @@ the Camera tab's top left.
   - **Plum's head:** `PlumHead.swift` wears `assets/plum-head.usdz` (made by `scripts/plum/build.py`)
     over the person's head and moves its mouth, eyes and ears with ARKit's face. Say "give me an
     avatar" or "Plum".
+  - **Any other character:** "give me a fox avatar" is the same head with other ears (`head-<ears>.usdz`),
+    colors and markings, painted on the phone from a `Look` (`src/fx/characters.ts` has the common animals;
+    `/api/character` asks an AI model on fal for the rest). Famous characters are never copied: an original
+    one in the same spirit is worn, and the screen says so.
   - **Faces worn on the face:** `FaceHandFx.swift` maps a picture onto the live ARKit face mesh,
     with its eyes lined up to the real eyes. This is Shiv's fire-mask technique, also used for
     props worn as masks. `ArtMask.swift` cuts the picture out and finds its eyes with Vision.
@@ -58,7 +62,12 @@ the Camera tab's top left.
     never add a feature for a single part of the body.
   - **Props in the hand:** `HandGrip.swift` holds a prop's picture in the grip (by the handle, the loops,
     the hilt: `holdFor` in `src/fx/prop-size.ts`), turned with the hand, the fingers in front of it.
-    Used for the raised hand and for a named hand.
+    Used for the raised hand and for a named hand. The fingers' shape is cut to the person's own outline
+    (Vision's person picture), so it never hides anything beside them.
+  - **3D props that come with the app:** a mug, knife, scissors, sword and crown, made free in Blender by
+    `scripts/props/build.py` and shown by `PropModel.swift` as `model:mug` (`#tint=2563D9` for a color).
+    `modelFor` in `src/fx/prop-size.ts` says which names they answer to; other things are drawn as below.
+    To add one: `build.py`, `MODELS` there, a picture in `assets/images/props`, `model-tiles.tsx`.
   - **Props made by voice:** "give me a mug" with no such prop: `src/props/make-spoken.ts` draws it
     (fal, under a cent), cuts it out on the phone and saves it by name. Never start one before the
     words have settled (`waitFor`). Its size goes by its name (`src/fx/prop-size.ts`).

@@ -75,13 +75,19 @@ final class BodyPins {
     let card = ModelEntity()
     // In a hand: the same picture in the grip, and where the hand was when it was last placed.
     let held = HeldProp()
+    var model: PropModel?  // a 3D one, for the other parts of the body
     var heldFrom: SIMD3<Float>?
     var heldSeen: TimeInterval = 0
     var inHand: Bool { fire == nil && (pin.place == "hand" || pin.place.hasSuffix("Hand")) }
     var aspect: Float = 0  // of the picture, 0 until it is ready
     var failed = false
     var at: SIMD3<Float>?
-    init(_ pin: Pin) { self.pin = pin }
+    // The person's head, which hides the far side of a crown.
+    let head = ModelEntity(mesh: .generateSphere(radius: 1), materials: [OcclusionMaterial()])
+    init(_ pin: Pin) {
+      self.pin = pin
+      head.isEnabled = false
+    }
   }
 
   private weak var arView: ARView?
@@ -100,6 +106,10 @@ final class BodyPins {
     r.maximumHandCount = 2
     return r
   }()
+
+  private let personRequest = PersonMask.request()
+  // How far the top of each hand is above the middle of its palm, metres: fire stands there.
+  private var tops: [String: Float] = [:]
 
   init(arView: ARView, rear: Bool) {
     self.arView = arView
@@ -127,6 +137,17 @@ final class BodyPins {
         item.anchor.addChild(item.card)
         item.anchor.addChild(item.held.root)
         arView.scene.addAnchor(item.anchor)
+        if PropModel.isModel(pin.thing) {
+          item.model = PropModel.make(pin.thing)
+          item.failed = item.model == nil || !item.held.load(model: pin.thing)
+          if let model = item.model {
+            model.entity.isEnabled = false
+            item.anchor.addChild(model.entity)
+            item.anchor.addChild(item.head)
+            item.aspect = 1
+          }
+          return item
+        }
         FaceHandFx.loadArtMaterial(pin.thing, eyeHoles: false, lift: true) { [weak item] result in
           guard let item else { return }
           guard case .success(let (art, material)) = result else { item.failed = true; return }
@@ -254,11 +275,14 @@ final class BodyPins {
     // The view shows the camera's own picture flipped: then Vision's sides are the other way round here.
     let flipped = display.a * display.d - display.b * display.c < 0
     let bodyRequest = self.bodyRequest, handRequest = self.handRequest
+    let personRequest = items.contains { $0.inHand } ? self.personRequest : nil
     let faceDepth = face.flatMap { CACurrentMediaTime() - $0.seen < 1 ? Self.depth(of: Self.position($0.transform), from: frame.camera) : nil }
 
     queue.async { [weak self] in
-      let requests: [VNRequest] = (wantBody ? [bodyRequest] : []) + (wantHands ? [handRequest] : [])
+      var requests: [VNRequest] = (wantBody ? [bodyRequest] : []) + (wantHands ? [handRequest] : [])
+      if let personRequest { requests.append(personRequest) }
       try? VNImageRequestHandler(cvPixelBuffer: buffer, orientation: turn).perform(requests)
+      let person = personRequest.flatMap { PersonMask($0) }?.onScreen(display: display, size: size, turn: turn)
       // In pixels of the camera's own picture, from its bottom left.
       func pixels(_ p: CGPoint) -> SIMD2<Float> {
         let q = FaceHandFx.unturn(p, turn)
@@ -291,7 +315,7 @@ final class BodyPins {
         // Three knuckles in a row are two thirds of that at least.
         if perMetre == 0 { perMetre = simd_distance(knuckles[0], knuckles[knuckles.count - 1]) / 0.04 }
         let middleOfPalm = palm.reduce(.zero, +) / Float(palm.count)
-        let seen = HandSeen(points, looksRight: hand.chirality == .right, flipped: flipped) { p in
+        let seen = HandSeen(points, looksRight: hand.chirality == .right, flipped: flipped, person: person) { p in
           let q = FaceHandFx.unturn(p, turn)
           let n = CGPoint(x: q.x, y: 1 - q.y).applying(display)
           return CGPoint(x: n.x * size.width, y: n.y * size.height)
@@ -414,7 +438,17 @@ final class BodyPins {
     let used = sides(of: hands.map(\.left), at: palms, now)
     for (hand, isLeft) in zip(hands, used) {
       let side = isLeft ? "left" : "right"
-      if let at = world(hand.palm, hand.depth - 0.03) { found(side + "Hand", at) }
+      if let at = world(hand.palm, hand.depth - 0.03) {
+        found(side + "Hand", at)
+        // Screen points to metres, at the hand.
+        if let above = arView.project(at + [0, 0.05, 0]), let here = arView.project(at) {
+          let points = Float(hypot(above.x - here.x, above.y - here.y))
+          let sky = FaceHandFx.sky(in: arView)
+          let top = points > 1 ? HandSeen.top(hand.seen.points, sky: [Float(sky.x), Float(sky.y)]) * 0.05 / points : 0
+          tops[side + "Hand"] = (tops[side + "Hand"] ?? top) * 0.6 + top * 0.4
+          tops["hand"] = tops[side + "Hand"]
+        }
+      }
       if let at = world(hand.wrist, hand.depth) { found(side + "Wrist", at) }
     }
     // Pictures in a hand sit in its grip.
@@ -546,10 +580,12 @@ final class BodyPins {
         if let fire = item.fire {
           let scale = fit.fire * item.pin.size
           // Standing on it, or its middle there.
-          let lift = fit.stands ? Fireball.radius * scale * 0.9 : 0
+          let lift = fit.stands ? Fireball.radius * scale * (item.pin.place.lowercased().hasSuffix("hand") ? 1.15 : 0.9) + (tops[item.pin.place] ?? 0) : 0
           fire.hold(at: spot.at + [0, lift, 0], scale: scale)
         } else if item.inHand {
           item.card.isEnabled = false
+          item.model?.entity.isEnabled = false
+          item.head.isEnabled = false
           // While only the arm is seen, it goes along with that.
           if let from = item.heldFrom {
             if now - item.heldSeen > 0.12 { item.held.root.position = spot.at - from }
@@ -563,6 +599,8 @@ final class BodyPins {
         item.fire?.lost()
         item.card.isEnabled = false
         item.held.root.isEnabled = false
+        item.model?.entity.isEnabled = false
+        item.head.isEnabled = false
       }
       item.fire?.tick(seconds)
     }
@@ -574,8 +612,36 @@ final class BodyPins {
     }
   }
 
+  // A 3D prop: standing where things stand, round the head for a crown, else its middle there.
+  private func stand(_ item: Item, _ model: PropModel, _ fit: Fit, at spot: SIMD3<Float>, _ arView: ARView) {
+    let scale = item.pin.size * (onPlum && fit.ofFace ? 1.35 : 1)
+    let toCamera = simd_normalize(arView.cameraTransform.translation - spot)
+    let turned: simd_quatf
+    let round = model.worn && item.pin.place == "head"
+    if fit.ofFace, !rear, let face {
+      // With the head; what isn't worn round it is turned a little, so it doesn't look flat.
+      turned = simd_quatf(face.transform) * simd_quatf(angle: round ? -0.12 : 0.35, axis: round ? [1, 0, 0] : [0, 1, 0])
+    } else {
+      let across = simd_normalize(simd_cross(SIMD3<Float>(0, 1, 0), toCamera))
+      turned = simd_quatf(simd_float3x3(columns: (across, [0, 1, 0], simd_cross(across, [0, 1, 0])))) * simd_quatf(angle: 0.35, axis: [0, 1, 0])
+    }
+    model.entity.orientation = turned
+    model.entity.scale = SIMD3(repeating: scale)
+    // Pushed down onto the hair a little.
+    model.entity.position = spot - turned.act((fit.stands ? model.bottom : model.middle) * scale) - turned.act([0, fit.stands ? 0.012 : 0, 0])
+    model.entity.isEnabled = true
+    item.head.isEnabled = round && !onPlum && !rear && face != nil
+    if item.head.isEnabled, let face {
+      let at = face.transform * SIMD4<Float>(0, 0.01, -0.08, 1)
+      item.head.position = [at.x, at.y, at.z]
+      item.head.orientation = simd_quatf(face.transform)
+      item.head.scale = [0.074, 0.112, 0.092]
+    }
+  }
+
   // The picture faces the camera: upright, or leaning with the head for the parts of the face.
   private func show(_ item: Item, _ fit: Fit, at spot: SIMD3<Float>, _ arView: ARView) {
+    if let model = item.model { return stand(item, model, fit, at: spot, arView) }
     let long = fit.card * item.pin.size
     let width = item.aspect > 1 ? long / item.aspect : long, height = width * item.aspect
     let toCamera = simd_normalize(arView.cameraTransform.translation - spot)

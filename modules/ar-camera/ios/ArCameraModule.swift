@@ -114,6 +114,11 @@ public class ArCameraModule: Module {
         view.pins = pins
       }
 
+      // Which character the "plum" effect is: JSON {ears, eyes, horns, and hex colors}; empty = Plum.
+      Prop("look") { (view: ArCameraView, look: String) in
+        view.look = look
+      }
+
       // How big what is in the hand is, 1 = as usual.
       Prop("handSize") { (view: ArCameraView, handSize: Double) in
         view.handSize = Float(handSize)

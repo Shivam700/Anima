@@ -2,9 +2,14 @@
 
     pip install numpy scipy pillow scikit-image fast_simplification xatlas usd-core
     python build.py <out folder> [head] [body]
+    python build.py <out folder> heads      # the other characters' heads, by their ears
 
 The app wears the head: copy <out folder>/plum-head.usdz to modules/ar-camera/ios/assets, and
 <out folder>/head-hair.png beside it as plum-hair.png. They belong together: copy both.
+
+The other heads have no colors of their own: beside each head-<ears>.usdz go four pictures of where each
+layer of color is (shape.py's LAYERS, three to a picture), which the app colors itself. They share Plum's
+picture of hair and `fur-shade.jpg`. Copy what is in `heads` to modules/ar-camera/ios/assets.
 
 Fur is drawn as SHELLS copies of the skin, each a little further out. All of them wear the same
 picture of hair heights, and each cuts away the hairs shorter than its own height, so no special
@@ -29,12 +34,22 @@ TEXTURE = 2048
 rng = np.random.default_rng(7)
 
 # --- Skeleton: name, parent, pivot (cm). No joint is turned at rest. ------------------------------
+def ear_joints(ears):
+    """Where an ear turns and where its tip does: pivots for one ear."""
+    if ears == 'leaf':
+        return (10, 9, -1.5), (17.5, 13.5, -1.5)
+    E = S.EARS[ears]
+    if E is None:
+        return (10, 10, 0), (12, 14, 0)
+    return tuple(map(float, E.at(1.0))), tuple(map(float, E.at(E.outer[0][0])))
+
+
 HEAD_JOINTS = [
     ('head', None, (0, -11, -2)),
     ('jaw', 'head', (0, -5.5, 1)),
     ('smileL', 'head', (4.9, -6.3, 13)), ('smileR', 'head', (-4.9, -6.3, 13)),
     ('browL', 'head', (6, 6, 10)), ('browR', 'head', (-6, 6, 10)),
-    ('earL', 'head', (10, 9, -1.5)), ('earTipL', 'earL', (17.5, 13.5, -1.5)),
+    ('earL', 'head', ear_joints('leaf')[0]), ('earTipL', 'earL', ear_joints('leaf')[1]),
     ('earR', 'head', (-10, 9, -1.5)), ('earTipR', 'earR', (-17.5, 13.5, -1.5)),
     ('eyeL', 'head', tuple(S.EYE)), ('eyeR', 'head', tuple(S.EYE * [-1, 1, 1])),
     ('lidL', 'head', tuple(S.EYE)), ('lidR', 'head', tuple(S.EYE * [-1, 1, 1])),
@@ -82,7 +97,7 @@ def ball(center, radii, seg=40, rings=24, keep=None):
     return (d * radii + center).astype(np.float32), n.astype(np.float32), t.astype(np.uint32), d
 
 
-def paint(uv, tris, pos, nrm, color, size):
+def paint(uv, tris, pos, nrm, color, size, depth=3):
     """Colors every texel from the 3D point it lies on."""
     P = np.zeros((size, size, 3), np.float32)
     N = np.zeros((size, size, 3), np.float32)
@@ -103,7 +118,7 @@ def paint(uv, tris, pos, nrm, color, size):
         P[Y[m], X[m]] = w[m] @ pos[t]
         N[Y[m], X[m]] = w[m] @ nrm[t]
         on[Y[m], X[m]] = True
-    out = np.zeros((size, size, 3), np.float32)
+    out = np.zeros((size, size, depth), np.float32)
     n = N[on]
     out[on] = color(P[on], n / np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-6))
     near = distance_transform_edt(~on, return_distances=False, return_indices=True)
@@ -147,7 +162,7 @@ def head_weights(p):
     corner = 0.85 * np.exp(-(((x - 4.9) / 2.4) ** 2 + ((y + 6.3) / 2.2) ** 2)) * (z > 5)
     brow = 0.9 * np.exp(-(((x - 6) / 3.2) ** 2 + ((y - 6.4) / 2.4) ** 2)) * (z > 3)
     on_ear, out, _ = S.ear_parts(p)
-    tip = S.smoothstep(6, 13, out)
+    tip = S.smoothstep(6, 13, out) if S.KIND == 'leaf' else S.smoothstep(4, S.EARS[S.KIND].outer[0][0] + 4, out) if S.EARS[S.KIND] else 0 * out
     for side, s in (('L', p[:, 0] >= 0), ('R', p[:, 0] < 0)):
         w['smile' + side] = corner * s
         w['brow' + side] = brow * s
@@ -184,8 +199,9 @@ def top4(weights, names):
 
 # --- Parts -------------------------------------------------------------------------------------------
 
-def furry(name, meshes, color, out):
-    """meshes: (positions, normals, triangles, fur length, lie, weights). One part with all its shells."""
+def furry(name, meshes, color, out, layers=False):
+    """`layers`: `color` gives the weights of shape.py's LAYERS, saved for the app to color.
+    meshes: (positions, normals, triangles, fur length, lie, weights). One part with all its shells."""
     pos, nrm, tri, length, lie, weights, base = [], [], [], [], [], [], 0
     for p, n, t, l, d, w in meshes:
         pos.append(p); nrm.append(n); tri.append(t + base); length.append(l); lie.append(d); weights.append(w)
@@ -208,10 +224,21 @@ def furry(name, meshes, color, out):
     print(name, len(pos), 'points', len(tri), 'triangles', atlas.chart_count, 'charts')
 
     height, tint = hairs(TEXTURE)
-    picture = paint(uv, tri, pos, nrm, color, TEXTURE)
-    picture = picture * (0.86 + 0.26 * tint[..., None])
-    Image.fromarray((picture.clip(0, 1) * 255).astype(np.uint8)).save(out / f'{name}-color.jpg', quality=90)
-    Image.fromarray((height * 255).astype(np.uint8)).save(out / f'{name}-hair.png')
+    if layers:
+        half = TEXTURE // 2
+        w = paint(uv, tri, pos, nrm, color, half, len(S.LAYERS))
+        for i in range(0, len(S.LAYERS), 3):
+            Image.fromarray((w[..., i:i + 3].clip(0, 1) * 255).astype(np.uint8)).save(out / f'{S.KIND}-layers-{i // 3}.jpg', quality=88, subsampling=0)
+        shade = Image.fromarray((tint * 255).astype(np.uint8)).resize((half, half), Image.BOX)
+        shade.save(out / 'fur-shade.jpg', quality=88)
+        # Only so that the model has pictures: the app puts its own in.
+        Image.new('RGB', (8, 8), (200, 200, 200)).save(out / f'{name}-color.jpg')
+        Image.new('L', (8, 8), 255).save(out / f'{name}-hair.png')
+    else:
+        picture = paint(uv, tri, pos, nrm, color, TEXTURE)
+        picture = picture * (0.86 + 0.26 * tint[..., None])
+        Image.fromarray((picture.clip(0, 1) * 255).astype(np.uint8)).save(out / f'{name}-color.jpg', quality=90)
+        Image.fromarray((height * 255).astype(np.uint8)).save(out / f'{name}-hair.png')
 
     side = lie - (lie * nrm).sum(-1, keepdims=True) * nrm
     side /= np.maximum(np.linalg.norm(side, axis=-1, keepdims=True), 0.35)
@@ -246,12 +273,17 @@ def solid(name, pieces, skeleton):
                 uv=np.concatenate(U), tri=T, ji=ji, jw=jw)
 
 
-def eye_picture(size=512):
+# The top and bottom of the iris.
+IRIS = {'amber': ('3a1c78', 'ff9d4d'), 'brown': ('2a1208', 'a8622c'), 'blue': ('10306e', '5cc8ff'), 'green': ('0c3b2a', '8be05a'), 'red': ('4a0612', 'ff5a3c')}
+
+
+def eye_picture(size=512, iris='amber'):
+    top, bottom = IRIS[iris]
     y, x = np.mgrid[0:size, 0:size].astype(np.float32) / size * 2 - 1
     r = np.hypot(x, y)
     a = np.arctan2(y, x)
     c = np.ones((size, size, 3), np.float32) * S.srgb('fffaf5')
-    iris = S.mix(np.broadcast_to(S.srgb('3a1c78'), c.shape), np.broadcast_to(S.srgb('ff9d4d'), c.shape), S.smoothstep(0.15, -0.75, y))
+    iris = S.mix(np.broadcast_to(S.srgb(top), c.shape), np.broadcast_to(S.srgb(bottom), c.shape), S.smoothstep(0.15, -0.75, y))
     iris *= (0.92 + 0.08 * np.sin(a * 46) * S.smoothstep(0.4, 0.7, r))[..., None]
     iris = S.mix(iris, np.broadcast_to(S.srgb('1c0c3a'), c.shape), S.smoothstep(0.76, 0.9, r))
     c = S.mix(c, iris, S.smoothstep(0.93, 0.91, r))
@@ -268,8 +300,9 @@ def swatch(color):
 LID_REST = np.radians(140)  # which way the open lid's dome points, up from straight ahead
 
 
-def head_parts(out):
-    p, t = surface(S.head, (-32, -17, -17), (32, 29, 19), 0.3, 6500)
+def head_parts(out, layers=False):
+    """`layers`: a head to be colored by the app, its horns on their own so they can be left out."""
+    p, t = surface(S.head, (-32, -17, -17), (32, 40 if S.KIND == 'long' else 29, 19), 0.3, 6500)
     n = S.gradient(S.head, p)
     length, lie = S.head_fur(p, n)
     pieces = [(p, n, t, length, lie, head_weights(p))]
@@ -292,7 +325,7 @@ def head_parts(out):
         eyes.append((ep, en, et, np.stack([dx, d[:, 1]], -1) / 1.5 + 0.5, 'eye' + side))
 
     def color(p, n):
-        c = S.head_color(p, n)
+        w = S.head_layers(p, n)
         q = S.mirror(p)
         away = q - S.EYE
         far = np.linalg.norm(away, axis=-1)
@@ -300,8 +333,10 @@ def head_parts(out):
         lid = (np.abs(far - S.EYE_R - 0.22) < 0.06) & ((n * np.where(p[:, :1] < 0, [[-1, 1, 1]], [[1, 1, 1]]) * away).sum(-1) > 0.97 * far)
         pole = np.array([0, np.sin(LID_REST), np.cos(LID_REST)])
         lash = S.smoothstep(0.13, 0.08, (q - S.EYE) @ pole / S.EYE_R)
-        c = np.where(lid[:, None], S.mix(np.broadcast_to(S.FUR, c.shape), S.DEEP, np.full(len(c), 0.25)), c)
-        return S.mix(c, S.srgb('24123f'), lash * lid)
+        w[lid] = 0
+        w[lid, S.LAYERS.index('crown')] = 0.25
+        w[:, S.LAYERS.index('dark')] += lash * lid
+        return w if layers else S.dress(w, S.PLUM)
 
     trims = []
     np_, nn, nt, nd = ball(S.NOSE, [1.75, 1.15, 1.0], 32, 20)
@@ -309,13 +344,15 @@ def head_parts(out):
     trims.append((np_, nn, nt, np.tile([0.125, 0.5], (len(np_), 1)), 'head'))
     tp, tn, tt, _ = ball([0, -9.7, 10.2], [2.8, 0.8, 3.5], 28, 16)
     trims.append((tp, tn, tt, np.tile([0.375, 0.5], (len(tp), 1)), 'jaw'))
+    horns = []
     for s in (1, -1):
         hp, hn, ht, hd = ball([0, 0, 0], [1.25, 2.6, 1.25], 24, 24)
         up = hd[:, 1]
         hp[:, 0] += s * 0.5 * np.maximum(up, 0) ** 2 * 1.6
         hp += np.array([s * 5.0, 15.4, 3.4])
-        trims.append((hp, hn, ht, np.stack([np.full(len(hp), 0.75), 0.5 - 0.45 * up], -1), 'head'))
-    return [furry('head', pieces, color, out), solid('eyes', eyes, 'head'), solid('trim', trims, 'head')]
+        (horns if layers else trims).append((hp, hn, ht, np.stack([np.full(len(hp), 0.75), 0.5 - 0.45 * up], -1), 'head'))
+    parts = [furry('head', pieces, color, out, layers), solid('eyes', eyes, 'head'), solid('trim', trims, 'head')]
+    return parts + ([solid('horns', horns, 'head')] if layers else [])
 
 
 def body_parts(out):
@@ -436,6 +473,8 @@ def write_usdz(parts, joints, path, textures):
                 m = material(label, 'eyes-color.png', 0.08)
             elif p['name'] == 'trim':
                 m = material(label, 'trim-color.png', 0.3)
+            elif p['name'] == 'horns':
+                m = material(label, 'trim-color.png', 0.45)  # the app knows them by this
             else:
                 m = material(label, f"{p['name']}-color.jpg", 1.0, f"{p['name']}-hair.png" if i else None, max(0.06, g['h'] * 0.98))
             faces = np.arange(first + g['start'] // 3, first + (g['start'] + g['count']) // 3, dtype=np.int32)
@@ -459,3 +498,23 @@ if __name__ == '__main__':
         write_usdz(parts, HEAD_JOINTS, out / 'plum-head.usdz', ['head-color.jpg', 'head-hair.png', 'eyes-color.png', 'trim-color.png'])
     if 'body' in which:
         write_json(body_parts(out), BODY_JOINTS, out / 'body.json')
+    if 'heads' in which:
+        heads = out / 'heads'
+        heads.mkdir(exist_ok=True)
+        for name in IRIS:
+            eye_picture(256, name).save(heads / f'eyes-{name}.png')
+        for ears in (which[which.index('heads') + 1:] or [k for k in S.EARS if k != 'leaf']):
+            S.KIND = ears
+            rng = np.random.default_rng(7)  # the same hairs as Plum's
+            work = out / ears
+            work.mkdir(exist_ok=True)
+            for name in ('eyes-color.png', 'trim-color.png'):
+                (work / name).write_bytes((out / name).read_bytes())
+            root, tip = ear_joints(ears)
+            at = {'earL': root, 'earTipL': tip, 'earR': (-root[0], *root[1:]), 'earTipR': (-tip[0], *tip[1:])}
+            joints = [(n, q, at.get(n, c)) for n, q, c in HEAD_JOINTS]
+            parts = head_parts(work, layers=True)
+            write_json(parts, joints, work / 'head.json')
+            write_usdz(parts, joints, work / f'head-{ears}.usdz', ['head-color.jpg', 'head-hair.png', 'eyes-color.png', 'trim-color.png'])
+            for file in [work / f'head-{ears}.usdz', work / 'fur-shade.jpg', *work.glob('*-layers-*.jpg')]:
+                (heads / file.name).write_bytes(file.read_bytes())

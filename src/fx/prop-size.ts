@@ -48,7 +48,41 @@ export function holdFor(name: string): string {
   return CREATURE.test(said.split(/\s+/).at(-1) ?? '') ? 'tray' : 'auto';
 }
 
-export function sizeFor(name: string, place: Place): number {
+// Without its color.
+export const modelBase = (thing: string) => thing.split('#')[0];
+
+// The 3D props that come with the app (modules/ar-camera/ios/PropModel.swift), by the names they go by.
+// A plain one, or one in a colour: a "dragon mug" is still drawn.
+export const MODELS = ['mug', 'knife', 'scissors', 'sword', 'crown'] as const;
+const MODEL_WORDS: Record<(typeof MODELS)[number], RegExp> = {
+  mug: /^(mug|coffee|tea ?cup|cup|(coffee|tea) (mug|cup)|(cup|mug) of (coffee|tea))$/,
+  knife: /^((kitchen|chef'?s?|chefs|cooking) )?knife$/,
+  scissors: /^((pair of|kitchen) )?scissors?$/,
+  sword: /^((knight'?s?|knights|steel|metal) )?sword$/,
+  crown: /^((king'?s?|queen'?s?|kings|queens|royal|gold|golden) )?crown$/,
+};
+const TINTS: Record<string, string> = {
+  red: 'C8202B', orange: 'F07818', yellow: 'F2C230', green: '2F9E4F', blue: '2563D9', purple: '7A3CC8', pink: 'EE6FA8',
+  black: '16161A', white: 'F4F2EC', brown: '6B4226', gray: '85888E', grey: '85888E', silver: 'C4C8CE', turquoise: '2BB8B0',
+};
+const COLOR = new RegExp(`\\b(${Object.keys(TINTS).join('|')})\\b`);
+export const isModel = (thing: string) => thing.startsWith('model:');
+export function modelFor(name: string): string | undefined {
+  const said = name.toLowerCase().trim(), color = said.match(COLOR)?.[1];
+  const plain = said.replace(COLOR, ' ').replace(/\b(big|small|little|nice|real|3d)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  const model = MODELS.find((m) => MODEL_WORDS[m].test(plain));
+  return model && `model:${model}${color ? `#tint=${TINTS[color]}` : ''}`;
+}
+// What it is called: "model:mug#tint=…" is a "blue mug".
+export function modelName(thing: string): string {
+  const [model, tint] = thing.slice('model:'.length).split('#tint=');
+  const color = Object.keys(TINTS).find((word) => TINTS[word] === tint);
+  return color ? `${color} ${model}` : model;
+}
+
+export function sizeFor(name: string, place: Place, model = false): number {
+  // Those are life size; a sword that long wouldn't fit in the picture.
+  if (model) return /sword/.test(name) ? 0.75 : 1;
   const last = name.toLowerCase().trim().split(/\s+/).at(-1) ?? '';
   // Worn where it belongs, on a small part of the face, or a picture of fire: as it is.
   if (restsOn(name) || /^(eyes|leftEye|rightEye|nose|mouth|chin|forehead|(left|right)(Ear|Cheek|Wrist))$/.test(place) || /^(fire|fireball|flames?)$/.test(last)) return 1;

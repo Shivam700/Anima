@@ -25,5 +25,5 @@ Pod::Spec.new do |s|
 
   s.source_files = '**/*.{h,m,mm,swift}'
   # Test 3D models (AI-generated, not committed; see .gitignore).
-  s.resource_bundles = { 'ArCameraAssets' => ['assets/*.{usdz,png,json,task}'] }
+  s.resource_bundles = { 'ArCameraAssets' => ['assets/*.{usdz,png,jpg,json,task}'] }
 end

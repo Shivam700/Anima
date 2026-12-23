@@ -44,12 +44,19 @@ function saveInTurn(picture: string, name: string) {
   return turn;
 }
 
+// The Expo server prepares this route the first time it is asked, which takes a few seconds: done as the
+// camera opens. Nothing is asked for, so nothing is paid.
+export function readyMaker() {
+  void fetch(`${API}/api/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
+}
+
 // The words may have been heard wrong ("coffee mark"): what was most likely asked for ("coffee mug"), or
 // null when it makes no sense. A tenth of a cent. When it can't be asked, the words stand.
 // `where`: the part of the body it is wanted on ("a crowd" on the head is a crown).
 export async function meantBy(name: string, where?: string): Promise<string | null> {
   const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), 6000);
+  // A slow answer isn't worth waiting for: then the words stand.
+  const timer = setTimeout(() => stop.abort(), 2500);
   try {
     const response = await fetch(`${API}/api/generate`, {
       method: 'POST',

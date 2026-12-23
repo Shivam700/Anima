@@ -4,16 +4,19 @@ import { Animated, Easing, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import type { MakeStep } from '@/props/make-spoken';
 
+type Step = MakeStep | 'designing';
+
 // How far along each step is when it starts, how far it creeps while it runs, and about how long it takes.
-const STEPS: Record<MakeStep, { words: string; from: number; to: number; ms: number }> = {
+const STEPS: Record<Step, { words: string; from: number; to: number; ms: number }> = {
   checking: { words: 'Checking I heard right', from: 0, to: 0.04, ms: 1500 },
+  designing: { words: 'Designing it', from: 0.05, to: 0.95, ms: 4000 },
   drawing: { words: 'Drawing it', from: 0.05, to: 0.75, ms: 9000 },
   cutting: { words: 'Cutting it out', from: 0.8, to: 0.97, ms: 2000 },
 };
 
-// A prop being made: what it is, the step it is on, and roughly how far along (the picture service
+// A prop or a character being made: what it is, the step it is on, and roughly how far along (the picture service
 // doesn't say, so within a step the bar goes by the usual time). On screen only, never in the video.
-export function MakingBar({ name, step }: { name: string; step: MakeStep }) {
+export function MakingBar({ name, step }: { name: string; step: Step }) {
   const [along] = useState(() => new Animated.Value(0));
   useEffect(() => {
     const { from, to, ms } = STEPS[step];
