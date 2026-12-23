@@ -362,7 +362,7 @@ function wornIn(phrase: string, names: string[]): VoiceCommand | undefined {
 }
 
 // Where a thing is worn when nobody says where. 'face': as a mask. undefined: held in the hand.
-function restsOn(name: string): Place | 'face' | undefined {
+export function restsOn(name: string): Place | 'face' | undefined {
   if (/\bmasks?$/i.test(name)) return 'face';
   if (/\b(hats?|caps?|crowns?|tiaras?|helmets?|wigs?|halos?|beanies?|berets?|headbands?|sombreros?|fedoras?|turbans?|antlers|horns|(?:bunny|cat|dog|mouse|rabbit|fox) ears)$/i.test(name)) return 'head';
   if (/\b(glasses|sunglasses|goggles|shades|spectacles|monocle)$/i.test(name)) return 'eyes';

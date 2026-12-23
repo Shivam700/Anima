@@ -25,13 +25,14 @@ final class BodyPins {
   private struct Fit {
     var fire: Float = 1  // the flames' size, 1 = as in the hand
     var card: Float = 0.14  // a picture's long side, metres
+    var raise: Float = 0  // a picture sits this much higher, metres
     var stands = false  // things stand on it; otherwise they sit in the middle of it
     var ofFace = false  // turns with the head
     var face: SIMD3<Float>?  // from the middle of the face: x to the right of the picture, y up, z forward
   }
 
   private static let fits: [String: Fit] = [
-    "head": Fit(fire: 1.8, card: 0.2, stands: true, ofFace: true, face: [0, 0.11, -0.07]),
+    "head": Fit(fire: 1.8, card: 0.2, raise: 0.03, stands: true, ofFace: true, face: [0, 0.11, -0.07]),
     "forehead": Fit(fire: 0.7, card: 0.07, ofFace: true, face: [0, 0.07, 0.05]),
     "eyes": Fit(fire: 0.8, card: 0.15, ofFace: true, face: [0, 0.03, 0.05]),
     "leftEye": Fit(fire: 0.4, card: 0.05, ofFace: true, face: [0.032, 0.03, 0.04]),
@@ -439,6 +440,7 @@ final class BodyPins {
       if onPlum, let part = PlumHead.parts[item.pin.place] {
         fit.fire = part.fire
         fit.card = part.card
+        fit.raise = 0
       }
       if let spot = spots[item.pin.place], now - spot.seen < 1 {
         item.at = spot.at
@@ -477,7 +479,7 @@ final class BodyPins {
     item.card.orientation = simd_quatf(simd_float3x3(columns: (simd_cross(up, toCamera), up, toCamera)))
     item.card.scale = [width, height, 1]
     // A little sunk in where it stands, so it doesn't float; and just in front of the body.
-    item.card.position = spot + up * (fit.stands ? height / 2 - 0.02 : 0) + toCamera * 0.02
+    item.card.position = spot + up * (fit.stands ? height / 2 - 0.02 + fit.raise : 0) + toCamera * 0.02
     item.card.isEnabled = true
   }
 

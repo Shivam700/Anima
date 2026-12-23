@@ -29,6 +29,7 @@ import { Colors, DisplayFont, Spacing, TabBarSpace } from '@/constants/theme';
 import { fireColors } from '@/fx/fire-colors';
 import { useFxScene } from '@/fx/fx-scene';
 import { eachPlace, isAmong, PLACE_WORDS, placeLabel, type Place } from '@/fx/places';
+import { sizeFor } from '@/fx/prop-size';
 import { namesOf, saveArt } from '@/fx/saved-art';
 import { carryUsed, findCommands, hasWake, unfinished, waitFor, type Thing, type VoiceCommand } from '@/fx/voice-commands';
 import { MakeError, makeSpoken, type MakeStep } from '@/props/make-spoken';
@@ -417,6 +418,7 @@ export default function CameraScreen() {
       return;
     }
     setFireball(false);
+    setHandSize(sizeFor(propNames[props.indexOf(uri)] ?? '', 'hand'));
     try {
       setHeldUri(await saveArt(uri, 'fx-props'));
     } catch {
@@ -465,14 +467,17 @@ export default function CameraScreen() {
   const isThing = (thing: Thing) => !!(thing.fire || thing.name || thing.index);
   const isMeant = (w: Worn, thing: Thing) => (thing.fire ? !w.source : w.source === propMeant(thing));
 
+  // From its name; fire ('') has its own.
+  const usualSize = (source: string, place: Place) => (source ? sizeFor(propLabel(source), place) : 1);
+
   // Puts things on the body: one thing on a part at a time.
-  function putOn(places: Place[], what: Omit<Worn, 'id' | 'place'>) {
-    const add = eachPlace(places, !what.source).map((place) => ({ ...what, place }));
+  function putOn(places: Place[], what: Omit<Worn, 'id' | 'place'>, sized = (_: Place) => what.size) {
+    const add = eachPlace(places, !what.source).map((place) => ({ ...what, place, size: clampSize(sized(place)) }));
     setWorn((list) => [...list.filter((w) => !isAmong(w.place, places)), ...add.map((w) => ({ ...w, id: makeId() }))].slice(-MAX_WORN));
     latest.current = { where: 'body', at: Date.now() };
   }
   // In the hand that is raised, the way "give me a fireball" and "hold the mug" do it.
-  async function putInHand(what: Pick<Worn, 'thing' | 'source'> & { size?: number }, colors?: string) {
+  async function putInHand(what: Pick<Worn, 'thing' | 'source'>, colors?: string) {
     if (what.source) {
       await hold(what.source);
       setStatus(`Holding ${propLabel(what.source)}.`);
@@ -480,7 +485,6 @@ export default function CameraScreen() {
       lightFireball();
       if (colors !== undefined) setBallColors(colors);
     }
-    setHandSize(what.size ?? 1);
   }
   function emptyHand() {
     setFireball(false);
@@ -531,7 +535,8 @@ export default function CameraScreen() {
     setMaking((list) => list.filter((m) => m.name !== name));
   }
   // The new prop, put where it was asked for.
-  function placeMade(want: Make, uri: string, saved: string, size = 1) {
+  function placeMade(want: Make, uri: string, saved: string, times = 1) {
+    const sized = (place: Place) => times * sizeFor(want.name, place);
     const what = { thing: saved, colors: '', source: uri };
     const current = want.swap ? it() : null;
     if (want.onFace) {
@@ -540,17 +545,17 @@ export default function CameraScreen() {
       setFace('prop');
       setStatus(`Your ${want.name}, on your face.`);
     } else if (current?.where === 'body') {
-      setWorn((list) => list.map((w) => (w.id === current.id ? { ...w, ...what, size } : w)));
+      setWorn((list) => list.map((w) => (w.id === current.id ? { ...w, ...what, size: sized(w.place) } : w)));
       latest.current = { where: 'body', at: Date.now() };
       setStatus(`Your ${want.name} instead.`);
     } else if (want.places) {
-      putOn(want.places, { ...what, size });
+      putOn(want.places, { ...what, size: 1 }, sized);
       setStatus(`Your ${want.name}, ${onPlaces(want.places)}.`);
     } else {
       setFireball(false);
       setHeldProp(uri);
       setHeldUri(saved);
-      setHandSize(size);
+      setHandSize(sized('hand'));
       latest.current = { where: 'hand', at: Date.now() };
       setStatus(`Here’s your ${want.name}. Hold up your hand.`);
     }
@@ -607,7 +612,7 @@ export default function CameraScreen() {
       if (!what) return setStatus('No prop by that name yet: say “give me a mug” and I’ll make one.');
       if (command.camera) setCamera(command.camera);
       endPrompt();
-      putOn(command.places, { ...what, size: 1 });
+      putOn(command.places, { ...what, size: 1 }, (place) => usualSize(what.source, place));
       setStatus(`${thingLabel(what.source)} ${onPlaces(command.places)}.`);
     } else if (command.kind === 'move') {
       // A place said on its own only means something just after asking for a thing.
@@ -620,20 +625,22 @@ export default function CameraScreen() {
       }
       if (command.places[0] === 'hand') {
         if (from.id && !command.also) setWorn((list) => list.filter((w) => w.id !== from.id));
-        await putInHand({ ...from.what, size: 1 }, from.what.colors);
+        await putInHand(from.what, from.what.colors);
         return;
       }
       if (from.where === 'hand' && !command.also) emptyHand();
       if (from.id && !command.also) setWorn((list) => list.filter((w) => w.id !== from.id));
       const { thing, colors, source, size } = from.what;
-      putOn(command.places, { thing, colors, source, size });
+      // As much bigger or smaller than usual as it was where it comes from.
+      const times = size / usualSize(source, named?.place ?? (from.where === 'hand' ? 'hand' : (worn.at(-1)?.place ?? 'hand')));
+      putOn(command.places, { thing, colors, source, size }, (place) => times * usualSize(source, place));
       setStatus(`${thingLabel(source)} ${onPlaces(command.places)}.`);
     } else if (command.kind === 'swap') {
       const what = await thingFor(command);
       if (!what) return setStatus('No prop by that name yet: say “give me a mug” and I’ll make one.');
       if (!current || current.where === 'hand') await putInHand(what, what.source ? undefined : what.colors);
       else {
-        setWorn((list) => list.map((w) => (w.id === current.id ? { ...w, ...what } : w)));
+        setWorn((list) => list.map((w) => (w.id === current.id ? { ...w, ...what, size: usualSize(what.source, w.place) } : w)));
         latest.current = { where: 'body', at: Date.now() };
         setStatus(`${thingLabel(what.source)} instead.`);
       }
@@ -770,7 +777,6 @@ export default function CameraScreen() {
           await wear(uri);
         } else {
           await hold(uri);
-          setHandSize(1);
           latest.current = { where: 'hand', at: Date.now() };
           setStatus(`Holding ${propLabel(uri)}.`);
         }

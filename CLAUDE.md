@@ -51,6 +51,9 @@ the Camera tab's top left.
   - **Things on the body:** `BodyPins.swift` puts fire or any prop on any named part of the body, any
     number at once. The parts are one table there (`fits`) and one word list in `src/fx/places.ts`:
     never add a feature for a single part of the body.
+  - **Props made by voice:** "give me a mug" with no such prop: `src/props/make-spoken.ts` draws it
+    (fal, under a cent), cuts it out on the phone and saves it by name. Never start one before the
+    words have settled (`waitFor`). Its size goes by its name (`src/fx/prop-size.ts`).
   - **The fireball:** `Fireball.swift` plays a flipbook of real fire (`assets/fireball.png`, heat
     and smoke only) and colours it on the phone. The pictures are made by `scripts/fireball`
     (a fire simulation rendered in Blender); its README has the commands.

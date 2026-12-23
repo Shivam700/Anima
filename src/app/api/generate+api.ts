@@ -83,7 +83,7 @@ export async function POST(request: Request) {
 // model tends to draw whatever is named, "no hands" included.
 const toCutOut = (thing: string) =>
   `Studio product photo of one ${thing}, isolated and complete, upright, seen straight from the front, centred with ` +
-  'wide empty margins, sharp and colourful, floating on a plain, seamless, evenly lit light grey background.';
+  'wide empty margins, sharp, brightly lit from the front, clean vivid colours, floating on a plain, seamless, evenly lit light grey background.';
 
 // fal's synchronous endpoint: returns once the picture is made. A link to it, or an error.
 async function makeOnFal(key: string, prompt: string, size: string): Promise<string | Response> {
