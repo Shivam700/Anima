@@ -1,7 +1,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 
-// What the person has been told once, remembered on the phone by an empty file each.
+// What the person has been told once, remembered on the phone by a small file each.
 const folder = () => new Directory(Paths.document, 'camera');
 const FILES = {
   // First-time camera: "Say 'Anima! Give me a fireball'" and other examples.

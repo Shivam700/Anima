@@ -20,7 +20,7 @@ The app has three tabs, with a custom glass tab bar (`src/ui/route-tab-bar.tsx`)
   are; the avatar comes on only when asked for ("give me an avatar"). It has a voice-driven
   shutter, a 15 s countdown, a props drawer, pinning, and the camera flip. The voice commands live
   in `src/voice/voice-commands.ts`, and when they are acted on in `src/voice/listener.ts`. Recording is in
-  `use-recording.ts` and the drawer in `drawer-row.tsx`, beside the screen.
+  `use-recording.ts` and the drawer's tiles in `drawer-row.tsx`, beside the screen.
 - **Shots** (`src/screens/shots/shots-screen.tsx`): a looping reel of the recorded shots and their
   takes. It also handles uploading a video and sharing.
 

@@ -194,7 +194,7 @@ One pull request each. The app works after every one, and the recorded clips loo
 3. **Delete** the dropped code. Done, 2026-12-23.
 4. **The TypeScript in its folders**, with the import rules. Done, 2026-12-23. The **business logic out of the camera
    screen**, each feature with its tests. Done: what is on the person is in `src/scene` and the features, listening
-   in `src/voice/listener.ts`, recording and the drawer in files of their own.
+   in `src/voice/listener.ts`, recording and the drawer's tiles in files of their own beside the screen.
 5. **`Seeing/`**: hands found once, then the person, then face and body.
 6. **The feature shape in Swift**, the single `scene` setting, the switches and the crash note.
 7. **The back end off the Mac**, one slot per AI job, with a sign-in and a spending limit.

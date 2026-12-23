@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, mock, test } from 'node:test';
 
 import { createListener, type ListenerParts } from '../src/voice/listener';
+import type { Understood } from '../src/voice/understand';
 
 beforeEach(() => {
   mock.timers.reset();
@@ -80,7 +81,7 @@ test('asked for and not understood: it says why. Just talk: it says nothing', ()
   assert.deepEqual(ear.did, []);
 });
 
-test('leaving the camera drops what was still waiting', () => {
+test('closing the camera screen drops what was still waiting', () => {
   const ear = listening();
   ear.speak('give me a cowboy hat', 100);
   ear.quiet();
@@ -88,16 +89,51 @@ test('leaving the camera drops what was still waiting', () => {
   assert.deepEqual(ear.did, []);
 });
 
-test('what the language model works out too late is dropped', async () => {
-  let answer = (_: null) => {};
+test('a command already done stays done when the words before it are rewritten', () => {
+  const ear = listening();
+  ear.hear('flip the camera', 1);
+  mock.timers.tick(6000);
+  ear.hear('Flip a camera and so on', 1);
+  mock.timers.tick(3000);
+  assert.deepEqual(ear.did, ['camera']);
+});
+
+// The phone's language model, answering when the test says so.
+function thinking() {
+  const answers: ((understood: Understood | null) => void)[] = [];
   const ear = listening({
     modelState: () => 'ready',
-    understand: () => new Promise((resolve) => (answer = resolve)),
+    understand: () => new Promise((resolve) => answers.push(resolve)),
   });
+  const answer = async (understood: Understood | null) => {
+    answers.shift()?.(understood);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  };
+  return { ...ear, answer };
+}
+const CROWN: Understood = { phrase: 'give me a crown', commands: [{ kind: 'make', name: 'crown' }] };
+
+test('what the language model works out is done', async () => {
+  const ear = thinking();
+  ear.speak('yo make me look like royalty', 800);
+  await ear.answer(CROWN);
+  assert.deepEqual(ear.did, ['make crown']);
+});
+
+test('what the language model works out too late is dropped', async () => {
+  const ear = thinking();
   ear.speak('yo make me look like royalty', 800);
   ear.speak('flip the camera', 100);
-  answer(null);
-  await Promise.resolve();
+  await ear.answer(CROWN);
   assert.deepEqual(ear.did, ['camera']);
   assert.deepEqual(ear.said, []);
+});
+
+test('nothing is made from half a sentence: more was said while the language model was thinking', async () => {
+  const ear = thinking();
+  ear.hear('yo make me look like royalty', 1);
+  mock.timers.tick(800);
+  ear.hear('yo make me look like royalty from the sea', 1);
+  await ear.answer(CROWN);
+  assert.deepEqual(ear.did, []);
 });

@@ -1,6 +1,6 @@
 // Listens to the running words and does what they ask, once each. The phrase list (voice-commands.ts) answers
 // what it knows at once; the rest goes to the phone's language model (understand.ts), or the screen says why
-// nothing happened. No React, no Expo and no camera in here.
+// nothing happened. It is handed the camera, the screen and the model.
 import { isSpokenTo, unsure, worthAsking, type Scene, type Understood } from './understand';
 import {
   carryUsed,
@@ -104,7 +104,8 @@ export function createListener(parts: ListenerParts) {
     const from = transcript.used;
     const { names, paintings } = parts.known();
     const { commands, used } = findCommands(text, from, settled, names, true, justAsked(), paintings);
-    if (commands.length) parts.log(`[voice] "${text.slice(from)}" → ${JSON.stringify(commands)}`);
+    if (commands.length)
+      parts.log(`[voice] "${text.slice(from)}" → ${JSON.stringify(commands)} names=${JSON.stringify(names)}`);
     const asked = text.slice(from, used);
     // What was heard, on screen, so a word heard wrong can be told from one not understood.
     if (commands.length) parts.heard(asked, true);
