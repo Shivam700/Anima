@@ -287,6 +287,7 @@ final class HeldProp {
   private var lying: Float = 0  // 1: an open palm, facing up
   private var turnedOver = false
   private var backShows = false
+  private var inFist = false  // a closed fist, its fingers seen side on
   private var carries = false
   private var thumbSide: Float = 1  // which side of the fingers the thumb is, on the screen
   private var clearOf: Float = 0  // which way a blade is turned to miss the face, 0 when it does already
@@ -374,7 +375,7 @@ final class HeldProp {
   func update(_ hand: HandSeen, depth seenDepth: Float, size: Float, sky: CGPoint, face: SIMD3<Float>?, in arView: ARView) -> SIMD3<Float>? {
     guard let grip, meshes != nil || model != nil else { return nil }
     let now = CACurrentMediaTime(), fresh = now - lastSeen > 0.5
-    if fresh { (position, wristToKnuckles, remembered) = (nil, nil, [:]) }
+    if fresh { (position, wristToKnuckles, remembered, inFist) = (nil, nil, [:], false) }
     guard let p = joints(hand) else { return nil }
     func ease(_ old: Float, _ new: Float, _ k: Float) -> Float { fresh ? new : old + (new - old) * k }
 
@@ -478,8 +479,8 @@ final class HeldProp {
     // (Bowls and bottles deeper in an open hand, or they float on the fingertips.)
     let deep = grip.kind == .tray || grip.kind == .middle
     let between = p[.thumbTip]! * 0.3 + (deep ? pips * 0.3 + m * 0.4 : dips * 0.45 + m * 0.25)
-    let inFist = (m * 0.5 + pips * 0.5) * 0.6 + dips * 0.4
-    var at = between + (inFist - between) * curl
+    let closed = (m * 0.5 + pips * 0.5) * 0.6 + dips * 0.4
+    var at = between + (closed - between) * curl
     if carried { at = (atCamera ? (m + wrist) / 2 : (m + pips) / 2) + up * 0.01 * perMetre }
     guard let target = world(at, depth) else { return nil }
     if let old = position, simd_distance(old, target) < 0.25 {
@@ -489,7 +490,12 @@ final class HeldProp {
 
     // Beyond the fingers from the wrist, the way a fist through a handle holds it.
     let wasMirrored = mirrored
-    let handRight = simd_dot(forward, [-points2.y, points2.x])
+    var handRight = simd_dot(forward, [-points2.y, points2.x])
+    // With a fist seen from the back the wrist and knuckles are almost in line with the camera, and that
+    // can come out either way. From the knuckles to the middle joints is long then.
+    let out = simd_dot(pips - m, [-points2.y, points2.x]) * perPoint
+    inFist = (grip.kind == .handle || grip.kind == .tool) && curl > (inFist ? 0.5 : 0.65) && abs(out) > (inFist ? 0.01 : 0.02)
+    if inFist { handRight = out < 0 ? -1 : 1 }
     if grip.kind == .handle, grip.side != 0 {
       if fresh || abs(handRight) > 0.25 { mirrored = (handRight > 0) != (grip.side > 0) }
     } else { mirrored = false }
@@ -506,7 +512,7 @@ final class HeldProp {
       // The rest of a mug, or a knife's edge, is on the far side of the fingers from the wrist: turned
       // toward the camera as the hand is, which makes the palm look short.
       let seen = min(1, simd_distance(m, wrist) * perPoint / 0.085)
-      let toward = seen < 0.88 ? (1 - seen * seen).squareRoot() * (grip.kind == .tool ? 0.5 : 1) : 0
+      let toward = seen < 0.88 && !inFist ? (1 - seen * seen).squareRoot() * (grip.kind == .tool ? 0.5 : 1) : 0
       let least: Float = 0.2  // never flat on
       var target = aside
       if grip.kind == .along || grip.kind == .middle { target = 0 }
@@ -564,6 +570,13 @@ final class HeldProp {
         cover(p[.thumbMP]!, p[.thumbMP]!, 0.0105)
         cover(p[.thumbMP]!, p[.thumbIP]!, 0.0105)
         cover(p[.thumbIP]!, p[.thumbTip]!, 0.009)
+      }
+      // Between the fingers of a fist nothing shows.
+      if curl > 0.6 {
+        for (f, g) in zip(HandSeen.fingers, HandSeen.fingers.dropFirst()) {
+          cover((p[f[0]]! + p[f[1]]!) / 2, (p[g[0]]! + p[g[1]]!) / 2, 0.0075)
+          for j in 1...3 { cover(p[f[j]]!, p[g[j]]!, 0.0075) }
+        }
       }
     }
     // The fingers go round a mug's handle, never through its side.
