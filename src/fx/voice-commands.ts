@@ -392,13 +392,15 @@ const PLAIN = (w: string) => w.replace(/(?<=[^s])s$/, '');
 // A thing nobody has yet: "give me a mug", "put a crown on my head". undefined: something else, or a
 // prop already there. Strict, since making one costs money: a phrase that stops partway or reads
 // like talk makes nothing.
-function makeIn(phrase: string, names: string[], wake: boolean): VoiceCommand | undefined {
+function makeIn(phrase: string, names: string[], wake: boolean, goesOn: boolean): VoiceCommand | undefined {
   const p = heard(phrase).replace(/[.,!?]/g, ' ').replace(/’/g, "'").replace(/\s+/g, ' ').trim();
   const face = p.match(/^(.*?) (?:on|onto|over|to) (?:my|his|her|their|the) face\b/);
   const placed = face ? null : placesIn(p);
   let said = (face ? face[1] : placed ? placed.rest : p)
     .replace(/^please /, '')
     .replace(/(?: (?:please|now|right now|for me|thanks|thank you|too|as well|instead|again))+$/, '');
+  // "Give me a dragon and | put it on my shoulder": the next command starts after the "and".
+  if (goesOn) said = said.replace(/ and(?: then)?$/, '');
   const swap = SWAPS.test(said);
   const lead = said.match(swap ? SWAPS : GIVES) ?? (wake ? said.match(ASKS) : null);
   if (!lead) return undefined;
@@ -451,9 +453,9 @@ function cancelIn(phrase: string): VoiceCommand | undefined {
 }
 
 // After "Anima": effects on/off, camera, action, cut.
-function parseWake(phrase: string, names: string[], canMake: boolean): VoiceCommand | null {
+function parseWake(phrase: string, names: string[], canMake: boolean, goesOn: boolean): VoiceCommand | null {
   const p = phrase.toLowerCase();
-  const making = canMake ? (cancelIn(phrase) ?? makeIn(phrase, names, true)) : undefined;
+  const making = canMake ? (cancelIn(phrase) ?? makeIn(phrase, names, true, goesOn)) : undefined;
   if (making) return making;
   if (EVERYTHING.test(p) && OFF_VERB.test(p)) return { kind: 'clear' };
   const thrown = throwIn(heard(phrase));
@@ -476,9 +478,9 @@ function parseWake(phrase: string, names: string[], canMake: boolean): VoiceComm
 }
 
 // Starting with a verb, no wake word: effects and the camera.
-function parseVerb(phrase: string, names: string[], canMake: boolean): VoiceCommand | null {
+function parseVerb(phrase: string, names: string[], canMake: boolean, goesOn: boolean): VoiceCommand | null {
   const p = phrase.toLowerCase();
-  const making = canMake ? (cancelIn(phrase) ?? makeIn(phrase, names, false)) : undefined;
+  const making = canMake ? (cancelIn(phrase) ?? makeIn(phrase, names, false, goesOn)) : undefined;
   if (making) return making;
   if (EVERYTHING.test(p) && OFF_VERB.test(p)) return { kind: 'clear' };
   const thrown = throwIn(heard(phrase));
@@ -585,7 +587,7 @@ export function findCommands(transcript: string, from: number, settled = false, 
     const sayingName = !early && (propNameIn(words, names, false) !== undefined || describedFireProp(words, names) || ASKS_PLUM.test(words) || (canMake && !!cancelIn(words)));
     const resizing = !early && /^(a (bit|little) |much |even )?(bigger|larger|smaller)$/i.test(words);
     if ((early || start.bare) && !COMPLETE.test(words) && !sayingName && !goesOn && !resizing) return;
-    const command = start.wake ? parseWake(words, names, canMake) : parseVerb(words, names, canMake);
+    const command = start.wake ? parseWake(words, names, canMake, end < text.length) : parseVerb(words, names, canMake, end < text.length);
     // Paid for, so only once the speaker has paused; what comes after it waits its turn.
     if (command?.kind === 'make' && !settled) {
       held = true;
@@ -593,6 +595,13 @@ export function findCommands(transcript: string, from: number, settled = false, 
     }
     // "make my T-shirt…" / "make his body…" may go on to say what with ("…hot", "…an art").
     if (early && command?.kind === 'on' && (command.effect === 'shirt' || command.effect === 'suit') && !command.source) return;
+    // "Give me a mug and make it blue": a blue mug.
+    const asked = commands.at(-1);
+    if (command?.kind === 'color' && asked?.kind === 'make') {
+      asked.name = `${command.color} ${asked.name}`;
+      used = from + end;
+      return;
+    }
     if (command) {
       commands.push(command);
       used = from + end;

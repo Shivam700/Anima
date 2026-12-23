@@ -169,7 +169,7 @@ export default function CameraScreen() {
   // Props being made from what was asked for ("give me a mug"), by name; `want`: where each goes, which
   // can change while it is made.
   const [making, setMaking] = useState<{ name: string; step: MakeStep }[]>([]);
-  const jobs = useRef(new Map<string, { want: Make; at: number; dropped?: boolean }>());
+  const jobs = useRef(new Map<string, { want: Make; at: number; size?: number; dropped?: boolean }>());
   const transcript = useRef({ segment: -1, used: 0, text: '' });
   const lastCommand = useRef({ key: '', at: 0 });
   const heard = useRef<HeardWordsRef>(null);
@@ -520,7 +520,7 @@ export default function CameraScreen() {
       const { picture, saved } = await makeSpoken(name, (step) => setMaking((list) => list.map((m) => (m.name === name ? { ...m, step } : m))));
       const uri = await addProp(picture);
       const job = jobs.current.get(name);
-      if (job && !job.dropped) placeLatest.current(job.want, uri, saved);
+      if (job && !job.dropped) placeLatest.current(job.want, uri, saved, job.size);
       else setStatus(`Your ${name} is in your props.`);
     } catch (problem) {
       if (__DEV__) console.log(`[make] ${name}: ${String(problem)}`);
@@ -531,7 +531,7 @@ export default function CameraScreen() {
     setMaking((list) => list.filter((m) => m.name !== name));
   }
   // The new prop, put where it was asked for.
-  function placeMade(want: Make, uri: string, saved: string) {
+  function placeMade(want: Make, uri: string, saved: string, size = 1) {
     const what = { thing: saved, colors: '', source: uri };
     const current = want.swap ? it() : null;
     if (want.onFace) {
@@ -540,17 +540,17 @@ export default function CameraScreen() {
       setFace('prop');
       setStatus(`Your ${want.name}, on your face.`);
     } else if (current?.where === 'body') {
-      setWorn((list) => list.map((w) => (w.id === current.id ? { ...w, ...what } : w)));
+      setWorn((list) => list.map((w) => (w.id === current.id ? { ...w, ...what, size } : w)));
       latest.current = { where: 'body', at: Date.now() };
       setStatus(`Your ${want.name} instead.`);
     } else if (want.places) {
-      putOn(want.places, { ...what, size: 1 });
+      putOn(want.places, { ...what, size });
       setStatus(`Your ${want.name}, ${onPlaces(want.places)}.`);
     } else {
       setFireball(false);
       setHeldProp(uri);
       setHeldUri(saved);
-      setHandSize(1);
+      setHandSize(size);
       latest.current = { where: 'hand', at: Date.now() };
       setStatus(`Here’s your ${want.name}. Hold up your hand.`);
     }
@@ -565,10 +565,26 @@ export default function CameraScreen() {
     for (const [name, job] of jobs.current) jobs.current.set(name, { ...job, dropped: true });
     setMaking([]);
   }
-  // "On my shoulder", "move it to my head" while the last thing asked for is still being made.
-  function redirect(command: Extract<VoiceCommand, { kind: 'move' }>) {
+  // "On my shoulder", "make it bigger", "take it off" while the last thing asked for is still being
+  // made: it is what "it" means. False: something else is meant.
+  function redirect(command: Extract<VoiceCommand, { kind: 'move' | 'size' | 'color' | 'unpin' }>) {
     const last = [...jobs.current].findLast(([, job]) => !job.dropped);
-    if (!last || last[1].at < latest.current.at || isThing(command)) return false;
+    if (!last || last[1].at < latest.current.at) return false;
+    if (command.kind === 'color') {
+      setStatus(`Your ${last[0]} is already being drawn. Say “give me a ${command.color} ${last[0]}” for another.`);
+      return true;
+    }
+    if (isThing(command)) return false;
+    if (command.kind === 'size' || command.kind === 'unpin') {
+      if (command.places) return false;
+      if (command.kind === 'size') jobs.current.set(last[0], { ...last[1], size: clampSize((last[1].size ?? 1) * command.by) });
+      else {
+        jobs.current.set(last[0], { ...last[1], dropped: true });
+        setMaking((list) => list.filter((m) => m.name !== last[0]));
+      }
+      setStatus(command.kind === 'unpin' ? 'OK, never mind.' : command.by > 1 ? 'Bigger.' : 'Smaller.');
+      return true;
+    }
     if (command.unknown) {
       cantPlace(command.unknown);
       return true;
@@ -584,6 +600,7 @@ export default function CameraScreen() {
   // Things on parts of the body: put on, moved, swapped, resized, coloured, taken off.
   async function dress(command: Extract<VoiceCommand, { kind: 'pin' | 'move' | 'unpin' | 'swap' | 'size' | 'color' }>) {
     const current = it();
+    if ((command.kind === 'move' || command.kind === 'size' || command.kind === 'color' || command.kind === 'unpin') && redirect(command)) return;
     if (command.kind === 'pin') {
       if (command.unknown) return cantPlace(command.unknown);
       const what = command.unnamed ? null : await thingFor(command);
@@ -593,7 +610,6 @@ export default function CameraScreen() {
       putOn(command.places, { ...what, size: 1 });
       setStatus(`${thingLabel(what.source)} ${onPlaces(command.places)}.`);
     } else if (command.kind === 'move') {
-      if (redirect(command)) return;
       // A place said on its own only means something just after asking for a thing.
       if (command.late && Date.now() - latest.current.at > 6000) return;
       if (command.unknown) return cantPlace(command.unknown);
