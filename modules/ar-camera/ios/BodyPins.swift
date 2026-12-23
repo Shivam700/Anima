@@ -270,15 +270,28 @@ final class BodyPins {
         func at(_ j: VNHumanHandPoseObservation.JointName) -> SIMD2<Float>? {
           points[j].flatMap { $0.confidence > 0.3 ? pixels($0.location) : nil }
         }
-        guard let wrist = at(.wrist), let middle = at(.middleMCP) else { continue }
-        let palm = [wrist, middle] + [at(.indexMCP), at(.ringMCP), at(.littleMCP)].compactMap { $0 }
-        var perMetre = simd_distance(wrist, middle) / 0.085
-        if let index = at(.indexMCP), let little = at(.littleMCP) { perMetre = max(perMetre, simd_distance(index, little) / 0.06) }
-        hands.append((palm.reduce(.zero, +) / Float(palm.count), wrist, min(3, max(0.15, focal / max(perMetre, 1))), hand.chirality == .left))
+        // The wrist is often cut off by the edge of the picture: the knuckles alone will do.
+        let index = at(.indexMCP), middle = at(.middleMCP), little = at(.littleMCP), wrist = at(.wrist)
+        let knuckles = [index, middle, at(.ringMCP), little].compactMap { $0 }
+        guard knuckles.count >= (wrist == nil ? 3 : 1) else { continue }
+        let palm = knuckles + [wrist].compactMap { $0 }
+        var perMetre: Float = 0
+        if let wrist { perMetre = simd_distance(wrist, middle ?? knuckles[0]) / 0.085 }
+        if let index, let little { perMetre = max(perMetre, simd_distance(index, little) / 0.06) }
+        // Three knuckles in a row are two thirds of that at least.
+        if perMetre == 0 { perMetre = simd_distance(knuckles[0], knuckles[knuckles.count - 1]) / 0.04 }
+        let middleOfPalm = palm.reduce(.zero, +) / Float(palm.count)
+        hands.append((middleOfPalm, wrist ?? middleOfPalm, min(3, max(0.15, focal / max(perMetre, 1))), hand.chirality == .left))
       }
-      // Which hand is which: the nearer wrist of the body when both are seen, else Vision's own guess.
-      if let l = body["leftWrist"], let r = body["rightWrist"] {
-        for i in hands.indices { hands[i].left = simd_distance(hands[i].wrist, l) < simd_distance(hands[i].wrist, r) }
+      // Which hand is which: the nearer wrist of the body when both are seen, or the one it is at, else
+      // Vision's own guess.
+      let l = body["leftWrist"], r = body["rightWrist"]
+      for i in hands.indices {
+        let toLeft = l.map { simd_distance(hands[i].wrist, $0) }, toRight = r.map { simd_distance(hands[i].wrist, $0) }
+        let near = 0.08 * focal / hands[i].depth  // 8 cm
+        if let toLeft, let toRight { hands[i].left = toLeft < toRight }
+        else if let toLeft, toLeft < near { hands[i].left = true }
+        else if let toRight, toRight < near { hands[i].left = false }
       }
       if hands.count == 2, hands[0].left == hands[1].left {
         // Two hands are never both left: the one further to the person's left is.
@@ -376,10 +389,53 @@ final class BodyPins {
     let last = spots["hand"].flatMap { now - $0.seen < 1 ? $0.at : nil }
     if let at = last.map({ l in either.min { simd_distance($0, l) < simd_distance($1, l) } }) ?? either.first { found("hand", at) }
     let palms = hands.map { world($0.palm, $0.depth - 0.03) }
-    for (hand, isLeft) in zip(hands, sides(of: hands.map(\.left), at: palms, now)) {
+    let used = sides(of: hands.map(\.left), at: palms, now)
+    for (hand, isLeft) in zip(hands, used) {
       let side = isLeft ? "left" : "right"
       if let at = world(hand.palm, hand.depth - 0.03) { found(side + "Hand", at) }
       if let at = world(hand.wrist, hand.depth) { found(side + "Wrist", at) }
+    }
+    // A hand Vision misses for a moment (a fist, moving fast, seen from the side): the end of that arm,
+    // unless the hand that is seen is there.
+    var byArm: [String] = []
+    for side in ["left", "right"] {
+      let name = side + "Hand"
+      guard items.contains(where: { $0.pin.place == name }), let wrist = body[side + "Wrist"],
+            now - (spots[name]?.seen ?? 0) > 0.15 || byArmLast.contains(name) else { continue }
+      if used.contains(side == "left") { continue }
+      let far = spots[name].flatMap { now - $0.seen < 1 ? simd_dot($0.at - camera.translation, ahead) : nil } ?? depth
+      guard let far, far > 0.1 else { continue }
+      // The palm is about a third of a forearm past the wrist.
+      let palm = body[side + "Elbow"].map { wrist + (wrist - $0) * 0.33 } ?? wrist
+      let near = 0.12 * focal / far  // 12 cm
+      if hands.contains(where: { simd_distance($0.palm, palm) < near }) { continue }
+      if let at = world(palm, far) {
+        found(name, at)
+        byArm.append(name)
+      }
+    }
+    byArmLast = byArm
+    note(hands.map(\.left), used, byArm, now)
+  }
+  private var byArmLast: [String] = []
+
+  // Development: each time a hand with something on it is lost or found, what was seen just then. Sent
+  // with the stats, which start it afresh.
+  private var changes = "", looks = 0, looksWithHand = 0
+  var handLog: String { looks == 0 ? "" : "\(changes)hand looks \(looks), with a hand \(looksWithHand)" }
+  func clearHandLog() { (changes, looks, looksWithHand) = ("", 0, 0) }
+  private var handShown: [String: Bool] = [:]
+  private func note(_ guessed: [Bool], _ used: [Bool], _ byArm: [String], _ now: TimeInterval) {
+    func names(_ sides: [Bool]) -> String { sides.map { mirrored($0 ? "left" : "right") }.joined(separator: "+") }
+    let worn = Set(items.map(\.pin.place)).filter { $0 == "leftHand" || $0 == "rightHand" }
+    guard !worn.isEmpty else { return }
+    looks += 1
+    if !guessed.isEmpty { looksWithHand += 1 }
+    for name in worn {
+      let shown = spots[name].map { now - $0.seen < 0.3 } ?? false
+      guard shown != handShown[name] else { continue }
+      handShown[name] = shown
+      changes += "\(mirrored(name)) \(shown ? "found" : "lost") (hands \(guessed.count), looked \(names(guessed)), used \(names(used)), by arm \(byArm.contains(name)), other hand holds \(handHolds)); "
     }
   }
 

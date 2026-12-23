@@ -454,6 +454,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
         "prop": fx.propStatus,
         "fireball": self.fire?.state ?? "",
         "pins": self.body?.state ?? "",
+        "handLog": self.body?.handLog ?? "",
         "bodiesPerSecond": Double(fx.bodies) / span,
         "maskState": fx.maskState,
         "faceFrames": fx.faces,
@@ -467,6 +468,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       ])
       fx.resetCounts()
       self.longestFrame = 0
+      self.body?.clearHandLog()
       self.suit?.resetCounts()
     }
   }

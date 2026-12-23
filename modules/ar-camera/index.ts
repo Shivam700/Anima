@@ -72,6 +72,9 @@ export type FxStats = {
   fireball?: string;
   // Each thing worn and whether its part of the body is seen: 'head:on leftKnee:unseen'.
   pins?: string;
+  // Dev: each time a hand with something on it was lost or found since the last stats, and how
+  // often one was looked for and seen.
+  handLog?: string;
   bodiesPerSecond?: number;
   // Dev: what the face mask entity is doing.
   maskState?: string;
