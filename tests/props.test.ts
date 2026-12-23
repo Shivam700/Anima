@@ -97,3 +97,9 @@ test('"throw it" takes the fire out of the hand, and bigger and smaller undo eac
   assert.deepEqual((await phone.hear('throw it')).effects, []);
   assert.deepEqual(phone.did, ['threw']);
 });
+
+test('a fireball the camera has not drawn yet can not be thrown away', async () => {
+  const phone = fakePhone();
+  assert.deepEqual((await phone.hear('give me a fireball and throw it')).effects, ['fireball']);
+  assert.deepEqual(phone.did, []);
+});

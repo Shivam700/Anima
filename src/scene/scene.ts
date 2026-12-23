@@ -135,7 +135,9 @@ export function createScene(parts: SceneParts) {
         return;
       }
       case 'throw': {
-        const fire = props.toThrow();
+        // Only what the camera already shows can fly off: "give me a fireball and throw it" lights it.
+        const { fireball, worn } = snapshot();
+        const fire = fireball || worn.some((w) => !w.source) ? props.toThrow() : null;
         if (!fire) return say('Nothing to throw yet: say “give me a fireball”.');
         // Thrown first, then let go of: it finishes its flight on its own.
         await parts.throwFire();
@@ -291,6 +293,7 @@ export function createScene(parts: SceneParts) {
     }
   }
 
+  const snapshot = () => (shown ??= show());
   function show() {
     const head = avatar.draw(),
       face = wearables.draw(parts.fireFace()),
@@ -326,7 +329,7 @@ export function createScene(parts: SceneParts) {
       listeners.add(tell);
       return () => void listeners.delete(tell);
     },
-    snapshot: () => (shown ??= show()),
+    snapshot,
     // What is on the person, as the language model is told it, the newest last.
     onNow() {
       const list = props.worn().map((w) => `${w.source ? props.label(w.source) : 'fire'} on ${placeLabel(w.place)}`);
