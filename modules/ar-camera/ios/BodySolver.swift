@@ -168,8 +168,8 @@ struct BodySolver {
       // be partly behind the cheek. So it comes in front, unless it is behind the person's head.
       if to == arm.wrist, rough < -head.z + 0.08 {
         let apart = simd_distance(at, SIMD2(head.x, head.y) / -head.z) * -head.z
-        let beside = max(0, min(1, (0.3 - apart) / 0.08))
-        far += (min(far, max(-head.z - 0.15, noNearer * 0.8)) - far) * beside
+        let beside = max(0, min(1, (0.34 * size - apart) / 0.08))
+        far += (min(far, max(-head.z - 0.2 * size, noNearer * 0.7)) - far) * beside
       }
       far = max(far, 0.2)
       if let old = reach[to] { far = old + (far - old) * half }
