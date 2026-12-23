@@ -42,6 +42,8 @@ export type ArCameraViewProps = ViewProps & {
   onFxStats?: (event: { nativeEvent: FxStats }) => void;
   // Voice commands: listen on the microphone (on-device speech recognition).
   listening?: boolean;
+  // Words to expect: the parts of the body, the names of the props.
+  voiceHints?: string[];
   // The running transcript; `segment` goes up each time recognition restarts (new transcript).
   onSpeech?: (event: { nativeEvent: { text: string; segment: number } }) => void;
   // 'listening' | 'listening-online' | 'denied' | 'unavailable' | 'off' | 'error: …'

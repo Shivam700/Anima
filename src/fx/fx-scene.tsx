@@ -12,6 +12,7 @@ export function useFxScene(
   _fireColors?: string,
   _pins?: string,
   _handSize?: number,
+  _voiceHints?: string[],
 ) {
   return {
     scene: null,

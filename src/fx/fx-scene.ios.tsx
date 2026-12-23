@@ -9,6 +9,8 @@ import {
   type FxStats,
 } from '../../modules/ar-camera';
 
+const NO_HINTS: string[] = [];
+
 // The front camera with live selfie effects (fire mask, fireball in hand), drawn natively.
 export function useFxScene(
   effects: FxEffect[],
@@ -21,6 +23,7 @@ export function useFxScene(
   fireColors = '',
   pins = '',
   handSize = 1,
+  voiceHints = NO_HINTS,
 ) {
   const ref = useRef<ArCameraViewRef>(null);
   const [stats, setStats] = useState<FxStats | null>(null);
@@ -37,6 +40,7 @@ export function useFxScene(
       pins={pins}
       handSize={handSize}
       style={StyleSheet.absoluteFill}
+      voiceHints={voiceHints}
       listening={voice?.listening ?? false}
       onSpeech={(event) => voice?.onText(event.nativeEvent.text, event.nativeEvent.segment)}
       onSpeechState={(event) => voice?.onState(event.nativeEvent.state)}

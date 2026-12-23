@@ -5,7 +5,7 @@ import Vision
 // One thing put on the person by voice: fire, or a prop's picture, on a named part of the body.
 struct Pin: Decodable, Equatable {
   let id: String
-  let place: String  // a name in `BodyPins.fits`
+  var place: String  // a name in `BodyPins.fits`
   let thing: String  // "fire", or the picture's file:// URI
   let colors: String  // the fire's, "core,start,end" in hex; empty = natural
   let size: Float  // 1 = the usual size for that part of the body
@@ -18,13 +18,16 @@ struct Pin: Decodable, Equatable {
 //   face (shoulders, neck, chest, stomach).
 // - Back camera: everything from Vision's body pose, the distance from the person's proportions.
 // - Hands: Vision's hand pose, left and right.
+// Left and right: the front camera's picture is a mirror, so the person's left hand is on the left of
+// it, where a person facing the camera has their right one. In here everything goes by how it looks in
+// the picture; the names are changed over on the way in (`set`) and out (`state`).
 final class BodyPins {
   private struct Fit {
     var fire: Float = 1  // the flames' size, 1 = as in the hand
     var card: Float = 0.14  // a picture's long side, metres
     var stands = false  // things stand on it; otherwise they sit in the middle of it
     var ofFace = false  // turns with the head
-    var face: SIMD3<Float>?  // from the middle of the face: x to the person's left, y up, z forward
+    var face: SIMD3<Float>?  // from the middle of the face: x to the right of the picture, y up, z forward
   }
 
   private static let fits: [String: Fit] = [
@@ -99,7 +102,8 @@ final class BodyPins {
   // The things to wear, as JSON. What was there already stays as it is, moves or changes size.
   func set(_ json: String) {
     guard let arView else { return }
-    let pins = (json.data(using: .utf8).flatMap { try? JSONDecoder().decode([Pin].self, from: $0) }) ?? []
+    var pins = (json.data(using: .utf8).flatMap { try? JSONDecoder().decode([Pin].self, from: $0) }) ?? []
+    for i in pins.indices { pins[i].place = mirrored(pins[i].place) }
     for item in items where !pins.contains(where: { $0.id == item.pin.id && $0.thing == item.pin.thing }) { drop(item) }
     items = pins.compactMap { pin in
       guard Self.fits[pin.place] != nil else { return nil }
@@ -123,6 +127,14 @@ final class BodyPins {
       }
       return item
     }
+  }
+
+  // The person's own left and right <-> how it looks in the picture.
+  private func mirrored(_ place: String) -> String { rear ? place : Self.otherSide(place) }
+  private static func otherSide(_ place: String) -> String {
+    if place.hasPrefix("left") { return "right" + place.dropFirst(4) }
+    if place.hasPrefix("right") { return "left" + place.dropFirst(5) }
+    return place
   }
 
   private func drop(_ item: Item) {
@@ -151,9 +163,9 @@ final class BodyPins {
   var state: String {
     let now = CACurrentMediaTime()
     return items.map { item in
-      let place = item.pin.place
+      let place = mirrored(item.pin.place)
       if item.failed { return "\(place):failed" }
-      guard let spot = spots[place], now - spot.seen < 1 else { return "\(place):unseen" }
+      guard let spot = spots[item.pin.place], now - spot.seen < 1 else { return "\(place):unseen" }
       return "\(place):on"
     }.joined(separator: " ")
   }
@@ -168,8 +180,10 @@ final class BodyPins {
       guard var offset = fit.face else { continue }
       if name == "head" { offset = headTop }
       // ARKit knows where each eye is.
-      if name == "leftEye" { offset = Self.position(anchor.leftEyeTransform) + [0, 0, 0.015] }
-      if name == "rightEye" { offset = Self.position(anchor.rightEyeTransform) + [0, 0, 0.015] }
+      if name == "leftEye" || name == "rightEye" {
+        let eyes = [Self.position(anchor.leftEyeTransform), Self.position(anchor.rightEyeTransform)]
+        if let eye = eyes.first(where: { ($0.x > 0) == (name == "leftEye") }) { offset = eye + [0, 0, 0.015] }
+      }
       let p = anchor.transform * SIMD4<Float>(offset, 1)
       put(name, [p.x, p.y, p.z], now)
     }
@@ -223,6 +237,8 @@ final class BodyPins {
     let orientation = arView.window?.windowScene?.interfaceOrientation ?? .portrait
     let display = frame.displayTransform(for: orientation, viewportSize: size)
     let turn = FaceHandFx.turn(for: frame.camera)
+    // The view shows the camera's own picture flipped: then Vision's sides are the other way round here.
+    let flipped = display.a * display.d - display.b * display.c < 0
     let bodyRequest = self.bodyRequest, handRequest = self.handRequest
     let faceDepth = face.flatMap { CACurrentMediaTime() - $0.seen < 1 ? Self.depth(of: Self.position($0.transform), from: frame.camera) : nil }
 
@@ -266,6 +282,10 @@ final class BodyPins {
         let first = simd_dot(hands[0].palm - hands[1].palm, across) > 0
         hands[0].left = first
         hands[1].left = !first
+      }
+      if flipped {
+        body = Dictionary(uniqueKeysWithValues: body.map { (Self.otherSide($0.key), $0.value) })
+        for i in hands.indices { hands[i].left.toggle() }
       }
       let seen = body, seenHands = hands
       DispatchQueue.main.async {
@@ -360,9 +380,35 @@ final class BodyPins {
   }
 
   // Which hands are left ones. A single look often mixes them up, which put out a fire "on my left
-  // hand" with that hand in full view: a hand keeps its side while it is followed, and with something
-  // on one side only, a hand seen alone is the one meant.
+  // hand" with that hand in full view: a hand keeps its side while it is followed, unless look after
+  // look says otherwise. With something on one side only, and nothing held in the other, a hand seen
+  // alone is the one meant.
   private func sides(of guessed: [Bool], at palms: [SIMD3<Float>?], _ now: TimeInterval) -> [Bool] {
+    if guessed.count == 1, !handHolds {
+      let worn = items.map(\.pin.place).filter { $0.hasSuffix("Hand") || $0.hasSuffix("Wrist") }
+      let onLeft = worn.contains { $0.hasPrefix("left") }, onRight = worn.contains { $0.hasPrefix("right") }
+      if onLeft != onRight { return [onLeft] }
+    }
+    let kept = followed(guessed, palms, now)
+    doubt = kept == guessed ? max(0, doubt - 1) : doubt + 1
+    guard doubt >= 12 else { return kept }
+    doubt = 0
+    for name in ["leftHand", "rightHand", "leftWrist", "rightWrist"] { spots[name] = nil }
+    return guessed
+  }
+  private var doubt = 0
+  // A hand holds the fireball or a prop (FaceHandFx.swift), which are no pins.
+  var handHolds = false
+  // Hands with something of their own on them: what is held goes in the other one.
+  var takenHands: [SIMD3<Float>] {
+    let now = CACurrentMediaTime()
+    return items.compactMap { item in
+      guard item.pin.place == "leftHand" || item.pin.place == "rightHand" else { return nil }
+      return spots[item.pin.place].flatMap { now - $0.seen < 0.5 ? $0.at : nil }
+    }
+  }
+
+  private func followed(_ guessed: [Bool], _ palms: [SIMD3<Float>?], _ now: TimeInterval) -> [Bool] {
     func last(_ name: String) -> SIMD3<Float>? { spots[name].flatMap { now - $0.seen < 1 ? $0.at : nil } }
     func far(_ a: SIMD3<Float>?, _ b: SIMD3<Float>?) -> Float {
       guard let a, let b else { return 0.25 }  // not known: as good as this far
@@ -370,9 +416,6 @@ final class BodyPins {
     }
     let left = last("leftHand"), right = last("rightHand")
     if guessed.count == 1 {
-      let worn = items.map(\.pin.place).filter { $0.hasSuffix("Hand") || $0.hasSuffix("Wrist") }
-      let onLeft = worn.contains { $0.hasPrefix("left") }, onRight = worn.contains { $0.hasPrefix("right") }
-      if onLeft != onRight { return [onLeft] }
       let toLeft = far(palms[0], left), toRight = far(palms[0], right)
       return min(toLeft, toRight) < 0.2 ? [toLeft < toRight] : guessed
     }

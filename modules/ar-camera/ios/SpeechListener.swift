@@ -6,6 +6,9 @@ import Speech
 // device supports on-device recognition, which all recent iPhones do). Reports the running
 // transcript; the app looks for "Anima, …" commands in it. A recognition task ends after a
 // while or on silence, so it restarts itself; each restart starts a new `segment`.
+// Apple's newer SpeechAnalyzer (iOS 26) is not used: its new model takes no words to expect
+// (`contextualStrings`), and the part of it that does, DictationTranscriber, hears with the same model
+// as this one.
 // The same microphone feeds recordings (`onAudio`), so it keeps running between segments, and also
 // runs for a recording while voice commands are off (`startCapture`).
 // The microphone can be missing or change at any moment (a call, AirPods, another app). That never
@@ -22,6 +25,15 @@ final class SpeechListener {
   private let lock = NSLock()
   private var liveRequest: SFSpeechAudioBufferRecognitionRequest?
   private var capturing = false
+  // Words to expect besides the usual ones: the parts of the body, the names of the person's own props.
+  // Apple's limit is 100 phrases in all.
+  var hints: [String] = [] {
+    didSet {
+      guard hints != oldValue, wanted, task != nil else { return }
+      begin()
+    }
+  }
+  private static let usual = ["Anima", "Hey Anima", "fire mask", "Shiv", "Shiv's mask", "fireball", "give me a fireball", "throw it", "fire on my head", "action", "cut"]
 
   private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
   private var engine = AVAudioEngine()
@@ -194,7 +206,7 @@ final class SpeechListener {
       let request = SFSpeechAudioBufferRecognitionRequest()
       request.shouldReportPartialResults = true
       if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
-      request.contextualStrings = ["Anima", "Hey Anima", "fire mask", "Shiv", "Shiv's mask", "fireball", "give me a fireball", "throw it", "fire on my head", "action", "cut"]
+      request.contextualStrings = Array((Self.usual + hints).prefix(100))
       self.request = request
       try ensureEngine()
       failures = 0
