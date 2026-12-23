@@ -4,6 +4,7 @@ import { makeCharacter } from '@/features/avatar/make-character';
 import type { Character } from '@/features/avatar/characters';
 import { useCharacters } from '@/features/avatar/saved-characters';
 import { makeSpoken, meantBy } from '@/features/props/make-spoken';
+import { isOn } from '@/features/registry';
 import { createScene, type SceneParts } from '@/scene/scene';
 import { nameProp } from '@/screens/collection/describe-sheet';
 import { namesOf, saveArt } from '@/shared/storage/saved-art';
@@ -22,6 +23,7 @@ function createPhone(has: Has) {
     things: () => has.things,
     characters: () => has.characters,
     fireFace: () => has.fireFace,
+    isOn,
     log: (text) => __DEV__ && console.log(text),
     saved: (uri) => saveArt(uri, 'fx-props'),
     draw: makeSpoken,
@@ -91,7 +93,8 @@ export function useScene(isFocused: boolean, fireFace: string, say: (text: strin
         ...Object.fromEntries(props.flatMap((uri, i) => (found[i] ? [[uri, found[i]]] : []))),
       }));
       for (const [i, uri] of props.entries()) {
-        if (!found[i]) await nameOnce(uri);
+        // Names are asked of a paid service: only for what they can be said to.
+        if (!found[i] && (isOn('props') || isOn('wearables'))) await nameOnce(uri);
         if (!alive) return;
       }
     })();

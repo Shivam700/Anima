@@ -140,8 +140,10 @@ about effects become one: `scene`, a list with one entry per feature.
 
 ## 6. Switching off and going back
 
-1. **A switch:** one line per feature in `registry.ts`. Off means its words aren't known, its buttons are gone, and its
-   Swift is never started. A hidden settings page has the same switches, for trying things on the phone.
+1. **A switch:** one line per feature in `src/features/registry.ts`. Off means its tiles are gone from the camera's
+   drawer, asking for it is answered with "… switched off", and the camera neither draws it nor pays for it
+   (`tests/switches.test.ts`). To come with step 6: its Swift is never started, and a hidden settings page has the same
+   switches, for trying things on the phone.
 2. **After a crash:** the camera notes which feature it is starting. If the app died there, that one stays off at the
    next launch, and the screen says so.
 3. **Undo:** one pull request per change, squashed into one commit, so one revert takes it out.

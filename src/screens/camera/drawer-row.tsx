@@ -36,6 +36,7 @@ export function DrawerRow({
 }) {
   const { props, artworks } = useStudio();
   const { avatarOn, held: heldProp, worn } = on;
+  const mine = on.props ? props : [];
   // The avatars, in the order they stand in the drawer: Plum, the paintings, then the characters asked
   // for. Which is on (-1: none).
   const avatars = useMemo(
@@ -56,32 +57,37 @@ export function DrawerRow({
       contentContainerStyle={styles.grid}
       accessibilityLabel="Your avatars and props"
     >
-      {avatars.map((avatar, i) => (
-        <Pressable
-          key={avatar.uri}
-          onPress={() => (avatarOn === i ? scene.avatarOff() : scene.wearAvatar(i))}
-          accessibilityRole="button"
-          accessibilityLabel={avatarOn === i ? `Take off ${avatar.name}` : `Wear ${avatar.name}`}
-          accessibilityState={{ selected: avatarOn === i }}
-          style={[styles.slot, styles.slotFilled, avatarOn === i && styles.slotOn]}
-        >
-          {'look' in avatar ? (
-            <CharacterTile look={avatar.look} />
-          ) : (
-            <Image source={avatar.source} style={StyleSheet.absoluteFill} contentFit="cover" />
-          )}
-          <ThemedText style={styles.slotName} numberOfLines={1}>
-            {avatar.name}
-          </ThemedText>
-        </Pressable>
-      ))}
-      <ModelTiles
-        inUse={[heldProp ?? '', ...worn.map((w) => w.source)]}
-        style={[styles.slot, styles.slotFilled]}
-        styleOn={styles.slotOn}
-        onPick={scene.pick}
-      />
-      {props.map((uri, i) => {
+      {avatars.map(
+        (avatar, i) =>
+          on.wearable(i) && (
+            <Pressable
+              key={avatar.uri}
+              onPress={() => (avatarOn === i ? scene.avatarOff() : scene.wearAvatar(i))}
+              accessibilityRole="button"
+              accessibilityLabel={avatarOn === i ? `Take off ${avatar.name}` : `Wear ${avatar.name}`}
+              accessibilityState={{ selected: avatarOn === i }}
+              style={[styles.slot, styles.slotFilled, avatarOn === i && styles.slotOn]}
+            >
+              {'look' in avatar ? (
+                <CharacterTile look={avatar.look} />
+              ) : (
+                <Image source={avatar.source} style={StyleSheet.absoluteFill} contentFit="cover" />
+              )}
+              <ThemedText style={styles.slotName} numberOfLines={1}>
+                {avatar.name}
+              </ThemedText>
+            </Pressable>
+          ),
+      )}
+      {on.props && (
+        <ModelTiles
+          inUse={[heldProp ?? '', ...worn.map((w) => w.source)]}
+          style={[styles.slot, styles.slotFilled]}
+          styleOn={styles.slotOn}
+          onPick={scene.pick}
+        />
+      )}
+      {mine.map((uri, i) => {
         const held = heldProp === uri;
         return (
           <Pressable
@@ -97,13 +103,14 @@ export function DrawerRow({
           </Pressable>
         );
       })}
-      {Array.from({ length: Math.max(0, SLOTS - props.length) }, (_, i) => (
-        <View key={i} style={styles.slot}>
-          <View style={styles.dropZone}>
-            <ThemedText style={styles.slotText}>{props.length + i + 1}</ThemedText>
+      {on.props &&
+        Array.from({ length: Math.max(0, SLOTS - props.length) }, (_, i) => (
+          <View key={i} style={styles.slot}>
+            <View style={styles.dropZone}>
+              <ThemedText style={styles.slotText}>{props.length + i + 1}</ThemedText>
+            </View>
           </View>
-        </View>
-      ))}
+        ))}
     </ScrollView>
   );
 }

@@ -34,7 +34,7 @@ the Camera tab's top left.
 words mean), `src/scene` (what is on the person, and which feature a command is for), `src/screens`. Code uses only what is below it, a feature never uses another feature, and only `src/app/api`
 uses `src/server`. `npx expo lint` refuses the rest (`eslint.config.js`).
 
-Each feature's decisions are in its `rules.ts`, and what is between features is in `src/scene/scene.ts`: no React, no Expo
+Each feature has an on/off switch in `src/features/registry.ts`. Its decisions are in its `rules.ts`, and what is between features is in `src/scene/scene.ts`: no React, no Expo
 and no camera there, so `tests/` says a phrase and checks what the camera would draw (`tests/fake-phone.ts`).
 
 ## Technology
