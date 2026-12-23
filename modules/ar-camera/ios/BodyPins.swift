@@ -403,7 +403,13 @@ final class BodyPins {
     // Either hand: the one it is in already, while that one is seen.
     let either = hands.compactMap { world($0.palm, $0.depth - 0.03) }
     let last = spots["hand"].flatMap { now - $0.seen < 1 ? $0.at : nil }
-    if let at = last.map({ l in either.min { simd_distance($0, l) < simd_distance($1, l) } }) ?? either.first { found("hand", at) }
+    if let at = last.map({ l in either.min { simd_distance($0, l) < simd_distance($1, l) } }) ?? either.first {
+      // A prop never hops to the other hand when its own drops out of the picture.
+      let holds = items.contains(where: { $0.inHand && $0.pin.place == "hand" })
+      var hops = false
+      if holds, let last = spots["hand"], now - last.seen < 0.5 { hops = simd_distance(last.at, at) > 0.2 }
+      if !hops { found("hand", at) }
+    }
     let palms = hands.map { world($0.palm, $0.depth - 0.03) }
     let used = sides(of: hands.map(\.left), at: palms, now)
     for (hand, isLeft) in zip(hands, used) {
@@ -419,7 +425,8 @@ final class BodyPins {
         : used.firstIndex(of: item.pin.place == "leftHand")
       guard let index = nearest else { continue }
       let size = HeldProp.usual * item.pin.size
-      guard item.held.update(hands[index].seen, depth: hands[index].depth, size: size, sky: FaceHandFx.sky(in: arView), in: arView) != nil
+      guard item.held.update(hands[index].seen, depth: hands[index].depth, size: size, sky: FaceHandFx.sky(in: arView),
+                             face: face.flatMap { now - $0.seen < 1 ? Self.position($0.transform) : nil }, in: arView) != nil
       else { continue }
       item.held.root.position = .zero
       item.heldFrom = spot.at
@@ -477,7 +484,13 @@ final class BodyPins {
     if guessed.count == 1, !handHolds {
       let worn = items.map(\.pin.place).filter { $0.hasSuffix("Hand") || $0.hasSuffix("Wrist") }
       let onLeft = worn.contains { $0.hasPrefix("left") }, onRight = worn.contains { $0.hasPrefix("right") }
-      if onLeft != onRight { return [onLeft] }
+      // Unless it is the other hand, seen beside this one until just now.
+      let mine = spots[onLeft ? "leftHand" : "rightHand"], other = spots[onLeft ? "rightHand" : "leftHand"]
+      let isOther = other.map { o -> Bool in
+        guard let palm = palms[0], now - o.seen < 1, simd_distance(o.at, palm) < 0.2 else { return false }
+        return mine.map { simd_distance($0.at, palm) > simd_distance(o.at, palm) + 0.05 } ?? true
+      } ?? false
+      if onLeft != onRight, !isOther { return [onLeft] }
     }
     let kept = followed(guessed, palms, now)
     doubt = kept == guessed ? max(0, doubt - 1) : doubt + 1
@@ -540,7 +553,7 @@ final class BodyPins {
           // While only the arm is seen, it goes along with that.
           if let from = item.heldFrom {
             if now - item.heldSeen > 0.12 { item.held.root.position = spot.at - from }
-            item.held.root.isEnabled = now - spot.seen < 0.5
+            item.held.tick(gone: now - spot.seen)
           } else { item.held.root.isEnabled = false }
         } else if item.aspect > 0 {
           item.held.root.isEnabled = false

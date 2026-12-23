@@ -198,6 +198,7 @@ final class Fireball {
     face(tail)
     card.scale = SIMD3(repeating: clip.size * radius)
     card.position = [0, -clip.y * radius, 0]
+    bringForward()
 
     // Its light on the hand and whatever is behind it: grows as it lights, flares as it bursts.
     let done = Float(clock * book.fps) / Float(clip.count)
@@ -216,6 +217,18 @@ final class Fireball {
     glow.scale = SIMD3(repeating: (stage == .burst ? 17 : 11) * radius)
     glow.position = [0, 0, -0.006]
     ball.isEnabled = true
+  }
+
+  // Always in front of the body: a hand's distance is only a guess, and a wrong one would hide the fire
+  // inside the character. So the card is drawn nearer the camera and as much smaller, which looks the
+  // same. (Not by turning off `readsDepth`: with such a material in the scene, the fingers in front of a
+  // prop in the other hand stopped hiding it.)
+  private func bringForward() {
+    guard let arView else { return }
+    let nearer: Float = 0.6
+    let toEye = ball.orientation.inverse.act(arView.cameraTransform.translation - ball.position)
+    card.position = toEye + (card.position - toEye) * nearer
+    card.scale *= nearer
   }
 
   private func go(_ next: Stage) {
@@ -303,9 +316,6 @@ final class Fireball {
               let soft = try? TextureResource.generate(from: halo, withName: nil, options: .init(semantic: .scalar))
         else { return done(nil) }
         var material = UnlitMaterial()
-        // Always in front of the body: a hand's distance is only a guess, and a wrong one would hide
-        // the fire inside the painted body or the character.
-        if #available(iOS 18.0, *) { material.readsDepth = false }
         material.color = .init(tint: .white, texture: .init(color))
         material.blending = .transparent(opacity: .init(scale: 1, texture: .init(opacity)))
         done(Look(colors: colors, material: material, spot: .init(soft), light: palette.light))
