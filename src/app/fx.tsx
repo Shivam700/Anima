@@ -30,11 +30,18 @@ const EFFECTS: { id: FxEffect; label: string; hint: string }[] = [
   { id: 'fireball', label: 'Fireball', hint: 'Raise your hand to hold it' },
 ];
 // Worn on the face / held in the hand: one of each at a time.
-const LABELS: Record<FxEffect, string> = { mask: 'Fire mask', fireball: 'Fireball', headfire: 'Fire on the head', art: 'Your art', prop: 'Your prop', plum: 'Plum', plumbody: 'Plum’s body' };
+const LABELS: Record<FxEffect, string> = {
+  mask: 'Fire mask',
+  fireball: 'Fireball',
+  headfire: 'Fire on the head',
+  art: 'Your art',
+  prop: 'Your prop',
+  plum: 'Plum',
+  plumbody: 'Plum’s body',
+};
 const FACE: FxEffect[] = ['mask', 'art'];
 const HAND: FxEffect[] = ['fireball', 'headfire', 'prop'];
-const sameSpot = (a: FxEffect, b: FxEffect) =>
-  [FACE, HAND].some((spot) => spot.includes(a) && spot.includes(b));
+const sameSpot = (a: FxEffect, b: FxEffect) => [FACE, HAND].some((spot) => spot.includes(a) && spot.includes(b));
 
 // Live FX: the front camera with effects that follow you, drawn on the phone in real time
 // (no network): a fire mask on your face and a fireball in your hand. Hands-free by voice:
@@ -60,8 +67,11 @@ export default function FxScreen() {
   const [ballColors, setBallColors] = useState('');
   const propUri = props.length ? props[propIndex % props.length] : undefined;
   // Carried things hang from the hand (arm down) instead of sitting in a raised palm.
-  const propName = propEntries.length ? propEntries[propIndex % propEntries.length]?.name ?? '' : '';
-  const hangs = /\b(\w*bags?|purses?|handbags?|totes?|satchels?|lanterns?|buckets?|baskets?|briefcases?|suitcases?|cages?|pails?)\b/i.test(propName);
+  const propName = propEntries.length ? (propEntries[propIndex % propEntries.length]?.name ?? '') : '';
+  const hangs =
+    /\b(\w*bags?|purses?|handbags?|totes?|satchels?|lanterns?|buckets?|baskets?|briefcases?|suitcases?|cages?|pails?)\b/i.test(
+      propName,
+    );
   const heldUri = propUri && hangs ? `${propUri}#hang` : propUri;
   const loadProps = async () => {
     const entries = await listSavedEntries('fx-props').catch(() => [] as { uri: string; name: string }[]);
@@ -181,7 +191,8 @@ export default function FxScreen() {
     t.used = found.used;
     found.commands.forEach((command) => {
       // A rewritten transcript can bring back a command already done: once is enough.
-      const key = JSON.stringify(command), now = Date.now();
+      const key = JSON.stringify(command),
+        now = Date.now();
       if (key === lastCommand.current.key && now - lastCommand.current.at < 4000) return;
       lastCommand.current = { key, at: now };
       onCommand.current(command);
@@ -421,7 +432,11 @@ export default function FxScreen() {
         const ok = turnOn(effect);
         if (command.camera) setCamera(command.camera);
         const where = command.camera && command.camera !== camera ? ` · ${command.camera} camera` : '';
-        showDid(ok ? `${name(effect)} on${where}` : `No ${name(effect).toLowerCase()} yet: tap "+ ${effect === 'prop' ? 'Prop' : 'Art'}"`);
+        showDid(
+          ok
+            ? `${name(effect)} on${where}`
+            : `No ${name(effect).toLowerCase()} yet: tap "+ ${effect === 'prop' ? 'Prop' : 'Art'}"`,
+        );
       } else if (command.kind === 'off') {
         const { effect } = command;
         if (isGone(effect)) return showDid('That one was removed');
@@ -440,7 +455,12 @@ export default function FxScreen() {
       } else if (command.kind === 'unpin') {
         setOn((list) => list.filter((x) => (command.places ? x !== 'headfire' : !HAND.includes(x))));
         showDid('Off');
-      } else if (command.kind === 'pin' || command.kind === 'move' || command.kind === 'swap' || command.kind === 'size') {
+      } else if (
+        command.kind === 'pin' ||
+        command.kind === 'move' ||
+        command.kind === 'swap' ||
+        command.kind === 'size'
+      ) {
         if (!('late' in command && command.late)) showDid('The Camera tab does that');
       } else if (command.kind === 'name') {
         showDid('Name props on the Camera tab');
@@ -478,27 +498,32 @@ export default function FxScreen() {
     return () => clearInterval(timer);
   }, [recording, stop]);
 
-  const hint = !supported && camera === 'front'
-    ? 'Live FX needs an iPhone with Face ID.'
-    : countdown !== null
-      ? 'Get ready'
-      : recording
-      ? `Tap to stop · ${Math.max(0, Math.ceil(MAX_SECONDS - elapsed))}s`
-      : message
-        ? message
-        : on.includes('art') && stats?.art.startsWith('failed')
-          ? `Your art couldn't be used (${stats.art.slice(8)})`
-        : on.length === 0
-          ? camera === 'back' ? 'Back camera · pick an effect or say one' : 'Pick an effect or say one'
-          : camera === 'back' && on.some((e) => FACE.includes(e)) && stats?.camera === 'back'
-            ? stats.faceFrames > 0
-              ? 'Face found'
-              : 'Looking for a face: point at it, a little closer'
-          : options
-              .filter((e) => on.includes(e.id))
-              .map((e) => (camera === 'back' && e.hint === 'Look at the camera' ? "Point at someone's face" : e.hint))
-              .filter((h, i, all) => all.indexOf(h) === i)
-              .join(' · ');
+  const hint =
+    !supported && camera === 'front'
+      ? 'Live FX needs an iPhone with Face ID.'
+      : countdown !== null
+        ? 'Get ready'
+        : recording
+          ? `Tap to stop · ${Math.max(0, Math.ceil(MAX_SECONDS - elapsed))}s`
+          : message
+            ? message
+            : on.includes('art') && stats?.art.startsWith('failed')
+              ? `Your art couldn't be used (${stats.art.slice(8)})`
+              : on.length === 0
+                ? camera === 'back'
+                  ? 'Back camera · pick an effect or say one'
+                  : 'Pick an effect or say one'
+                : camera === 'back' && on.some((e) => FACE.includes(e)) && stats?.camera === 'back'
+                  ? stats.faceFrames > 0
+                    ? 'Face found'
+                    : 'Looking for a face: point at it, a little closer'
+                  : options
+                      .filter((e) => on.includes(e.id))
+                      .map((e) =>
+                        camera === 'back' && e.hint === 'Look at the camera' ? "Point at someone's face" : e.hint,
+                      )
+                      .filter((h, i, all) => all.indexOf(h) === i)
+                      .join(' · ');
 
   return (
     <View style={styles.screen}>
@@ -507,20 +532,19 @@ export default function FxScreen() {
 
       <View
         style={[styles.overlay, { paddingTop: insets.top + Spacing.two, paddingBottom: insets.bottom + Spacing.four }]}
-        pointerEvents="box-none">
+        pointerEvents="box-none"
+      >
         <View style={styles.top} pointerEvents="box-none">
-          <Pressable
-            onPress={close}
-            accessibilityRole="button"
-            accessibilityLabel="Close Live FX"
-            style={styles.round}>
+          <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Close Live FX" style={styles.round}>
             <Icon name="close" color={ON_DARK} />
           </Pressable>
           {process.env.EXPO_PUBLIC_FX_REPORT === '1' && stats && (
             <View style={styles.chip} pointerEvents="none">
               <ThemedText style={styles.small}>
                 {Math.round(stats.fps)} fps
-                {on.includes('fireball') ? ` · hand ${Math.round(stats.handsPerSecond)}/s · ${Math.round(stats.visionMs)} ms` : ''}
+                {on.includes('fireball')
+                  ? ` · hand ${Math.round(stats.handsPerSecond)}/s · ${Math.round(stats.visionMs)} ms`
+                  : ''}
               </ThemedText>
             </View>
           )}
@@ -529,7 +553,8 @@ export default function FxScreen() {
               onPress={flip}
               accessibilityRole="button"
               accessibilityLabel={camera === 'front' ? 'Use the back camera' : 'Use the front camera'}
-              style={styles.round}>
+              style={styles.round}
+            >
               <Icon name="flip" color={ON_DARK} />
             </Pressable>
             <Pressable
@@ -537,7 +562,8 @@ export default function FxScreen() {
               accessibilityRole="switch"
               accessibilityLabel="Voice commands"
               accessibilityState={{ checked: voiceOn }}
-              style={[styles.round, voiceOn && styles.roundOn]}>
+              style={[styles.round, voiceOn && styles.roundOn]}
+            >
               <Icon name={voiceOn ? 'mic' : 'micOff'} color={voiceOn ? '#000000' : ON_DARK} />
             </Pressable>
           </View>
@@ -578,7 +604,8 @@ export default function FxScreen() {
               accessibilityRole="button"
               accessibilityLabel={recording ? 'Stop recording' : 'Record'}
               accessibilityHint={`Films up to ${MAX_SECONDS} seconds with your effects and saves it to Photos`}
-              style={[styles.shutter, recording && styles.shutterRecording]}>
+              style={[styles.shutter, recording && styles.shutterRecording]}
+            >
               <View style={[styles.shutterDot, recording && styles.shutterDotOn]} />
             </Pressable>
           ) : (
@@ -591,7 +618,8 @@ export default function FxScreen() {
               showsHorizontalScrollIndicator={false}
               style={[styles.propRow, recording && styles.hidden]}
               contentContainerStyle={styles.propRowContent}
-              pointerEvents={recording ? 'none' : 'auto'}>
+              pointerEvents={recording ? 'none' : 'auto'}
+            >
               <View style={styles.placeSwitch} accessibilityRole="radiogroup">
                 {(['hand', 'face'] as const).map((place) => (
                   <Pressable
@@ -600,7 +628,8 @@ export default function FxScreen() {
                     accessibilityRole="radio"
                     accessibilityLabel={place === 'hand' ? 'Props in the hand' : 'Props on the face'}
                     accessibilityState={{ checked: propPlace === place }}
-                    style={[styles.placeOption, propPlace === place && styles.placeOptionOn]}>
+                    style={[styles.placeOption, propPlace === place && styles.placeOptionOn]}
+                  >
                     <ThemedText style={[styles.propName, propPlace === place && styles.optionTextOn]}>
                       {place === 'hand' ? 'Hand' : 'Face'}
                     </ThemedText>
@@ -608,55 +637,64 @@ export default function FxScreen() {
                 ))}
               </View>
               {/* Newest first, so a prop just made is in view. */}
-              {propEntries.map((entry, i) => ({ entry, i })).reverse().map(({ entry, i }) => {
-                const holding = usingProp(i);
-                return (
-                  <Pressable
-                    key={entry.uri}
-                    onPress={() => holdProp(i)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${propPlace === 'hand' ? 'Hold' : 'Wear'} ${entry.name || `prop ${i + 1}`}`}
-                    accessibilityState={{ selected: holding }}
-                    style={styles.propItem}>
-                    <View style={[styles.propThumb, holding && styles.propThumbOn]}>
-                      <Image source={{ uri: entry.uri }} style={StyleSheet.absoluteFill} contentFit="contain" />
-                    </View>
-                    <ThemedText style={styles.propName} numberOfLines={1}>
-                      {entry.name || `Prop ${i + 1}`}
-                    </ThemedText>
-                  </Pressable>
-                );
-              })}
+              {propEntries
+                .map((entry, i) => ({ entry, i }))
+                .reverse()
+                .map(({ entry, i }) => {
+                  const holding = usingProp(i);
+                  return (
+                    <Pressable
+                      key={entry.uri}
+                      onPress={() => holdProp(i)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${propPlace === 'hand' ? 'Hold' : 'Wear'} ${entry.name || `prop ${i + 1}`}`}
+                      accessibilityState={{ selected: holding }}
+                      style={styles.propItem}
+                    >
+                      <View style={[styles.propThumb, holding && styles.propThumbOn]}>
+                        <Image source={{ uri: entry.uri }} style={StyleSheet.absoluteFill} contentFit="contain" />
+                      </View>
+                      <ThemedText style={styles.propName} numberOfLines={1}>
+                        {entry.name || `Prop ${i + 1}`}
+                      </ThemedText>
+                    </Pressable>
+                  );
+                })}
             </ScrollView>
           )}
 
           <View style={[styles.picker, recording && styles.hidden]} pointerEvents={recording ? 'none' : 'auto'}>
             {/* Props are picked from the pictures above. */}
-            {options.filter((option) => option.id !== 'prop').map((option) => {
-              const selected = on.includes(option.id);
-              return (
-                <Pressable
-                  key={option.id}
-                  onPress={() => toggle(option.id)}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: selected }}
-                  style={[styles.option, selected && styles.optionOn]}>
-                  <ThemedText style={[styles.chipText, selected && styles.optionTextOn]}>{option.label}</ThemedText>
-                </Pressable>
-              );
-            })}
+            {options
+              .filter((option) => option.id !== 'prop')
+              .map((option) => {
+                const selected = on.includes(option.id);
+                return (
+                  <Pressable
+                    key={option.id}
+                    onPress={() => toggle(option.id)}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: selected }}
+                    style={[styles.option, selected && styles.optionOn]}
+                  >
+                    <ThemedText style={[styles.chipText, selected && styles.optionTextOn]}>{option.label}</ThemedText>
+                  </Pressable>
+                );
+              })}
             <Pressable
               onPress={addArt}
               accessibilityRole="button"
               accessibilityLabel="Add art to wear"
-              style={styles.option}>
+              style={styles.option}
+            >
               <ThemedText style={styles.chipText}>+ Art</ThemedText>
             </Pressable>
             <Pressable
               onPress={addProp}
               accessibilityRole="button"
               accessibilityLabel="Add a prop to hold"
-              style={styles.option}>
+              style={styles.option}
+            >
               <ThemedText style={styles.chipText}>+ Prop</ThemedText>
             </Pressable>
           </View>
@@ -708,7 +746,13 @@ const styles = StyleSheet.create({
   bottom: { alignItems: 'center', gap: Spacing.three },
   propRow: { flexGrow: 0, alignSelf: 'stretch' },
   placeSwitch: { justifyContent: 'center', gap: 4 },
-  placeOption: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: CHIP, alignItems: 'center' },
+  placeOption: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: CHIP,
+    alignItems: 'center',
+  },
   placeOptionOn: { backgroundColor: ACCENT },
   propRowContent: { gap: Spacing.two, paddingHorizontal: Spacing.one, justifyContent: 'center', flexGrow: 1 },
   propItem: { width: 64, alignItems: 'center', gap: 2 },

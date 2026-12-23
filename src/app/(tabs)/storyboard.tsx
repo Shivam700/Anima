@@ -36,14 +36,7 @@ import { DropIn } from '@/components/drop-in';
 import { Icon } from '@/components/icon';
 import { ThemedText } from '@/components/themed-text';
 import { DisplayFont, FontFamily, Gutter, MaxContentWidth, Spacing, TabBarSpace } from '@/constants/theme';
-import {
-  makeId,
-  newPanel,
-  useStudio,
-  type Panel,
-  type Shot,
-  type Take,
-} from '@/state/studio';
+import { makeId, newPanel, useStudio, type Panel, type Shot, type Take } from '@/state/studio';
 import { uriOf } from '@/state/board-shared';
 import { setTabAccessory } from '@/state/tab-accessory';
 import { extractFrames } from '@/video/frames';
@@ -145,15 +138,7 @@ function takeCount(n: number) {
 }
 
 // Where you are in the reel: up to five dots, shrinking with distance from the current shot.
-function ReelDots({
-  count,
-  current,
-  style,
-}: {
-  count: number;
-  current: number;
-  style: StyleProp<ViewStyle>;
-}) {
+function ReelDots({ count, current, style }: { count: number; current: number; style: StyleProp<ViewStyle> }) {
   const shown = Math.min(5, count);
   const start = Math.max(0, Math.min(current - 2, count - shown));
   return (
@@ -161,19 +146,14 @@ function ReelDots({
       pointerEvents="none"
       style={[styles.dots, style]}
       accessible
-      accessibilityLabel={`Shot ${current + 1} of ${count}`}>
+      accessibilityLabel={`Shot ${current + 1} of ${count}`}
+    >
       {Array.from({ length: shown }, (_, i) => {
         const index = start + i;
         const away = Math.abs(index - current);
         const size = away <= 2 ? 8 : away === 3 ? 6 : 4;
         return (
-          <View
-            key={index}
-            style={[
-              styles.dot,
-              { width: size, height: size, opacity: index === current ? 1 : 0.4 },
-            ]}
-          />
+          <View key={index} style={[styles.dot, { width: size, height: size, opacity: index === current ? 1 : 0.4 }]} />
         );
       })}
     </View>
@@ -267,64 +247,67 @@ function Still({
         </>
       )}
       <View style={{ width: cardWidth, height: cardHeight }}>
-      {panel && onDelete ? (
-        <Animated.View style={[styles.deleteWrap, shown]}>
-          <Pressable
-            onPress={() => {
-              settle(0);
-              onDelete();
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={`Delete shot ${number}`}
-            style={({ pressed }) => [styles.deleteButton, pressed && styles.pressed]}>
-            <Icon name="close" size={20} color="#FFFFFF" />
-          </Pressable>
-        </Animated.View>
-      ) : null}
-      <Animated.View {...swipePan.panHandlers} style={slid}>
-      <Animated.View style={[styles.still, { width: cardWidth, height: cardHeight }, bent]}>
-        {panel ? (
-          <Pressable
-            // While the delete button shows, a tap slides the card back instead of opening it.
-            onPress={() => (swipe.value < -4 ? settle(0) : onPress())}
-            accessibilityRole="button"
-            accessibilityLabel={`Panel ${number}, ${takeCount(panel.takes.length)}${
-              panel.note ? `, ${panel.note}` : ''
-            }`}
-            style={StyleSheet.absoluteFill}>
-            <StillImage source={panel.source} />
-            {playing && panel.video ? <GlanceVideo uri={panel.video} time={panel.time} /> : null}
-            {panel.takes.length > 1 && (
-              <ThemedText style={styles.takesLabel}>{panel.takes.length} Takes</ThemedText>
+        {panel && onDelete ? (
+          <Animated.View style={[styles.deleteWrap, shown]}>
+            <Pressable
+              onPress={() => {
+                settle(0);
+                onDelete();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`Delete shot ${number}`}
+              style={({ pressed }) => [styles.deleteButton, pressed && styles.pressed]}
+            >
+              <Icon name="close" size={20} color="#FFFFFF" />
+            </Pressable>
+          </Animated.View>
+        ) : null}
+        <Animated.View {...swipePan.panHandlers} style={slid}>
+          <Animated.View style={[styles.still, { width: cardWidth, height: cardHeight }, bent]}>
+            {panel ? (
+              <Pressable
+                // While the delete button shows, a tap slides the card back instead of opening it.
+                onPress={() => (swipe.value < -4 ? settle(0) : onPress())}
+                accessibilityRole="button"
+                accessibilityLabel={`Panel ${number}, ${takeCount(panel.takes.length)}${
+                  panel.note ? `, ${panel.note}` : ''
+                }`}
+                style={StyleSheet.absoluteFill}
+              >
+                <StillImage source={panel.source} />
+                {playing && panel.video ? <GlanceVideo uri={panel.video} time={panel.time} /> : null}
+                {panel.takes.length > 1 && (
+                  <ThemedText style={styles.takesLabel}>{panel.takes.length} Takes</ThemedText>
+                )}
+                {/* The scene's number, as on the Shots board. */}
+                <View style={styles.takesBadge}>
+                  <ThemedText style={styles.takesBadgeText}>{number}</ThemedText>
+                </View>
+              </Pressable>
+            ) : (
+              <Pressable
+                onPress={onPress}
+                accessibilityRole="button"
+                accessibilityLabel={`Empty panel ${number}, upload a video`}
+                style={[
+                  StyleSheet.absoluteFill,
+                  styles.slotEmpty,
+                  {
+                    backgroundColor: SLOT_SHADES[(number - 1) % SLOT_SHADES.length],
+                  },
+                ]}
+              >
+                <Icon name="upload" size={22} color={slotInk(number)} />
+                <ThemedText type="caption" style={{ color: slotInk(number) }}>
+                  Upload a video
+                </ThemedText>
+                <View style={styles.takesBadge}>
+                  <ThemedText style={styles.takesBadgeText}>{number}</ThemedText>
+                </View>
+              </Pressable>
             )}
-            {/* The scene's number, as on the Shots board. */}
-            <View style={styles.takesBadge}>
-              <ThemedText style={styles.takesBadgeText}>{number}</ThemedText>
-            </View>
-          </Pressable>
-        ) : (
-          <Pressable
-            onPress={onPress}
-            accessibilityRole="button"
-            accessibilityLabel={`Empty panel ${number}, upload a video`}
-            style={[
-              StyleSheet.absoluteFill,
-              styles.slotEmpty,
-              {
-                backgroundColor: SLOT_SHADES[(number - 1) % SLOT_SHADES.length],
-              },
-            ]}>
-            <Icon name="upload" size={22} color={slotInk(number)} />
-            <ThemedText type="caption" style={{ color: slotInk(number) }}>
-              Upload a video
-            </ThemedText>
-            <View style={styles.takesBadge}>
-              <ThemedText style={styles.takesBadgeText}>{number}</ThemedText>
-            </View>
-          </Pressable>
-        )}
-      </Animated.View>
-      </Animated.View>
+          </Animated.View>
+        </Animated.View>
       </View>
     </View>
   );
@@ -380,10 +363,7 @@ export default function StoryboardScreen() {
     // Skip the first event and the instant jump when the reel loops round.
     if (dt <= 0 || dt > 120 || Math.abs(moved) > step) return;
     const speed = Math.max(-1, Math.min(1, moved / dt / 3));
-    bend.value = withSequence(
-      withTiming(speed, { duration: 60 }),
-      withSpring(0, { damping: 9, stiffness: 140 }),
-    );
+    bend.value = withSequence(withTiming(speed, { duration: 60 }), withSpring(0, { damping: 9, stiffness: 140 }));
   });
   const total = panels.length || PLACEHOLDERS;
   // Slot 0 is the copy above the first still, so still i sits at (i + 1) steps.
@@ -416,7 +396,11 @@ export default function StoryboardScreen() {
   const hereNumber = Math.min(current, panels.length - 1) + 1;
   useEffect(() => {
     if (!isFocused || !here) return;
-    setTabAccessory({ icon: 'share', label: `Share shot ${hereNumber}`, onPress: () => void shareShot(here, setStatus) });
+    setTabAccessory({
+      icon: 'share',
+      label: `Share shot ${hereNumber}`,
+      onPress: () => void shareShot(here, setStatus),
+    });
     return () => setTabAccessory(null);
   }, [isFocused, here, hereNumber]);
 
@@ -500,8 +484,7 @@ export default function StoryboardScreen() {
   // With nothing on the board yet there's nothing to be a take of, so skip the question.
   async function add(next: Pending, asTake: boolean) {
     setPending(null);
-    const added =
-      next.kind === 'photo' ? (addPhoto(next.uri, asTake), true) : await addVideo(next.uri, asTake);
+    const added = next.kind === 'photo' ? (addPhoto(next.uri, asTake), true) : await addVideo(next.uri, asTake);
     if (added && next.shotId) setShots((existing) => existing.filter((s) => s.id !== next.shotId));
   }
 
@@ -574,9 +557,7 @@ export default function StoryboardScreen() {
   function chooseMain(target: Panel, take: Take) {
     if (take.source === target.source) return;
     setPanels((existing) =>
-      existing.map((p) =>
-        p.id === target.id ? { ...p, source: take.source, time: take.time, video: take.video } : p,
-      ),
+      existing.map((p) => (p.id === target.id ? { ...p, source: take.source, time: take.time, video: take.video } : p)),
     );
   }
 
@@ -605,10 +586,9 @@ export default function StoryboardScreen() {
         accessibilityLabel="Storyboard"
         // Start on the current still, not the copy above it, and stay on it if the reel's size
         // changes (rotation, new stills).
-        onContentSizeChange={() =>
-          reel.current?.scrollTo({ y: (current + 1) * step, animated: false })
-        }
-        contentContainerStyle={{ paddingVertical: (height - step) / 2 }}>
+        onContentSizeChange={() => reel.current?.scrollTo({ y: (current + 1) * step, animated: false })}
+        contentContainerStyle={{ paddingVertical: (height - step) / 2 }}
+      >
         {reelSlots(panels.length || PLACEHOLDERS).map(({ index, real }) => {
           const p = panels[real];
           return (
@@ -648,11 +628,7 @@ export default function StoryboardScreen() {
       </DropIn>
 
       {panels.length > 1 && (
-        <ReelDots
-          count={panels.length}
-          current={Math.min(current, lastIndex)}
-          style={{ top: height / 2 - 45 }}
-        />
+        <ReelDots count={panels.length} current={Math.min(current, lastIndex)} style={{ top: height / 2 - 45 }} />
       )}
 
       <View pointerEvents="box-none" style={[styles.topBar, { top: insets.top + 56 }]}>
@@ -668,19 +644,19 @@ export default function StoryboardScreen() {
           horizontal
           showsHorizontalScrollIndicator={false}
           style={[styles.strip, { bottom: TabBarSpace + insets.bottom + Spacing.two }]}
-          contentContainerStyle={styles.chips}>
+          contentContainerStyle={styles.chips}
+        >
           {shots.map((shot) => (
             <Pressable
               key={shot.id}
               onPress={() => addShot(shot)}
               disabled={busy}
               accessibilityRole="button"
-              style={({ pressed }) => [styles.chip, pressed && styles.pressed]}>
+              style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
+            >
               <Icon name={shot.kind === 'photo' ? 'photo' : 'video'} size={14} color="#FFFFFF" />
               <ThemedText type="caption" style={styles.white}>
-                {shot.kind === 'photo'
-                  ? 'Add photo'
-                  : `Add clip ${formatTime(shot.seconds ?? 0).slice(3)}`}
+                {shot.kind === 'photo' ? 'Add photo' : `Add clip ${formatTime(shot.seconds ?? 0).slice(3)}`}
               </ThemedText>
             </Pressable>
           ))}
@@ -704,14 +680,16 @@ export default function StoryboardScreen() {
                 paddingTop: insets.top + Spacing.two,
                 paddingBottom: insets.bottom + Spacing.four,
               },
-            ]}>
+            ]}
+          >
             <View style={[styles.page, styles.header]}>
               <Pressable
                 onPress={closePanel}
                 hitSlop={4}
                 accessibilityRole="button"
                 accessibilityLabel="Close"
-                style={({ pressed }) => [styles.close, pressed && styles.pressed]}>
+                style={({ pressed }) => [styles.close, pressed && styles.pressed]}
+              >
                 <Icon name="close" size={18} color={FILM} />
               </Pressable>
               <View style={styles.headerCenter}>
@@ -722,7 +700,8 @@ export default function StoryboardScreen() {
                   <View
                     style={styles.takeDots}
                     accessible
-                    accessibilityLabel={`Take ${Math.min(takeView, opened.takes.length - 1) + 1} of ${opened.takes.length}`}>
+                    accessibilityLabel={`Take ${Math.min(takeView, opened.takes.length - 1) + 1} of ${opened.takes.length}`}
+                  >
                     {opened.takes.map((take, i) => {
                       const away = Math.abs(i - takeView);
                       const size = away === 0 ? 8 : away === 1 ? 6 : 4;
@@ -774,7 +753,8 @@ export default function StoryboardScreen() {
                 contentContainerStyle={{
                   gap: TAKE_GAP,
                   paddingHorizontal: (pageWidth - takeWidth) / 2,
-                }}>
+                }}
+              >
                 {opened.takes.map((take, i) => {
                   const isMain = take.source === opened.source;
                   return (
@@ -785,24 +765,21 @@ export default function StoryboardScreen() {
                         chooseMain(opened, take);
                       }}
                       accessibilityRole="button"
-                      accessibilityLabel={`Take ${i + 1} of ${opened.takes.length}${
-                        isMain ? ', main take' : ''
-                      }`}
+                      accessibilityLabel={`Take ${i + 1} of ${opened.takes.length}${isMain ? ', main take' : ''}`}
                       style={[
                         styles.takeCard,
                         {
                           width: takeWidth,
                           height: Math.round(takeWidth * TAKE_RATIO),
                         },
-                      ]}>
+                      ]}
+                    >
                       <StillImage source={take.source} />
                       {/* The take in view plays its clip, with sound. */}
                       {take.video && i === Math.min(takeView, opened.takes.length - 1) ? (
                         <GlanceVideo uri={take.video} time={take.time} muted={false} />
                       ) : null}
-                      {opened.takes.length > 1 ? (
-                        <ThemedText style={styles.takeLabel}>Take {i + 1}</ThemedText>
-                      ) : null}
+                      {opened.takes.length > 1 ? <ThemedText style={styles.takeLabel}>Take {i + 1}</ThemedText> : null}
                       {/* As on the storyboard/scene board: the take in the middle is the main take. */}
                       {i === Math.min(takeView, opened.takes.length - 1) ? (
                         <View style={styles.mainPill} accessibilityLabel="Main take">
@@ -819,11 +796,7 @@ export default function StoryboardScreen() {
         )}
       </Modal>
 
-      <Modal
-        visible={!!pending}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setPending(null)}>
+      <Modal visible={!!pending} transparent animationType="slide" onRequestClose={() => setPending(null)}>
         <Pressable
           style={styles.flex}
           onPress={() => setPending(null)}
@@ -838,7 +811,8 @@ export default function StoryboardScreen() {
             <Pressable
               onPress={() => add(pending, true)}
               accessibilityRole="button"
-              style={({ pressed }) => [styles.choiceRow, pressed && styles.pressed]}>
+              style={({ pressed }) => [styles.choiceRow, pressed && styles.pressed]}
+            >
               <ThemedText style={styles.white}>As a new take</ThemedText>
               <ThemedText type="caption" style={styles.muted}>
                 {pending.kind === 'video'
@@ -849,7 +823,8 @@ export default function StoryboardScreen() {
             <Pressable
               onPress={() => add(pending, false)}
               accessibilityRole="button"
-              style={({ pressed }) => [styles.choiceRow, pressed && styles.pressed]}>
+              style={({ pressed }) => [styles.choiceRow, pressed && styles.pressed]}
+            >
               <ThemedText style={styles.white}>As new panels</ThemedText>
               <ThemedText type="caption" style={styles.muted}>
                 Adds to the end of the storyboard.

@@ -5,7 +5,14 @@ import type { BottomTabBarProps } from 'expo-router/tabs';
 import { useEffect, type ReactNode } from 'react';
 import { Image } from 'expo-image';
 import { Platform, Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
-import Animated, { FadeIn, FadeOut, LinearTransition, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, {
+  FadeIn,
+  FadeOut,
+  LinearTransition,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 
 import { Icon } from '@/components/icon';
 import { Spacing } from '@/constants/theme';
@@ -92,38 +99,37 @@ export function RouteTabBar({ state, navigateToTab, insets }: BottomTabBarProps)
 
   return (
     <View style={styles.wrap} pointerEvents="box-none">
-      <View
-        style={[styles.center, { paddingBottom: Math.max(insets.bottom, Spacing.three) }]}
-        pointerEvents="box-none">
+      <View style={[styles.center, { paddingBottom: Math.max(insets.bottom, Spacing.three) }]} pointerEvents="box-none">
         <Animated.View layout={SLIDE}>
-        <ClearGlass style={styles.bar}>
-          {/* A faint sheen across the top edge, like light catching the glass. */}
-          <LinearGradient
-            pointerEvents="none"
-            colors={['rgba(255, 255, 255, 0.22)', 'rgba(255, 255, 255, 0)']}
-            locations={[0, 0.6]}
-            style={StyleSheet.absoluteFill}
-          />
-          <Animated.View pointerEvents="none" style={[styles.spot, spotStyle]} />
-          <View style={styles.row} accessibilityRole="tablist">
-            {TABS.map((tab, i) => {
-              const selected = i === activeIndex;
-              return (
-                <Pressable
-                  key={tab.route}
-                  onPress={() => go(tab.route)}
-                  accessibilityRole="tab"
-                  accessibilityLabel={tab.name}
-                  accessibilityState={{ selected }}
-                  style={({ pressed }) => [styles.item, pressed && styles.pressed]}>
-                  <View style={!selected && styles.resting}>
-                    <TabIcon route={tab.route} />
-                  </View>
-                </Pressable>
-              );
-            })}
-          </View>
-        </ClearGlass>
+          <ClearGlass style={styles.bar}>
+            {/* A faint sheen across the top edge, like light catching the glass. */}
+            <LinearGradient
+              pointerEvents="none"
+              colors={['rgba(255, 255, 255, 0.22)', 'rgba(255, 255, 255, 0)']}
+              locations={[0, 0.6]}
+              style={StyleSheet.absoluteFill}
+            />
+            <Animated.View pointerEvents="none" style={[styles.spot, spotStyle]} />
+            <View style={styles.row} accessibilityRole="tablist">
+              {TABS.map((tab, i) => {
+                const selected = i === activeIndex;
+                return (
+                  <Pressable
+                    key={tab.route}
+                    onPress={() => go(tab.route)}
+                    accessibilityRole="tab"
+                    accessibilityLabel={tab.name}
+                    accessibilityState={{ selected }}
+                    style={({ pressed }) => [styles.item, pressed && styles.pressed]}
+                  >
+                    <View style={!selected && styles.resting}>
+                      <TabIcon route={tab.route} />
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </ClearGlass>
         </Animated.View>
         {/* A screen's own button (Shots: Share), as tall as the bar, beside it. */}
         {accessory ? (
@@ -131,12 +137,14 @@ export function RouteTabBar({ state, navigateToTab, insets }: BottomTabBarProps)
             entering={FadeIn.duration(180)}
             exiting={FadeOut.duration(120)}
             layout={SLIDE}
-            style={styles.accessoryWrap}>
+            style={styles.accessoryWrap}
+          >
             <Pressable
               onPress={accessory.onPress}
               accessibilityRole="button"
               accessibilityLabel={accessory.label}
-              style={({ pressed }) => pressed && styles.pressed}>
+              style={({ pressed }) => pressed && styles.pressed}
+            >
               <ClearGlass style={styles.accessory}>
                 <LinearGradient
                   pointerEvents="none"
@@ -179,9 +187,7 @@ const styles = StyleSheet.create({
     boxShadow: '0px 10px 30px rgba(0, 0, 0, 0.25)',
     // Blurs what's behind the bar in the browser; ignored on iPhone, where liquid glass
     // (or this nearly clear fill) is used instead.
-    ...(Platform.OS === 'web'
-      ? ({ backdropFilter: 'blur(18px) saturate(150%)' } as unknown as ViewStyle)
-      : null),
+    ...(Platform.OS === 'web' ? ({ backdropFilter: 'blur(18px) saturate(150%)' } as unknown as ViewStyle) : null),
   },
   spot: {
     position: 'absolute',

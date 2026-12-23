@@ -10,12 +10,18 @@ const BIG =
 const CREATURE =
   /^(dragon|parrot|bird|owl|eagle|hawk|falcon|raven|crow|cat|kitten|dog|puppy|monkey|fox|bear|panda|koala|bunny|rabbit|penguin|dinosaur|unicorn|sloth|squirrel|raccoon|lizard|snake|animal|monster|alien|robot|ghost|angel|devil|fairy|wing|wings)s?$/;
 // Of the usual size, and well enough known to be asked for in passing ("knife in my hand").
-const ORDINARY = /^(knife|knive|spoon|fork|scissor|brush|flashlight|feather|leaf|pizza|burger|sandwich|salad|bowl|book|bottle|wand|microphone|chainsaw|basketball|football|teddy)s?$/;
+const ORDINARY =
+  /^(knife|knive|spoon|fork|scissor|brush|flashlight|feather|leaf|pizza|burger|sandwich|salad|bowl|book|bottle|wand|microphone|chainsaw|basketball|football|teddy)s?$/;
 
 // Where a thing is worn when nobody says where. 'face': as a mask. undefined: held in the hand.
 export function restsOn(name: string): Place | 'face' | undefined {
   if (/\bmasks?$/i.test(name)) return 'face';
-  if (/\b(hats?|caps?|crowns?|tiaras?|helmets?|wigs?|halos?|beanies?|berets?|headbands?|sombreros?|fedoras?|turbans?|antlers|horns|(?:bunny|cat|dog|mouse|rabbit|fox) ears)$/i.test(name)) return 'head';
+  if (
+    /\b(hats?|caps?|crowns?|tiaras?|helmets?|wigs?|halos?|beanies?|berets?|headbands?|sombreros?|fedoras?|turbans?|antlers|horns|(?:bunny|cat|dog|mouse|rabbit|fox) ears)$/i.test(
+      name,
+    )
+  )
+    return 'head';
   if (/\b(glasses|sunglasses|goggles|shades|spectacles|monocle)$/i.test(name)) return 'eyes';
   if (/\b(moustaches?|mustaches?)$/i.test(name)) return 'mouth';
   if (/\bbeards?$/i.test(name)) return 'chin';
@@ -32,7 +38,10 @@ export function isKnownThing(name: string): boolean {
 // How a thing is held in the hand, from its last words: a `Hold` in HandGrip.swift, which looks at the
 // picture for the rest. 'auto': a long thing near its end, anything else round its middle.
 const HOLDS: [string, RegExp][] = [
-  ['handle', /\b(mug|cup|teacup|teapot|jug|pitcher|kettle|basket|bucket|lantern|purse|bag|handbag|briefcase|suitcase)s?$/],
+  [
+    'handle',
+    /\b(mug|cup|teacup|teapot|jug|pitcher|kettle|basket|bucket|lantern|purse|bag|handbag|briefcase|suitcase)s?$/,
+  ],
   ['loops', /\b(scissors?|shears|pliers)$/],
   ['hilt', /\b(sword|saber|sabre|lightsaber|katana|knife|dagger|machete|screwdriver)s?$/],
   [
@@ -62,14 +71,31 @@ const MODEL_WORDS: Record<(typeof MODELS)[number], RegExp> = {
   crown: /^((king'?s?|queen'?s?|kings|queens|royal|gold|golden) )?crown$/,
 };
 const TINTS: Record<string, string> = {
-  red: 'C8202B', orange: 'F07818', yellow: 'F2C230', green: '2F9E4F', blue: '2563D9', purple: '7A3CC8', pink: 'EE6FA8',
-  black: '16161A', white: 'F4F2EC', brown: '6B4226', gray: '85888E', grey: '85888E', silver: 'C4C8CE', turquoise: '2BB8B0',
+  red: 'C8202B',
+  orange: 'F07818',
+  yellow: 'F2C230',
+  green: '2F9E4F',
+  blue: '2563D9',
+  purple: '7A3CC8',
+  pink: 'EE6FA8',
+  black: '16161A',
+  white: 'F4F2EC',
+  brown: '6B4226',
+  gray: '85888E',
+  grey: '85888E',
+  silver: 'C4C8CE',
+  turquoise: '2BB8B0',
 };
 const COLOR = new RegExp(`\\b(${Object.keys(TINTS).join('|')})\\b`);
 export const isModel = (thing: string) => thing.startsWith('model:');
 export function modelFor(name: string): string | undefined {
-  const said = name.toLowerCase().trim(), color = said.match(COLOR)?.[1];
-  const plain = said.replace(COLOR, ' ').replace(/\b(big|small|little|nice|real|3d)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  const said = name.toLowerCase().trim(),
+    color = said.match(COLOR)?.[1];
+  const plain = said
+    .replace(COLOR, ' ')
+    .replace(/\b(big|small|little|nice|real|3d)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   const model = MODELS.find((m) => MODEL_WORDS[m].test(plain));
   return model && `model:${model}${color ? `#tint=${TINTS[color]}` : ''}`;
 }
@@ -85,7 +111,12 @@ export function sizeFor(name: string, place: Place, model = false): number {
   if (model) return /sword/.test(name) ? 0.75 : 1;
   const last = name.toLowerCase().trim().split(/\s+/).at(-1) ?? '';
   // Worn where it belongs, on a small part of the face, or a picture of fire: as it is.
-  if (restsOn(name) || /^(eyes|leftEye|rightEye|nose|mouth|chin|forehead|(left|right)(Ear|Cheek|Wrist))$/.test(place) || /^(fire|fireball|flames?)$/.test(last)) return 1;
+  if (
+    restsOn(name) ||
+    /^(eyes|leftEye|rightEye|nose|mouth|chin|forehead|(left|right)(Ear|Cheek|Wrist))$/.test(place) ||
+    /^(fire|fireball|flames?)$/.test(last)
+  )
+    return 1;
   const hand = /hand$/i.test(place);
   if (SMALL.test(last)) return hand ? 0.5 : 0.65;
   if (BIG.test(last)) return hand ? 2 : 1.5;

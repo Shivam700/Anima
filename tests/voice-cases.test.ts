@@ -35,6 +35,10 @@ for (const row of ROWS) {
   const known = KNOWN_WRONG.includes(row.said);
   test(`"${row.said}"${row.on ? ` with ${row.on.join(' and ')}` : ''}${known ? ' (known wrong)' : ''}`, () => {
     const commands = outcome(row, answers.get(row.i));
-    assert.equal(isRight(row, commands), !known, known ? 'this works now: take it out of KNOWN_WRONG' : `came out as ${JSON.stringify(commands)}`);
+    assert.equal(
+      isRight(row, commands),
+      !known,
+      known ? 'this works now: take it out of KNOWN_WRONG' : `came out as ${JSON.stringify(commands)}`,
+    );
   });
 }

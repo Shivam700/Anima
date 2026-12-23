@@ -147,7 +147,8 @@ function Compare({ take, slow }: { take: Take; slow: boolean }) {
       style={StyleSheet.absoluteFill}
       {...pan.panHandlers}
       accessible
-      accessibilityLabel={`The real ${take.subject}. Drag sideways to compare it with the original.`}>
+      accessibilityLabel={`The real ${take.subject}. Drag sideways to compare it with the original.`}
+    >
       <VideoView player={real} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} />
       <Animated.View style={[styles.clip, clipStyle]} pointerEvents="none">
         <VideoView player={original} style={[styles.full, { width }]} contentFit="cover" nativeControls={false} />
@@ -257,13 +258,15 @@ export default function ArTakeScreen() {
 
       <View
         style={[styles.overlay, { paddingTop: insets.top + Spacing.two, paddingBottom: insets.bottom + Spacing.four }]}
-        pointerEvents="box-none">
+        pointerEvents="box-none"
+      >
         <View style={styles.top} pointerEvents="box-none">
           <Pressable
             onPress={() => router.back()}
             accessibilityRole="button"
             accessibilityLabel="Back to the AR camera"
-            style={styles.round}>
+            style={styles.round}
+          >
             <Icon name="back" color={ON_DARK} />
           </Pressable>
           {takes.length > 1 && (
@@ -273,7 +276,8 @@ export default function ArTakeScreen() {
                 disabled={index >= takes.length - 1}
                 accessibilityRole="button"
                 accessibilityLabel="Older take"
-                style={[styles.round, index >= takes.length - 1 && styles.disabled]}>
+                style={[styles.round, index >= takes.length - 1 && styles.disabled]}
+              >
                 <Icon name="earlier" color={ON_DARK} />
               </Pressable>
               <ThemedText style={styles.chipText}>
@@ -284,7 +288,8 @@ export default function ArTakeScreen() {
                 disabled={index <= 0}
                 accessibilityRole="button"
                 accessibilityLabel="Newer take"
-                style={[styles.round, index <= 0 && styles.disabled]}>
+                style={[styles.round, index <= 0 && styles.disabled]}
+              >
                 <Icon name="later" color={ON_DARK} />
               </Pressable>
             </View>
@@ -305,7 +310,8 @@ export default function ArTakeScreen() {
                 accessibilityRole="switch"
                 accessibilityState={{ checked: slow }}
                 accessibilityLabel="Slow motion"
-                style={[styles.option, slow && styles.optionOn]}>
+                style={[styles.option, slow && styles.optionOn]}
+              >
                 <Icon name="slow" color={slow ? '#000000' : ON_DARK} size={18} />
                 <ThemedText style={slow ? styles.actionText : styles.chipText}>Slow-mo</ThemedText>
               </Pressable>
@@ -314,7 +320,8 @@ export default function ArTakeScreen() {
                   onPress={save}
                   disabled={busy !== null}
                   accessibilityRole="button"
-                  style={[styles.action, busy !== null && styles.disabled]}>
+                  style={[styles.action, busy !== null && styles.disabled]}
+                >
                   {busy === 'save' ? <ActivityIndicator color="#000000" /> : <Icon name="save" color="#000000" />}
                   <ThemedText style={styles.actionText}>Save</ThemedText>
                 </Pressable>
@@ -322,7 +329,8 @@ export default function ArTakeScreen() {
                   onPress={share}
                   disabled={busy !== null}
                   accessibilityRole="button"
-                  style={[styles.action, styles.actionQuiet, busy !== null && styles.disabled]}>
+                  style={[styles.action, styles.actionQuiet, busy !== null && styles.disabled]}
+                >
                   {busy === 'share' ? <ActivityIndicator color={ON_DARK} /> : <Icon name="share" color={ON_DARK} />}
                   <ThemedText style={styles.chipText}>Share</ThemedText>
                 </Pressable>

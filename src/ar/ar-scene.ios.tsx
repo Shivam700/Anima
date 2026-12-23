@@ -1,12 +1,7 @@
 import { useRef, useState } from 'react';
 import { StyleSheet } from 'react-native';
 
-import {
-  ArCameraModule,
-  ArCameraView,
-  type ArCameraViewRef,
-  type TrackingState,
-} from '../../modules/ar-camera';
+import { ArCameraModule, ArCameraView, type ArCameraViewRef, type TrackingState } from '../../modules/ar-camera';
 
 export type ArSceneStatus = { supported: boolean; tracking: TrackingState; placed: number };
 

@@ -134,7 +134,12 @@ export function DescribeVoice({
           accessibilityRole="button"
           accessibilityLabel={phase === 'listening' ? 'Stop and make it' : `Describe a ${noun} by voice`}
           accessibilityState={{ busy: phase === 'making', selected: phase === 'listening' }}
-          style={({ pressed }) => [styles.shutter, phase === 'listening' && styles.shutterOn, pressed && styles.pressed]}>
+          style={({ pressed }) => [
+            styles.shutter,
+            phase === 'listening' && styles.shutterOn,
+            pressed && styles.pressed,
+          ]}
+        >
           <View style={styles.record} />
           <Image source={SHUTTER_ORB} style={styles.orb} contentFit="cover" />
           {phase === 'making' ? <ActivityIndicator style={StyleSheet.absoluteFill} color="#FFFFFF" /> : null}

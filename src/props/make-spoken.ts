@@ -19,16 +19,25 @@ export type MakeStep = 'checking' | 'drawing' | 'cutting';
 export class MakeError extends Error {}
 
 // `picture`: the prop's picture. `saved`: the copy the camera reads, kept under its name.
-export async function makeSpoken(name: string, onStep: (step: MakeStep) => void): Promise<{ picture: string; saved: string }> {
+export async function makeSpoken(
+  name: string,
+  onStep: (step: MakeStep) => void,
+): Promise<{ picture: string; saved: string }> {
   const now = Date.now();
   while (asked.length && now - asked[0] > 3_600_000) asked.shift();
-  if (asked.length >= MOST_AN_HOUR) throw new MakeError(`That’s ${MOST_AN_HOUR} new props this hour, the most I’ll make. Use one you have, or try later.`);
+  if (asked.length >= MOST_AN_HOUR)
+    throw new MakeError(
+      `That’s ${MOST_AN_HOUR} new props this hour, the most I’ll make. Use one you have, or try later.`,
+    );
   asked.push(now);
 
   const drawn = await draw(name);
   onStep('cutting');
   // Vision reads pictures from files.
-  const file = new File(Paths.cache, `spoken-${now}-${Math.round(Math.random() * 1e6)}.${drawn.startsWith('data:image/png') ? 'png' : 'jpg'}`);
+  const file = new File(
+    Paths.cache,
+    `spoken-${now}-${Math.round(Math.random() * 1e6)}.${drawn.startsWith('data:image/png') ? 'png' : 'jpg'}`,
+  );
   file.create();
   await file.write(bytesFromBase64(drawn.slice(drawn.indexOf(',') + 1)));
   // No object found: the camera takes the plain background away itself.
@@ -39,7 +48,11 @@ export async function makeSpoken(name: string, onStep: (step: MakeStep) => void)
 // The Expo server prepares this route the first time it is asked, which takes a few seconds: done as the
 // camera opens. Nothing is asked for, so nothing is paid.
 export function readyMaker() {
-  void fetch(`${API}/api/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
+  void fetch(`${API}/api/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  }).catch(() => {});
 }
 
 // The words may have been heard wrong ("coffee mark"): what was most likely asked for ("coffee mug"), or

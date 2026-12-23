@@ -7,7 +7,10 @@ import type { Scene } from '../../src/fx/understand';
 // not written for.
 type Case = { said: string; want: RegExp | null; on?: string[]; fresh?: boolean };
 
-export const SCENE: Omit<Scene, 'on'> = { names: ['red mug', 'pirate sword', 'starry night'], paintings: ['starry night'] };
+export const SCENE: Omit<Scene, 'on'> = {
+  names: ['red mug', 'pirate sword', 'starry night'],
+  paintings: ['starry night'],
+};
 
 export const CASES: Case[] = [
   // Asked for in other words.

@@ -12,7 +12,12 @@ const PICTURES = {
 
 // The 3D props that come with the app, in the camera's drawer. `inUse`: things on or in the hand
 // ("model:mug").
-export function ModelTiles({ inUse, style, styleOn, onPick }: {
+export function ModelTiles({
+  inUse,
+  style,
+  styleOn,
+  onPick,
+}: {
   inUse: string[];
   style: StyleProp<ViewStyle>;
   styleOn: StyleProp<ViewStyle>;
@@ -27,7 +32,8 @@ export function ModelTiles({ inUse, style, styleOn, onPick }: {
         accessibilityRole="button"
         accessibilityLabel={on ? `Put down the ${model}` : `Use the ${model}`}
         accessibilityState={{ selected: on }}
-        style={[style, on && styleOn]}>
+        style={[style, on && styleOn]}
+      >
         <Image source={PICTURES[model]} style={StyleSheet.absoluteFill} contentFit="contain" />
       </Pressable>
     );

@@ -154,9 +154,8 @@ about effects become one: `scene`, a list with one entry per feature.
 
 What each feature is measured on is in [features.md](features.md), always on the same clips, upright and sideways.
 
-**Formatters:** none today. [Expo's own setup](https://docs.expo.dev/guides/using-eslint/) runs Prettier inside
-`expo lint`. [swift-format](https://github.com/swiftlang/swift-format) comes with Xcode. The first run touches nearly
-every file, so it is a pull request of its own.
+**Formatters:** Prettier for TypeScript (`npm run format`), checked on every pull request.
+[swift-format](https://github.com/swiftlang/swift-format) for Swift is still to come: it needs Xcode.
 
 ## 8. Where today's code goes
 
@@ -190,7 +189,7 @@ screens before they are deleted.
 One pull request each. The app works after every one, and the recorded clips look the same before and after.
 
 1. **Get to one branch.** Done, 2026-12-23.
-2. **Format everything**, and nothing else.
+2. **Format everything**, and nothing else. TypeScript done, 2026-12-23. Swift is formatted as its files move (5 and 6).
 3. **Delete** the dropped code. Done, 2026-12-23.
 4. **Business logic out of the camera screen**, one feature at a time, each with its tests. Then the import rules.
 5. **`Seeing/`**: hands found once, then the person, then face and body.

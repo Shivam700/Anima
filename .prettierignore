@@ -1,0 +1,8 @@
+# Words for people, and data written by programs.
+*.md
+*.json
+.expo
+dist
+example
+ios
+android

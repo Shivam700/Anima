@@ -57,12 +57,5 @@ export function Icon({
   weight?: 'ultraLight' | 'thin' | 'light' | 'regular' | 'medium';
 }) {
   const [ios, material] = ICONS[name];
-  return (
-    <SymbolView
-      name={{ ios, android: material, web: material }}
-      size={size}
-      tintColor={color}
-      weight={weight}
-    />
-  );
+  return <SymbolView name={{ ios, android: material, web: material }} size={size} tintColor={color} weight={weight} />;
 }

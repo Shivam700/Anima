@@ -57,7 +57,24 @@ export type Placed = {
 };
 
 // Speech arrives in pieces: "on my right should" is the start of "shoulder".
-const WHOLE = ['head', 'forehead', 'eyes', 'mouth', 'cheek', 'neck', 'throat', 'shoulder', 'chest', 'stomach', 'belly', 'tummy', 'elbow', 'wrist', 'knee', 'ankle'];
+const WHOLE = [
+  'head',
+  'forehead',
+  'eyes',
+  'mouth',
+  'cheek',
+  'neck',
+  'throat',
+  'shoulder',
+  'chest',
+  'stomach',
+  'belly',
+  'tummy',
+  'elbow',
+  'wrist',
+  'knee',
+  'ankle',
+];
 const LAST = new RegExp(`\\b((?:my|his|her|their) (?:(?:left|right|both) )?)(\\w{4,})$`);
 function wholeWord(p: string) {
   return p.replace(LAST, (all: string, before: string, word: string) => {
@@ -69,9 +86,16 @@ function wholeWord(p: string) {
 // Where a phrase says something goes. null: it names no place. The whole face is not one of these: a
 // thing on the face is worn as a mask.
 export function placesIn(phrase: string): Placed | null {
-  const p = wholeWord(phrase.toLowerCase().replace(/[^a-z0-9' -]/g, ' ').replace(/\s+/g, ' ').trim());
+  const p = wholeWord(
+    phrase
+      .toLowerCase()
+      .replace(/[^a-z0-9' -]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim(),
+  );
   const alight = p.match(ALIGHT);
-  let from = -1, said = '';
+  let from = -1,
+    said = '';
   if (alight) said = alight[1];
   else {
     WHERE.lastIndex = 0;
@@ -83,7 +107,9 @@ export function placesIn(phrase: string): Placed | null {
   }
   if (!said) {
     // "On my back": a place it has no way to follow.
-    const other = p.match(/\b(?:on|onto|in|to|over|around|at|under)(?: top of)? (?:my|his|her|their)(?: (?:left|right|both))? (\w+)\b/);
+    const other = p.match(
+      /\b(?:on|onto|in|to|over|around|at|under)(?: top of)? (?:my|his|her|their)(?: (?:left|right|both))? (\w+)\b/,
+    );
     if (!other || /^(face|own|prop|props|camera|art|mask)$/.test(other[1])) return null;
     const nearest = NEAREST.find(([words]) => words.test(other[1]))?.[1];
     return { places: [], rest: p.slice(0, other.index).trim(), unknown: { part: other[1], nearest } };
@@ -94,7 +120,10 @@ export function placesIn(phrase: string): Placed | null {
     if (!part) continue;
     if (!part.sided) places.push(part.place);
     else {
-      const both = !!before || side === 'both' || (/(s|feet)$/.test(word) && side !== 'left' && side !== 'right' && part.place !== 'Hand');
+      const both =
+        !!before ||
+        side === 'both' ||
+        (/(s|feet)$/.test(word) && side !== 'left' && side !== 'right' && part.place !== 'Hand');
       // One pair of glasses for two eyes. (Fire burns on each: see `eachPlace`.)
       if (both && part.place === 'Eye') places.push('eyes');
       else if (both) places.push(`left${part.place}`, `right${part.place}`);
@@ -109,7 +138,10 @@ export function placesIn(phrase: string): Placed | null {
 }
 
 // Ends partway through saying where: "put fire on my", "on my left", "on my shoulder and".
-export const PLACE_UNFINISHED = new RegExp(`\\b(?:on|onto|in|into|to|over|around|from|off|and)(?: ${OWNER})?(?: (?:left|right|both|other))?\\s*$`, 'i');
+export const PLACE_UNFINISHED = new RegExp(
+  `\\b(?:on|onto|in|into|to|over|around|from|off|and)(?: ${OWNER})?(?: (?:left|right|both|other))?\\s*$`,
+  'i',
+);
 
 // The parts as people say them ("my left shoulder", "my head"), for speech recognition to expect.
 export const PLACE_WORDS = PARTS.flatMap(({ words, sided }) => {
@@ -123,11 +155,18 @@ export function eachPlace(places: Place[], fire: boolean): Place[] {
 }
 // Whether a place is one of those named: either eye belongs to "my eyes".
 export function isAmong(place: Place, places: Place[]) {
-  return places.includes(place) || (/Eye$/.test(place) && places.includes('eyes')) || (place === 'eyes' && places.some((p) => /Eye$/.test(p)));
+  return (
+    places.includes(place) ||
+    (/Eye$/.test(place) && places.includes('eyes')) ||
+    (place === 'eyes' && places.some((p) => /Eye$/.test(p)))
+  );
 }
 
 // Goes on with another place ("my head", "on my left knee", "elbow") rather than with another thing.
-const PLACE_NEXT = new RegExp(`^(?:(?:on|onto|in|into|to|over|around|also)\\b|(?:(?:both|each)(?: of)? )?(?:${OWNER} )?(?:(?:left|right|both|other)\\b|(?:${ALL})\\b)|(?:${OWNER})?\\s*$)`, 'i');
+const PLACE_NEXT = new RegExp(
+  `^(?:(?:on|onto|in|into|to|over|around|also)\\b|(?:(?:both|each)(?: of)? )?(?:${OWNER} )?(?:(?:left|right|both|other)\\b|(?:${ALL})\\b)|(?:${OWNER})?\\s*$)`,
+  'i',
+);
 export function placeNext(words: string) {
   return PLACE_NEXT.test(words.trim());
 }
@@ -137,7 +176,13 @@ const ONLY = new RegExp(
   `^(?:(?:and|also|on|onto|in|to|over|around) )*(?:(?:both|each)(?: of)? )?${OWNER} (?:(?:left|right|both|other) )?(?:${ALL})(?: (?:too|please|as well))?$`,
 );
 export function isOnlyPlace(phrase: string) {
-  return ONLY.test(phrase.toLowerCase().replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim());
+  return ONLY.test(
+    phrase
+      .toLowerCase()
+      .replace(/[^a-z ]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim(),
+  );
 }
 
 // "left shoulder".

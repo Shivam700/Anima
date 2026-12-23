@@ -5,7 +5,7 @@ import { asLook, EARS, EYES, MARKS } from '@/fx/characters';
 // so the key never ships inside the app.
 
 const SYSTEM =
-  'You design characters for a camera app. Every character is the same furry cartoon head, worn over a person\'s own; you choose its ears, ' +
+  "You design characters for a camera app. Every character is the same furry cartoon head, worn over a person's own; you choose its ears, " +
   'colors and markings so that it is as clearly as possible what was asked for. The words come from speech recognition and may be misheard: ' +
   'take what was most likely meant. If nothing makes sense, reply {"unknown": true}.\n' +
   'Never copy a character that belongs to someone (from a film, game, show, comic or brand) or a real person. Make an original one in the same ' +
@@ -43,6 +43,17 @@ export async function POST(request: Request) {
   if (made.unknown === true) return Response.json({ unknown: true });
   const look = asLook(made.look);
   if (!look) return Response.json({ error: 'The character could not be made. Try again.' }, { status: 502 });
-  const plain = (text: unknown) => (typeof text === 'string' ? text.replace(/[^\p{L}\p{N}' -]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) : '');
-  return Response.json({ name: plain(made.name).toLowerCase() || words, instead: plain(made.instead) || undefined, look });
+  const plain = (text: unknown) =>
+    typeof text === 'string'
+      ? text
+          .replace(/[^\p{L}\p{N}' -]/gu, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 40)
+      : '';
+  return Response.json({
+    name: plain(made.name).toLowerCase() || words,
+    instead: plain(made.instead) || undefined,
+    look,
+  });
 }

@@ -12,21 +12,14 @@ export const BOX = '#1C1C1E';
 export const ADDED = '#248A3D';
 export const LINE = 1.5;
 
-export function RoundButton({
-  icon,
-  label,
-  onPress,
-}: {
-  icon: IconName;
-  label: string;
-  onPress: () => void;
-}) {
+export function RoundButton({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
-      style={({ pressed }) => [wire.round, pressed && wire.pressed]}>
+      style={({ pressed }) => [wire.round, pressed && wire.pressed]}
+    >
       <Icon name={icon} size={20} color={INK} />
     </Pressable>
   );
@@ -56,7 +49,8 @@ export function WirePill({
         selected && wire.pillSelected,
         disabled && wire.disabled,
         pressed && wire.pressed,
-      ]}>
+      ]}
+    >
       <Icon name={icon} size={16} color={selected ? BOX : INK} />
       <ThemedText type="caption" style={[wire.pillText, selected && { color: BOX }]}>
         {children}

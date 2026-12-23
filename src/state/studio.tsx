@@ -90,9 +90,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         setProps((current) => (current.length ? current : saved.props));
         setSets((current) => (current.length ? current : saved.sets));
         setSplats((current) =>
-          Object.keys(current).length
-            ? current
-            : Object.fromEntries(saved.splats.map((s) => [s.prop, s.splat])),
+          Object.keys(current).length ? current : Object.fromEntries(saved.splats.map((s) => [s.prop, s.splat])),
         );
       })
       .catch((error) => console.warn('[library] could not load saved artwork:', error))
@@ -116,7 +114,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       if (cancelled) return;
       if (swap.size) {
         // A prop's voice name ("mask") follows it to its new address, before anything looks it up.
-        for (const [from, kept] of swap) if (props.includes(from)) await aliasArt(from, kept, 'fx-props').catch(() => {});
+        for (const [from, kept] of swap)
+          if (props.includes(from)) await aliasArt(from, kept, 'fx-props').catch(() => {});
         if (cancelled) return;
         const to = (uri: string) => swap.get(uri) ?? uri;
         setArtworks((current) => current.map((a) => ({ ...a, uri: to(a.uri) })));
@@ -211,7 +210,21 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       addSplat,
       removeSplat,
     }),
-    [photo, artworks, overrides, shots, panels, revealPanel, wearNext, props, sets, splats, addProp, addSplat, removeSplat],
+    [
+      photo,
+      artworks,
+      overrides,
+      shots,
+      panels,
+      revealPanel,
+      wearNext,
+      props,
+      sets,
+      splats,
+      addProp,
+      addSplat,
+      removeSplat,
+    ],
   );
 
   return <StudioContext value={value}>{children}</StudioContext>;
