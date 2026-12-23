@@ -1,5 +1,49 @@
 This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
 
+## Anima: the plan and the rules (read before every task)
+
+**Goal:** you film yourself on your iPhone, and what you ask for shows up on you, live.
+
+**Plan (draft: the owner has not confirmed the order).** Each is finished before the next starts.
+
+1. **Props by voice:** "give me a mug" looks real and stays in the grip, with the phone sideways.
+2. **Avatar:** any character you describe, the head first, then the full body.
+3. **Your painting on you:** works as a face mask. As a suit it is unsolved.
+
+**Done** means it works in a recording made on the owner's iPhone, not only on test videos.
+**Not now:** the brushstroke suit, the live AI suit, the gold fire character.
+
+### How to work
+
+- One task per pull request, never a cleanup and a feature together. Branch from the default branch, and get
+  one merged before starting the next: no stacks of unmerged pull requests.
+- A bug starts with a test: put what was really said or done in `tests/`, see it fail, then fix it.
+- `npm test`, `npx tsc --noEmit` and `npx expo lint` pass before a change is done. Never weaken a test to pass.
+- Say plainly what was not tested. Swift can't be compiled or run without a Mac, and tests on a computer say
+  nothing about how it looks or how fast it is on the phone.
+- When something breaks, add its rule below, in one line, in the same pull request as the fix.
+- Delete what an experiment leaves behind when it is dropped.
+
+### Rules we broke
+
+- **Check before the phone.** Run each version on recorded selfie video first. The owner is not the tester.
+- **Phone sideways.** That is how it is filmed, while the app stays upright. Test that way, at arm's length.
+- **The selfie picture is a mirror.** Left and right are swapped once, in `BodyPins.swift` (`mirrored`), never
+  in JavaScript. Flip test clips first.
+- **Microphone and headphones.** Turning on the microphone once crashed every launch. Check it with earphones on
+  and while the screen is being recorded.
+- **Real things look 3D.** A flat picture of a mug reads as paper. Common props are 3D models.
+- **Nothing comes on unasked.** The fire character only when named. Fire only when fire is said.
+- **General, not one-off.** Any prop on any part of the body, any character: never a feature for one of them.
+- **Paid pictures** are made only once the speaker has paused, and never retried by themselves.
+- **Original characters only.** Never copy a famous one.
+
+### Tried and dropped: don't suggest again as new
+
+- A full 3D body laid over the person from flat (2D) tracking: it never hid them.
+- The painting as brushstrokes on the body: it flickered, and the look was rejected.
+- Live outfit swaps with Decart Lucy (closed down) and VAST Eden Live.
+
 ## Expo has changed — do not trust your training data
 
 Expo ships breaking changes every SDK release. APIs you remember are likely renamed, moved, or removed. Before writing any code that touches an Expo, EAS, or React Native API:
@@ -17,11 +61,12 @@ npx expo install <package>  # ALWAYS use instead of npm/yarn/pnpm/bun add — re
 npx expo start              # start the dev server
 npx expo lint               # lint
 npx tsc --noEmit            # typecheck
+npm test                    # tests
 npx expo-doctor             # diagnose dependency and config issues
 npx expo install --fix      # fix incompatible package versions
 ```
 
-Run lint and typecheck before declaring any task done.
+Run lint, typecheck and the tests before declaring any task done.
 
 ## Navigation & Routing
 

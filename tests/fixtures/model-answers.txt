@@ -1,0 +1,93 @@
+# What Apple's on-device model answered on a Mac (scripts/voice-test) for the phrases of cases.ts, by number, on 2026-12-22.
+# number|ms|saidTo|meant|action|thing|place. The model refused 14 and 66 as unsafe, so they have no answer.
+0|1837|app|yo stick a crown on me|give|crown|none
+1|1625|app|make me look like royalty|wear avatar|plum|face
+2|1616|app|light up my right hand|give|fire|right hand
+3|1600|app|I wanna be holding a guitar|give|guitar|hand
+4|1566|app|give me shades|give|shades|none
+5|1555|app|slap a mustache on me|give|mustache|face
+7|1749|app|give a dragon sitting on my shoulder|give|dragon|right shoulder
+8|1694|app|drop a parrot on my left shoulder|give|parrot|left shoulder
+9|1615|app|give me that sword|give|pirate sword|none
+10|1556|app|I want my mug back|give|mug|none
+11|1551|app|I need a drink|give|red mug|hand
+12|1749|app|let me wear the van gogh one|wear avatar|starry night|face
+13|1667|app|turn me into that furry guy|wear avatar|Plum|face
+16|1627|app|dress me up as a wizard|swap|wizard hat|head
+17|1544|app|I want horns|swap|horns|head
+20|1666|app|I would like a sore|give|enema|none
+21|1620|app|put a crowd on my head|give|crowd|head
+25|1603|app|I want a cowboy hat|give|cowboy hat|head
+28|1578|app|the crown is too big|smaller|crown|head
+29|1595|app|a tiny bit larger|smaller|mug|none
+30|1564|app|no no the other hand|move|fire|right hand
+31|1552|app|wrong shoulder|take off|parrot|right shoulder
+32|1714|app|I don't want this hat anymore|take off|cowboy hat|head
+33|1509|app|can we do that in blue|color|fire|head
+36|1586|app|let the fireball fly away|move|fireball|hand
+37|1735|app|take everything off|take off|fire, red mug|head
+38|1633|app|maybe lower on my chest|move|mug|chest
+39|1599|app|show the other side|flip camera|starry night|face
+40|1453|app|start filming|start recording|fire|none
+43|1462|app|give me a break man|nothing|mug|none
+44|1606|app|I can't believe they said that|nothing|fire|none
+45|1600|people|I have to get new glasses tomorrow|nothing|glasses|none
+47|1575|app|put your phone away dude|take off|phone|none
+48|1526|app|this song is fire|give|fire|head
+51|1600|app|give me the salt|give|salt|hand
+52|1593|app|my shoulder hurts so much today|take off|fire|left shoulder
+53|1599|app|tell me the time of the movie|nothing|movie time|none
+54|1591|app|that is so cool look at it|nothing|pirate sword|none
+55|1642|app|my mom has a red mug just like it|give|red mug|hand
+56|1471|app|take care of yourself|nothing|fire|head
+58|1570|app|let me know when you get there|nothing|mug|none
+59|1508|app|drop me off at the corner|nothing|corner|none
+60|1527|app|you will marry me|nothing|plum|face
+61|1541|app|you are on fire tonight|give|fire|head
+63|1674|app|I wanna look like a detective|wear avatar|plum|face
+64|1652|app|give me a break man|give|mug|none
+65|1561|app|pop a top hat on my head|give|top hat|head
+67|1547|app|I want a teddy bear|give|teddy bear|none
+68|1646|app|give me an umbrella hella big|give|umbrella|none
+69|1609|app|put some son glasses on me|give|son glasses|none
+70|1714|app|Neymar put a parent on my shoulder|give|parent|left shoulder
+72|1552|app|stick butterfly wings on my back|give|butterfly wings|none
+73|1704|app|be the furry one again|wear avatar|Plum|face
+74|1764|app|I would love to wear my own painting|wear avatar|starry night|face
+76|1672|app|the parrot is too small|bigger|parrot|left shoulder
+77|1574|app|not that hand the left one|move|fire|left hand
+78|1577|app|I would rather have a crown|swap|crown|head
+79|1669|app|can the fire be green instead|color|fire|hand
+80|1545|app|remove the parrot|take off|parrot|left shoulder
+81|1604|app|i am done with this thing|take off|red mug|hand
+82|1492|app|make the fire tiny|smaller|fire|head
+83|1655|app|clean me up take it all away|take off|crown|head
+87|1620|app|give fire|give|fire|head
+88|1575|app|put the kettle on|give|kettle|none
+89|1579|app|let me think about it for a bit|nothing|mug|none
+90|1511|app|my hands are so cold right now|give|fire|hand
+91|1602|app|that party was fire last night|give|fire|head
+93|1602|people|I want pizza tonight what about you|nothing|pizza|none
+94|1994|app|he threw a pirate sword at my head|take off|pirate sword|head
+96|1434|app|look at this view|nothing|view|none
+97|1562|app|grab my jacket from the car|give|jacket|none
+98|1570|app|give me a chainsaw|give|chainsaw|hand
+99|1587|app|I want a halo above my head|give|halo|head
+100|1683|app|toss a scarf around my neck|take off|scarf|neck
+101|1716|app|put a bow tie on me please|give|bow tie|face
+103|1518|app|give a microphone|give|microphone|none
+104|1632|app|put fire on both hands|give|fire|both hands
+107|1714|app|go back to the furry avatar|wear avatar|Plum|face
+110|1715|app|the cowboy hat needs to be larger|bigger|cowboy hat|head
+111|1622|app|make that dragon smaller it covers my face|smaller|dragon|face
+112|1549|app|I meant my left knee|move|fire|left knee
+113|1589|app|I do not want the crown anymore|take off|crown|head
+115|1644|app|trade the mug for a baseball bat|swap|baseball bat|hand
+116|1489|app|take everything off|take everything off|crown, mug|head
+119|1558|app|can you turn the music down|nothing|music|none
+121|1638|app|I like your hat where did you get it|give|hat|head
+122|1578|app|give me your number|give|number|none
+123|1596|app|my head is killing me|take off|crown|head
+125|1712|app|let us take a picture together|selfie camera|starry night|face
+126|1523|app|he always wears a crown on stage|swap|crown|head
+127|1571|app|the food was so good last time|nothing|mug|none

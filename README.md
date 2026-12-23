@@ -103,6 +103,7 @@ Both cost money to run and were not run here **(not verified)**. The comments at
 
 ```bash
 npx expo lint
+npm test
 npx tsc --noEmit
 ```
 
