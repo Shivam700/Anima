@@ -218,7 +218,7 @@ final class HeldProp {
     card.model = ModelComponent(mesh: plain, materials: [material])
     mirrored = false
     picture = (art.opacityPNG, Float(art.height) / Float(art.width))
-    hold(as: hold)
+    self.hold(as: hold)
   }
 
   // Its name may come after its picture. The shape is read off the main thread.
