@@ -17,7 +17,7 @@ const DIR = `${documentDirectory ?? ''}artwork-library/`;
 const MANIFEST = `${DIR}library.json`;
 
 type Manifest = {
-  artworks: { uri: string; sample: string }[];
+  artworks: { uri: string; sample: string; name?: string }[];
   props: string[];
   sets: string[];
   splats?: { prop: string; splat: string }[];
@@ -56,7 +56,7 @@ export async function loadLibrary(): Promise<Library | null> {
   const saved = JSON.parse(await readAsStringAsync(MANIFEST)) as Manifest;
   const at = (name: string) => `${DIR}${fileName(name)}`;
   return {
-    artworks: saved.artworks.map((a) => ({ uri: at(a.uri), sample: fromBase64(a.sample) })),
+    artworks: saved.artworks.map((a) => ({ uri: at(a.uri), sample: fromBase64(a.sample), name: a.name })),
     props: saved.props.map(at),
     sets: saved.sets.map(at),
     splats: (saved.splats ?? []).map((s) => ({ prop: at(s.prop), splat: at(s.splat) })),
@@ -66,7 +66,7 @@ export async function loadLibrary(): Promise<Library | null> {
 export async function saveLibrary(library: Library) {
   await ensureDir();
   const manifest: Manifest = {
-    artworks: library.artworks.map((a) => ({ uri: fileName(a.uri), sample: toBase64(a.sample) })),
+    artworks: library.artworks.map((a) => ({ uri: fileName(a.uri), sample: toBase64(a.sample), name: a.name })),
     props: library.props.map(fileName),
     sets: library.sets.map(fileName),
     splats: library.splats.map((s) => ({ prop: fileName(s.prop), splat: fileName(s.splat) })),

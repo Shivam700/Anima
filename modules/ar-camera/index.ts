@@ -6,7 +6,10 @@ export type TrackingState = 'normal' | 'limited' | 'unavailable';
 
 export type ArCameraViewRef = {
   clear: () => Promise<void>;
-  startRecording: () => Promise<void>;
+  // Throws the fireball in the hand across the picture, where it bursts and burns out.
+  throwFireball: () => Promise<void>;
+  // Resolves with whether it has sound (false: the microphone can't be used).
+  startRecording: () => Promise<boolean>;
   // Resolves with the file:// URL of the finished .mp4 (camera plus 3D objects, no buttons).
   stopRecording: () => Promise<string>;
 };
@@ -17,7 +20,8 @@ export type ArCameraViewProps = ViewProps & {
   model?: string;
   onPlaced?: (event: { nativeEvent: { count: number } }) => void;
   onTrackingChange?: (event: { nativeEvent: { state: TrackingState } }) => void;
-  // Selfie effects on the front camera: 'mask' (fire mask on the face), 'fireball' (in the hand).
+  // Selfie effects on the front camera: 'mask' (fire mask on the face), 'fireball' (in the hand),
+  // 'headfire' (the same fire on top of the head).
   // Leave empty for the world AR camera.
   effects?: FxEffect[];
   // The artwork (file:// URI) the 'art' effect wears on the face.
@@ -26,12 +30,22 @@ export type ArCameraViewProps = ViewProps & {
   shirtArt?: string;
   // The prop picture the 'prop' effect holds in the hand.
   prop?: string;
+  // The fireball's colours, "core,start,end" in hex; empty = natural orange fire.
+  fireColors?: string;
+  // Things worn on parts of the body: a JSON list of BodyPin.
+  pins?: string;
+  // How big what is in the hand is, 1 = as usual.
+  handSize?: number;
+  // Which character the 'plum' effect is: JSON of a Look (src/fx/characters.ts); empty = Plum.
+  look?: string;
   // Which camera the effects use: 'front' (selfie) or 'back' (on the person in front of the phone).
   camera?: 'front' | 'back';
   // Every 2 s while effects are on.
   onFxStats?: (event: { nativeEvent: FxStats }) => void;
   // Voice commands: listen on the microphone (on-device speech recognition).
   listening?: boolean;
+  // Words to expect: the parts of the body, the names of the props.
+  voiceHints?: string[];
   // The running transcript; `segment` goes up each time recognition restarts (new transcript).
   onSpeech?: (event: { nativeEvent: { text: string; segment: number } }) => void;
   // 'listening' | 'listening-online' | 'denied' | 'unavailable' | 'off' | 'error: …'
@@ -40,9 +54,16 @@ export type ArCameraViewProps = ViewProps & {
 
 // 'avatar': the rigged 3D fire character (assets/fire-figure.usdz) moving with the person's body:
 // ARKit body tracking on the back camera, Vision's 3D body pose on the front (iOS 17).
-export type FxEffect = 'mask' | 'fireball' | 'art' | 'shirt' | 'suit' | 'prop' | 'avatar';
+// 'plum': the furry head of Plum (assets/plum-head.usdz) worn over the person's head (front camera).
+// 'plumbody': with 'plum', Plum's body over the person's whole body too.
+export type FxEffect = 'plum' | 'plumbody' | 'mask' | 'fireball' | 'headfire' | 'art' | 'shirt' | 'suit' | 'prop' | 'avatar';
+// `thing`: 'fire', or a picture's file:// URI. `colors`: the fire's, like `fireColors`. `size`: 1 = the
+// usual size for that part of the body.
+export type BodyPin = { id: string; place: string; thing: string; colors: string; size: number; hold?: string };
 export type FxStats = {
   fps: number;
+  // The longest wait between two frames, milliseconds.
+  longestMs?: number;
   handsPerSecond: number;
   faceFrames: number;
   visionMs: number;
@@ -50,6 +71,13 @@ export type FxStats = {
   // The 'art' effect: '' (not used), 'loading', 'ready …' or 'failed: …'.
   art: string;
   prop?: string;
+  // The fireball: '' (off), 'loading', or what it is doing ('hold', 'fly', …).
+  fireball?: string;
+  // Each thing worn and whether its part of the body is seen: 'head:on leftKnee:unseen'.
+  pins?: string;
+  // Dev: each time a hand with something on it was lost or found since the last stats, and how
+  // often one was looked for and seen.
+  handLog?: string;
   bodiesPerSecond?: number;
   // Dev: what the face mask entity is doing.
   maskState?: string;
@@ -61,6 +89,10 @@ export type FxStats = {
   camera?: string;
   // The 3D character: 'loading', 'ready', 'failed: …', with how many body poses were read.
   avatar?: string;
+  // Plum's head: 'loading', 'ready …' or 'failed: …'.
+  plum?: string;
+  // Plum's body: its model, whether it is on, looks since the last stats, which tracker and how long each takes.
+  plumBody?: string;
 };
 
 // iOS only. Import this file from `.ios.tsx` code so other platforms never load it.
@@ -70,6 +102,12 @@ export const ArCameraModule = requireNativeModule<{
   isFaceSupported(): boolean;
   // Writes a copy of the video played at `rate` (0.5 = half speed); resolves with its file:// URL.
   slowMotion(uri: string, rate: number): Promise<string>;
+  // Cuts the main object out of a photo, on the phone (iOS 17); resolves with a see-through PNG's file:// URL.
+  cutOut(uri: string): Promise<string>;
+  // Apple's language model on the phone: 'ready', 'off', 'loading' or 'missing'. See src/fx/understand.ts.
+  understandState(): 'ready' | 'off' | 'loading' | 'missing';
+  understandWarmUp(instructions: string): void;
+  understand(instructions: string, prompt: string, form: string): Promise<string>;
   // Dictation (on-device speech recognition) for text fields; results come as onDictation events.
   startDictation(): void;
   stopDictation(): void;

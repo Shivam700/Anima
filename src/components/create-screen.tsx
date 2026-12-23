@@ -19,6 +19,7 @@ import { Colors, DisplayFont, Gutter, MaxContentWidth, Spacing, TabBarSpace } fr
 import { makeSplat } from '@/props/make-splat';
 import { forgetArt, namesOf, saveArt } from '@/fx/saved-art';
 import { useStudio } from '@/state/studio';
+import { sampleArtwork } from '@/avatar/sample-artwork';
 
 // Saves the picture where Live FX keeps its art, then opens Live FX holding (prop) or wearing
 // (art) it. The saved file:// path is passed, not the picture: generated ones are megabytes.
@@ -26,6 +27,9 @@ import { useStudio } from '@/state/studio';
 function sayHint(name: string) {
   return `Added “${name}”. Say “Hey Anima, put the ${name} on my face”.`;
 }
+
+// A typed name as voice will hear it.
+const spokenName = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}' -]/gu, ' ').replace(/\s+/g, ' ').trim();
 
 async function openInLiveFx(uri: string, as: 'prop' | 'art') {
   const saved = await saveArt(uri, as === 'prop' ? 'fx-props' : 'fx-art');
@@ -266,7 +270,7 @@ export function Library({
 export default function CreateScreen() {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const { props, setProps, removeSplat } = useStudio();
+  const { props, setProps, removeSplat, artworks, setArtworks, setWearNext } = useStudio();
   const [describing, setDescribing] = useState(false);
   const isFocused = useIsFocused();
   const [status, setStatus] = useState('');
@@ -291,8 +295,8 @@ export default function CreateScreen() {
   const titleDrop = entrance.interpolate({ inputRange: [0, 1], outputRange: [-(insets.top + 52), 0] });
 
   // The Add card turns into the picked photo straight away (the Add card moves one place along).
-  // Meanwhile the image service cuts the object out of it, so it works as a prop in the camera,
-  // and names it for voice ("Hey Anima, place the red mug in my hand").
+  // Meanwhile the object is cut out of it, on the phone, so it works as a prop in the camera, and
+  // the image service names it for voice ("Hey Anima, place the red mug in my hand").
   async function addProps() {
     setStatus('');
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -314,7 +318,7 @@ export default function CreateScreen() {
           setProps((existing) => [...existing, clean.uri]);
           // Named for voice; asked again if the cut-out came back without a name.
           const name = clean.name || (await nameProp(clean.uri).catch(() => ''));
-          setStatus(name ? sayHint(name) : 'Added to your props.');
+          setStatus(name ? sayHint(name) : 'Added to your props. Tap its three dots to name it for voice.');
         } catch (problem) {
           // Kept as it is rather than lost, and still named for voice.
           setProps((existing) => [...existing, photo.uri]);
@@ -328,6 +332,38 @@ export default function CreateScreen() {
           setAdding((current) => current.filter((p) => p.id !== photo.id));
         }
       }),
+    );
+  }
+
+  // A painting (or any picture) to wear on the face: kept whole, never cut out.
+  async function addPaintings() {
+    setStatus('');
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, quality: 0.9 });
+    if (result.canceled) return;
+    const taken = new Set(artworks.map((a) => a.name));
+    for (const { uri } of result.assets) {
+      let name = 'painting';
+      for (let n = 2; taken.has(name); n++) name = `painting ${n}`;
+      try {
+        const sample = await sampleArtwork(uri);
+        taken.add(name);
+        setArtworks((current) => [...current, { uri, sample, name }]);
+        setStatus(`Added “${name}”. On the camera, say “give me my ${name} as a face mask”. Its three dots rename it.`);
+      } catch {
+        setStatus('That picture could not be read. Try another.');
+      }
+    }
+  }
+  function renamePainting(uri: string, was: string) {
+    Alert.prompt(
+      'Name this painting',
+      'Then say it on the camera: “give me starry night as a face mask”.',
+      (text) => {
+        const name = spokenName(text);
+        if (name) setArtworks((current) => current.map((a) => (a.uri === uri ? { ...a, name } : a)));
+      },
+      'plain-text',
+      was,
     );
   }
 
@@ -360,17 +396,36 @@ export default function CreateScreen() {
     };
   }, [props]);
 
-  // The three dots on a prop: Delete.
-  function propMenu(uri: string, label: string) {
+  // The person's own name for a prop, which voice then knows it by.
+  function renameProp(uri: string) {
+    Alert.prompt(
+      'Name this prop',
+      'Then say it on the camera: “put my sword on my shoulder”.',
+      (text) => {
+        const name = spokenName(text);
+        if (!name) return;
+        setNames((current) => ({ ...current, [uri]: name }));
+        saveArt(uri, 'fx-props', name).catch(() => setStatus('That name could not be saved. Try again.'));
+      },
+      'plain-text',
+      names[uri] ?? '',
+    );
+  }
+
+  // The three dots on a prop or a painting: Rename, Delete.
+  function tileMenu(label: string, rename: () => void, remove: () => void) {
     const title = label.replace(/\b\w/g, (c) => c.toUpperCase());
     if (Platform.OS === 'ios') {
       ActionSheetIOS.showActionSheetWithOptions(
-        { title, options: ['Delete', 'Cancel'], destructiveButtonIndex: 0, cancelButtonIndex: 1, userInterfaceStyle: 'dark' },
-        (index) => index === 0 && removeProp(uri),
+        { title, options: ['Rename', 'Delete', 'Cancel'], destructiveButtonIndex: 1, cancelButtonIndex: 2, userInterfaceStyle: 'dark' },
+        (index) => {
+          if (index === 0) rename();
+          else if (index === 1) remove();
+        },
       );
     } else {
       Alert.alert(title, undefined, [
-        { text: 'Delete', style: 'destructive', onPress: () => removeProp(uri) },
+        { text: 'Delete', style: 'destructive', onPress: remove },
         { text: 'Cancel', style: 'cancel' },
       ]);
     }
@@ -383,18 +438,21 @@ export default function CreateScreen() {
     void forgetArt(uri, 'fx-props').catch(() => {});
   }
 
-  // The props, any being cleaned up, then Add and Describe (so a new prop takes the Add card's
+  // The paintings, the props, any being cleaned up, then Add and Describe (so a new prop takes the Add card's
   // place), then numbered empty places; dealt left, right, left…
   type Tile = {
     key: string;
-    kind: 'add' | 'describe' | 'prop' | 'adding' | 'empty';
+    kind: 'add' | 'paint' | 'painting' | 'describe' | 'prop' | 'adding' | 'empty';
+    name?: string;
     uri?: string;
     number?: number;
     ratio?: number;
   };
   const tiles: Tile[] = [
+    ...artworks.map((a): Tile => ({ key: a.uri, kind: 'painting', uri: a.uri, name: a.name || 'painting' })),
     ...props.map((uri, i): Tile => ({ key: uri, kind: 'prop', uri, number: i + 1 })),
     ...adding.map((photo): Tile => ({ key: photo.id, kind: 'adding', uri: photo.uri, ratio: photo.ratio })),
+    { key: 'paint', kind: 'paint' },
     { key: 'add', kind: 'add' },
     { key: 'describe', kind: 'describe' },
   ];
@@ -423,6 +481,25 @@ export default function CreateScreen() {
 
   function renderTile(tile: Tile, height: number) {
     const style = [styles.tile, { height }];
+    if (tile.kind === 'paint') {
+      return (
+        <Pressable
+          key={tile.key}
+          onPress={() => void addPaintings()}
+          accessibilityRole="button"
+          accessibilityLabel="Add a painting"
+          accessibilityHint="Any picture, to wear on your face in the camera"
+          style={({ pressed }) => [style, styles.addTile, pressed && styles.pressed]}>
+          <View style={[styles.dropZone, styles.dropZoneStack]}>
+            <View style={styles.tileIcon}>
+              <Icon name="artwork" size={18} color={INK} />
+            </View>
+            <ThemedText style={styles.tileText}>Add Painting</ThemedText>
+            <ThemedText style={styles.tileHint}>Any picture, to wear as a face mask</ThemedText>
+          </View>
+        </Pressable>
+      );
+    }
     if (tile.kind === 'add') {
       return (
         <Pressable
@@ -430,12 +507,14 @@ export default function CreateScreen() {
           onPress={addProps}
           accessibilityRole="button"
           accessibilityLabel="Add a prop"
+          accessibilityHint="Works best with a photo of one thing on a plain surface, not in a hand"
           style={({ pressed }) => [style, styles.addTile, pressed && styles.pressed]}>
           <View style={[styles.dropZone, styles.dropZoneStack]}>
             <View style={styles.tileIcon}>
               <Icon name="add" size={18} color={INK} />
             </View>
             <ThemedText style={styles.tileText}>Add Prop</ThemedText>
+            <ThemedText style={styles.tileHint}>Best: one thing on a plain surface, not in a hand</ThemedText>
           </View>
         </Pressable>
       );
@@ -470,16 +549,21 @@ export default function CreateScreen() {
         </View>
       );
     }
-    if (tile.kind === 'prop' && tile.uri) {
-      const uri = tile.uri;
+    if ((tile.kind === 'prop' || tile.kind === 'painting') && tile.uri) {
+      const uri = tile.uri, painting = tile.kind === 'painting';
+      const name = painting ? tile.name : names[uri];
+      const label = name || `prop ${tile.number}`;
       return (
         <Pressable
           key={tile.key}
-          onPress={() =>
-            void openInLiveFx(uri, 'prop').catch(() => setStatus('That prop could not be opened.'))
-          }
+          onPress={() => {
+            if (painting) {
+              setWearNext(uri);
+              router.navigate('/camera');
+            } else void openInLiveFx(uri, 'prop').catch(() => setStatus('That prop could not be opened.'));
+          }}
           accessibilityRole="button"
-          accessibilityLabel={`${names[uri] || `Prop ${tile.number}`}, hold it in Live FX`}
+          accessibilityLabel={painting ? `${label}, wear it on the camera` : `${label}, hold it in Live FX`}
           style={({ pressed }) => [style, styles.propTile, pressed && styles.pressed]}>
           <View style={[styles.tileImage, styles.propImage]}>
             <Image
@@ -493,14 +577,18 @@ export default function CreateScreen() {
             />
             {/* What to call it ("Hey Anima, put the mask on my face"), on the picture's bottom left. */}
             <ThemedText style={styles.tileLabel} numberOfLines={1}>
-              {names[uri] === undefined ? 'Naming…' : names[uri] || `prop ${tile.number}`}
+              {name === undefined ? 'Naming…' : label}
             </ThemedText>
           </View>
           <Pressable
-            onPress={() => propMenu(uri, names[uri] || `prop ${tile.number}`)}
+            onPress={() =>
+              painting
+                ? tileMenu(label, () => renamePainting(uri, label), () => setArtworks((current) => current.filter((a) => a.uri !== uri)))
+                : tileMenu(label, () => renameProp(uri), () => removeProp(uri))
+            }
             hitSlop={8}
             accessibilityRole="button"
-            accessibilityLabel={`More for ${names[uri] || `prop ${tile.number}`}`}
+            accessibilityLabel={`More for ${label}`}
             style={styles.tileMore}>
             <Icon name="more" size={14} color="#FFFFFF" />
           </Pressable>
@@ -787,6 +875,13 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     fontFamily: DisplayFont,
     color: MUTED,
+  },
+  tileHint: {
+    fontSize: 12,
+    lineHeight: 15,
+    color: MUTED,
+    textAlign: 'center',
+    paddingHorizontal: Spacing.two,
   },
   cardDelete: {
     position: 'absolute',

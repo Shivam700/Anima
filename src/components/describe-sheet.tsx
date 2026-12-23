@@ -19,7 +19,8 @@ import { canDictate, startDictation } from '@/components/dictation';
 import { Icon } from '@/components/icon';
 import { ThemedText } from '@/components/themed-text';
 import { BOX, INK } from '@/components/wire';
-import { listSavedArt, removeArt, saveArt } from '@/fx/saved-art';
+import { listSavedArt, namesOf, removeArt, saveArt } from '@/fx/saved-art';
+import { cutOutOnPhone } from '@/props/cut-out';
 import { useStudio } from '@/state/studio';
 import { Gutter, Spacing } from '@/constants/theme';
 
@@ -74,10 +75,15 @@ export async function makeDescribed(prompt: string, kind: DescribeKind, referenc
   return result.uri;
 }
 
-// Cleans up a photo for use as a prop: the image service keeps only the object, on plain white,
-// and names it ("red mug") for voice. Kept for the camera straight away. Returns the clean picture
-// and its name.
+// Cleans up a photo for use as a prop: only the object is kept. Cut out on the phone; the image
+// service is asked only when the phone finds no object. Kept for the camera straight away. Returns
+// the clean picture and its name ('' until it is named).
 export async function cleanUpProp(uri: string) {
+  const cut = await cutOutOnPhone(uri);
+  if (cut) {
+    await saveArt(cut, 'fx-props').catch(() => {});
+    return { uri: cut, name: '' };
+  }
   const response = await fetch(`${API}/api/cutout`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -108,6 +114,9 @@ async function askName(uri: string) {
   });
   const result = (await response.json().catch(() => ({}))) as { name?: string };
   const name = response.ok ? (result.name ?? '') : '';
+  // The person may have named it themselves meanwhile: theirs stays.
+  const [own] = await namesOf([uri], 'fx-props');
+  if (own) return own;
   if (name) await saveArt(uri, 'fx-props', name);
   return name;
 }

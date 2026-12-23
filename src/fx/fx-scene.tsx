@@ -9,12 +9,18 @@ export function useFxScene(
   _shirtArt?: string,
   _prop?: string,
   _camera?: 'front' | 'back',
+  _fireColors?: string,
+  _pins?: string,
+  _handSize?: number,
+  _voiceHints?: string[],
+  _look?: string,
 ) {
   return {
     scene: null,
     supported: false,
     stats: null as FxStats | null,
-    startRecording: async () => {},
+    throwFireball: async () => {},
+    startRecording: async (): Promise<boolean | undefined> => undefined,
     stopRecording: async (): Promise<string> => {
       throw new Error('Live FX needs an iPhone.');
     },

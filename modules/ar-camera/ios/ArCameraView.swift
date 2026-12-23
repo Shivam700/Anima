@@ -21,6 +21,9 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     l.onState = { [weak self] state in self?.onSpeechState(["state": state]) }
     return l
   }()
+  var voiceHints: [String] = [] {
+    didSet { listener.hints = voiceHints }
+  }
   var listening = false {
     didSet {
       guard listening != oldValue else { return }
@@ -53,6 +56,9 @@ class ArCameraView: ExpoView, ARSessionDelegate {
         configKind = ""  // another camera: always restart the session
         swapEffects()
         activeCamera = rear ? "back" : "front"
+        body?.remove()
+        body = nil
+        updatePins()
       } else {
         stop()
         start()
@@ -103,12 +109,49 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       swapEffects()
     }
   }
+  // The fireball's colours, "core,start,end" in hex; empty = natural orange fire.
+  var fireColors = "" {
+    didSet {
+      guard fireColors != oldValue, running else { return }
+      if burning { swapEffects() } else { fire?.prepare(fireColors) }
+    }
+  }
+  // Things worn on parts of the body (BodyPins.swift), as JSON.
+  var pins = "" {
+    didSet { if pins != oldValue, running { updatePins() } }
+  }
+  private var body: BodyPins?
+  // How big what is in the hand is, 1 = as usual.
+  var handSize: Float = 1 {
+    didSet {
+      // In place: making the effect again would take the prop out of the hand while its picture loads.
+      fx?.handSize = handSize
+      outgoing?.handSize = handSize
+    }
+  }
+  // The fire is in the hand or on the head.
+  private var burning: Bool { effects.contains("fireball") || effects.contains("headfire") }
   private var fx: FaceHandFx?
+  private var fire: Fireball?
   // The face effect being replaced: kept on (and moving) until the new one has its face drawn, so
   // a new mask goes straight on over the old face with nothing showing in between.
   private var outgoing: FaceHandFx?
   // The "avatar" effect: the rigged 3D fire character moving with the person.
   private var avatar: FireAvatar?
+  // The "plum" effect: Plum's furry head worn over the person's.
+  private var plum: PlumHead?
+  // The "plumbody" effect, with "plum": Plum's body over the person's.
+  private var plumBody: PlumBody?
+  // What paints out the person round it (read by the render step, so behind the suit's lock).
+  private var eraser: PersonEraser? {
+    get { suitLock.lock(); defer { suitLock.unlock() }; return _eraser }
+    set { suitLock.lock(); _eraser = newValue; suitLock.unlock() }
+  }
+  private var _eraser: PersonEraser?
+  // Which character that head is: a Look as JSON, empty for Plum.
+  var look = "" {
+    didSet { if look != oldValue, running { plum?.wear(look); plumBody?.wear(look) } }
+  }
   // Which AR configuration is running, so a change of effects that needs another one restarts it.
   private var configKind = ""
   private func configName(_ config: ARConfiguration) -> String { String(describing: type(of: config)) }
@@ -120,6 +163,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   private var _suit: BodySuit?
   private let suitLock = NSLock()
   private var statsTimer: Timer?
+  private var longestFrame = 0.0  // seconds, since the last stats: a stutter the average hides
 
   private let arView = ARView(frame: .zero, cameraMode: .ar, automaticallyConfigureSession: false)
   var model = "plane"
@@ -164,16 +208,22 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     arView.addGestureRecognizer(tap)
 
     updates = arView.scene.subscribe(to: SceneEvents.Update.self) { [weak self] event in
+      self?.longestFrame = max(self?.longestFrame ?? 0, event.deltaTime)
       self?.fly(by: Float(event.deltaTime))
       self?.fx?.tick()
       self?.outgoing?.tick()
+      self?.fire?.tick(event.deltaTime)
+      self?.body?.tick(event.deltaTime)
       self?.avatar?.tick()
+      self?.plum?.tick()
+      self?.plumBody?.tick(event.deltaTime)
     }
 
     // Every frame: show it as usual, and hand it to the recorder while one is running.
     arView.renderCallbacks.postProcess = { [weak self] context in
       // The art suit is drawn over the camera picture here; otherwise the picture as rendered.
-      let dressed = self?.suit?.render(context)
+      let suited = self?.suit?.render(context)
+      let dressed = self?.eraser?.render(context, over: suited) ?? suited
       if let blit = context.commandBuffer.makeBlitCommandEncoder() {
         blit.copy(from: dressed ?? context.sourceColorTexture, to: context.targetColorTexture)
         blit.endEncoding()
@@ -192,15 +242,18 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   // Why the last take failed (for the dev stats); empty when it worked.
   private var recorderProblem = ""
 
-  func startRecording() throws {
+  // Returns whether the recording has sound.
+  func startRecording() throws -> Bool {
     let size = CGSize(width: bounds.width * contentScaleFactor, height: bounds.height * contentScaleFactor)
     // Sound: the microphone (already on for voice commands, or started now).
     listener.startCapture()
-    let next = try ArRecorder(sourceSize: size, audioFormat: listener.audioFormat)
+    let sound = listener.audioFormat
+    let next = try ArRecorder(sourceSize: size, audioFormat: sound)
     listener.onAudio = { buffer, time in next.appendAudio(buffer, time) }
     recorderLock.lock()
     recorder = next
     recorderLock.unlock()
+    return sound != nil
   }
 
   // Calls back with the finished .mp4, or nil if nothing was recorded.
@@ -249,10 +302,80 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     return nil
   }
 
+  // Lights or puts out the fireball. Kept through every other change of effects, so it neither
+  // restarts nor stops mid-throw.
+  private func updateFire() {
+    // Made ready as the camera opens: its pictures take a moment to load.
+    if fire == nil { fire = Fireball(arView: arView) }
+    if burning {
+      fire?.light(fireColors)
+    } else {
+      fire?.putOut()
+      fire?.prepare(fireColors)
+    }
+  }
+
+  // Plum's fur is many see-through layers over most of the picture. At 2 pixels a point rather than 3
+  // it costs less than half, and recordings, 720 wide, are no softer.
+  private func drawLighter(_ on: Bool) {
+    let sharp = window?.screen.scale ?? UIScreen.main.scale
+    let scale = on ? min(2, sharp) : sharp
+    if arView.contentScaleFactor != scale { arView.contentScaleFactor = scale }
+  }
+
+  // Plum's head follows ARKit's face, which only the front camera has.
+  private func updatePlum() {
+    if rear {
+      removePlum()
+      return
+    }
+    if plum == nil { plum = PlumHead(arView: arView) }
+    plum?.wear(look)
+    let on = effects.contains("plum")
+    plum?.show(on)
+    drawLighter(on)
+    let whole = on && effects.contains("plumbody")
+    // Made the first time it is asked for: its trackers take memory.
+    if whole, plumBody == nil, let plum {
+      plumBody = PlumBody(arView: arView, plum: plum)
+      eraser = plumBody?.eraser
+    }
+    plumBody?.wear(look)
+    plumBody?.show(whole)
+  }
+
+  private func removePlum() {
+    eraser = nil
+    plumBody?.remove()
+    plumBody = nil
+    plum?.remove()
+    plum = nil
+    drawLighter(false)
+  }
+
+  // Not made until something is worn. The world AR camera has none.
+  private func updatePins() {
+    guard activeCamera != "world" else { return }
+    if body == nil {
+      guard pins.count > 2 else { return }  // "" or "[]"
+      body = BodyPins(arView: arView, rear: rear)
+    }
+    body?.set(pins)
+  }
+
+  // The one in the hand, else the fire put on last.
+  func throwFireball() {
+    if !burning, body?.throwLast() == true { return }
+    fire?.launch(clearOf: fx?.face ?? outgoing?.face)
+  }
+
   private func swapEffects() {
+    updateFire()
+    updatePlum()
     let old = fx
-    let next = FaceHandFx(arView: arView, effects: effects.filter { $0 != "shirt" }, art: art, shirtArt: shirtArt, prop: prop, rear: rear)
+    let next = FaceHandFx(arView: arView, effects: effects.filter { $0 != "shirt" }, art: art, shirtArt: shirtArt, prop: prop, fireColors: fireColors, fire: fire, rear: rear, handSize: handSize)
     fx = next
+    if let old { next.takeFire(from: old) }
     outgoing?.remove()
     outgoing = nil
     if let old, next.preparing {
@@ -297,7 +420,9 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       guard rear || ARFaceTrackingConfiguration.isSupported else { return }
       clear()
       let config = effectsConfig()
-      fx = FaceHandFx(arView: arView, effects: effects.filter { $0 != "shirt" }, art: art, shirtArt: shirtArt, prop: prop, rear: rear)
+      updateFire()
+      updatePlum()
+      fx = FaceHandFx(arView: arView, effects: effects.filter { $0 != "shirt" }, art: art, shirtArt: shirtArt, prop: prop, fireColors: fireColors, fire: fire, rear: rear, handSize: handSize)
       suit = makeSuit()
       suitKind = effects.contains("suit") ? "suit" : (effects.contains("shirt") ? "shirt" : "")
       swapAvatar()
@@ -305,6 +430,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       configKind = configName(config)
       arView.session.run(config, options: [.resetTracking, .removeExistingAnchors])
       running = true
+      updatePins()
       startStats()
       return
     }
@@ -325,8 +451,13 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     fx = nil
     outgoing?.remove()
     outgoing = nil
+    fire?.remove()
+    fire = nil
+    body?.remove()
+    body = nil
     avatar?.remove()
     avatar = nil
+    removePlum()
     configKind = ""
     suit = nil
     statsTimer?.invalidate()
@@ -346,9 +477,13 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       last = now
       self.onFxStats([
         "fps": Double(fx.frames) / span,
+        "longestMs": self.longestFrame * 1000,
         "handsPerSecond": Double(fx.hands) / span,
         "art": fx.artStatus,
         "prop": fx.propStatus,
+        "fireball": self.fire?.state ?? "",
+        "pins": self.body?.state ?? "",
+        "handLog": self.body?.handLog ?? "",
         "bodiesPerSecond": Double(fx.bodies) / span,
         "maskState": fx.maskState,
         "faceFrames": fx.faces,
@@ -358,9 +493,14 @@ class ArCameraView: ExpoView, ARSessionDelegate {
         "suit": self.suit?.state ?? "",
         "recorder": self.recorderProblem,
         "avatar": self.avatar.map { "\($0.status), \($0.poses) poses" } ?? "",
+        "plum": self.plum?.status ?? "",
+        "plumBody": self.plumBody?.state ?? "",
       ])
       fx.resetCounts()
+      self.longestFrame = 0
+      self.body?.clearHandLog()
       self.suit?.resetCounts()
+      self.plumBody?.resetCounts()
     }
   }
 
@@ -475,8 +615,17 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   // MARK: - ARSessionDelegate
 
   func session(_ session: ARSession, didUpdate frame: ARFrame) {
+    HeldProp.isLit = plum?.isOn == true
+    fx?.takenHands = body?.takenHands ?? []
+    body?.handHolds = fx?.isHolding ?? false
+    let worn = plumBody?.isOn == true ? plumBody : nil
+    fx?.overBody = worn
+    outgoing?.overBody = worn
+    body?.overBody = worn
     fx?.update(frame: frame)
     outgoing?.update(frame: frame)
+    body?.update(frame: frame)
+    plumBody?.update(frame: frame)
     suit?.update(frame: frame, view: arView)
     avatar?.update(frame: frame)
   }
@@ -495,6 +644,8 @@ class ArCameraView: ExpoView, ARSessionDelegate {
         fx?.update(face: face)
         outgoing?.update(face: face)
         avatar?.update(face: face)
+        plum?.update(face: face, light: arView.session.currentFrame?.lightEstimate)
+        body?.update(face: face, plum: plum)  // after Plum: things on the head sit on it
       } else if let body = anchor as? ARBodyAnchor {
         avatar?.update(body: body)
       }

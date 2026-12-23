@@ -5,6 +5,13 @@ import UniformTypeIdentifiers
 import Vision
 import simd
 
+// MediaPipe's face mesh (468 points, from Google's canonical face model): where each point sits on
+// a face (eye midpoint 0, eye distance 1, y down) and how they join into triangles.
+struct MeshTemplate: Decodable {
+  let canonical: [[Float]]
+  let triangles: [[UInt32]]
+}
+
 // Turns any picture (the user's artwork) into a mask that can be worn on the face: a colour PNG,
 // an opacity PNG (white = solid: the art's own transparency, minus soft eye holes, transparent at
 // its edges so the face beyond the art stays bare) and where its eyes are. If the art has a face,
@@ -24,14 +31,23 @@ struct ArtMask {
   // and `rightEye` sit on them). Off for art worn elsewhere (the T-shirt).
   // lift: for a picture with no transparency (a generated prop on a white background), keep only
   // its subject, as Photos' "lift subject" does (iOS 17+).
-  static func make(from data: Data, maxSide: Int = 1024, eyeHoles: Bool = true, lift: Bool = false) -> ArtMask? {
+  // whole: a painting worn as it is, over the whole face: nothing is cut out of it. `face` finds the
+  // mesh points of a face painted in it (pixels, from the top left), which is then worn feature for
+  // feature: its nose on the nose, its mouth on the mouth.
+  static func make(from data: Data, maxSide: Int = 1024, eyeHoles: Bool = true, lift: Bool = false, whole: Bool = false,
+                   face: ((CGImage) -> (points: [CGPoint], template: MeshTemplate)?)? = nil) -> ArtMask? {
     guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
     let options: [CFString: Any] = [
       kCGImageSourceCreateThumbnailFromImageAlways: true,
       kCGImageSourceCreateThumbnailWithTransform: true,  // apply the photo's rotation
       kCGImageSourceThumbnailMaxPixelSize: maxSide,
     ]
-    guard let picture = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+    guard var picture = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+    var painted: (left: CGPoint, right: CGPoint)?
+    if whole, let found = face?(picture), let front = facingFront(picture, found.points, found.template) {
+      picture = front.image
+      painted = (front.left, front.right)
+    }
     let w = picture.width, h = picture.height
     guard w > 8, h > 8, let srgb = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
 
@@ -46,9 +62,22 @@ struct ArtMask {
 
     // Eyes.
     var left = CGPoint(x: 0.34, y: 0.45), right = CGPoint(x: 0.66, y: 0.45), foundFace = false
+    if whole {
+      // No face in it: as large as fits while still covering the face, down to the chin.
+      let gap = min(CGFloat(w) / 2.6, CGFloat(h) / 3.3), y = 0.5 - 0.45 * gap / CGFloat(h)
+      left = CGPoint(x: 0.5 - gap / 2 / CGFloat(w), y: y)
+      right = CGPoint(x: 0.5 + gap / 2 / CGFloat(w), y: y)
+    }
     let faces = VNDetectFaceLandmarksRequest()
-    try? VNImageRequestHandler(cgImage: color, options: [:]).perform([faces])
+    if let painted {
+      (left, right) = painted
+      foundFace = true
+    } else {
+      try? VNImageRequestHandler(cgImage: color, options: [:]).perform([faces])
+    }
+    // In a painting only a clear face counts: Vision also sees faces in hills (0.74; a real portrait 0.92).
     if let face = faces.results?.max(by: { $0.boundingBox.width < $1.boundingBox.width }),
+       !whole || (face.landmarks?.confidence ?? 0) > 0.85,
        let a = face.landmarks?.leftPupil ?? face.landmarks?.leftEye,
        let b = face.landmarks?.rightPupil ?? face.landmarks?.rightEye {
       func centre(_ region: VNFaceLandmarkRegion2D) -> CGPoint {
@@ -58,7 +87,8 @@ struct ArtMask {
                        y: 1 - points.map(\.y).reduce(0, +) / n / CGFloat(h))
       }
       let p = centre(a), q = centre(b)
-      if abs(p.x - q.x) > 0.03 {
+      let level = abs(p.y - q.y) * CGFloat(h) < abs(p.x - q.x) * CGFloat(w) * 0.35
+      if abs(p.x - q.x) > 0.03, level || !whole {
         (left, right) = p.x < q.x ? (p, q) : (q, p)
         foundFace = true
       }
@@ -86,15 +116,17 @@ struct ArtMask {
       let cx = eye.x * CGFloat(w), cy = (1 - eye.y) * CGFloat(h)
       for step in 0..<8 {
         let k = 1.3 - CGFloat(step) * 0.05
-        let ew = eyeGap * 0.46 * k, eh = eyeGap * 0.26 * k
+        // (Smaller in a painting: less skin shows round the eyes.)
+        let ew = eyeGap * (whole ? 0.4 : 0.46) * k, eh = eyeGap * (whole ? 0.2 : 0.26) * k
         opacityContext.setFillColor(gray: 1 - CGFloat(step + 1) / 8, alpha: 1)
         opacityContext.fillEllipse(in: CGRect(x: cx - ew / 2, y: cy - eh / 2, width: ew, height: eh))
       }
     }
 
     // Transparent rim: the texture repeats its edge pixels beyond the art, so make them clear.
+    // (A whole painting covers the face to its edge, so there the repeating is wanted.)
     let rim = 3
-    for y in 0..<h {
+    for y in 0..<h where !whole {
       for x in 0..<w where x < rim || y < rim || x >= w - rim || y >= h - rim { alpha[y * w + x] = 0 }
     }
     guard var opacity = opacityContext.makeImage() else { return nil }
@@ -120,6 +152,138 @@ struct ArtMask {
     guard let colorPNG = png(out), let opacityPNG = png(opacity) else { return nil }
     return ArtMask(width: cw, height: ch, leftEye: left, rightEye: right, foundFace: foundFace,
                    colorPNG: colorPNG, opacityPNG: opacityPNG, solid: Double(total) / Double(cw * ch * 255))
+  }
+
+  // A painted face turned to look straight ahead, laid out as MediaPipe's own face: every piece of it
+  // is drawn where that piece belongs on any face. The side turned away from the painter is the near
+  // side, mirrored. Around it, the rest of the painting. Also: where its eyes end up (normalized).
+  static func facingFront(_ picture: CGImage, _ points: [CGPoint], _ template: MeshTemplate) -> (image: CGImage, left: CGPoint, right: CGPoint)? {
+    let unit: CGFloat = 270  // pixels between the eyes
+    let side: CGFloat = 1.7, up: CGFloat = 1.5, down: CGFloat = 2.3  // how much is kept round them
+    let w = Int(2 * side * unit), h = Int((up + down) * unit)
+    let whole = CGRect(x: 0, y: 0, width: w, height: h)
+    let count = template.canonical.count
+    guard points.count >= count, count > 386, let srgb = CGColorSpace(name: CGColorSpace.sRGB),
+          let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: srgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { return nil }
+    let from = Array(points.prefix(count))
+    let to = template.canonical.map { CGPoint(x: (CGFloat($0[0]) + side) * unit, y: (CGFloat($0[1]) + up) * unit) }
+    let triangles = template.triangles.map { $0.map(Int.init) }
+
+    // From here on y goes down, as in the points.
+    context.translateBy(x: 0, y: CGFloat(h))
+    context.scaleBy(x: 1, y: -1)
+    context.interpolationQuality = .medium
+    func draw(_ map: CGAffineTransform) {
+      context.concatenate(map)
+      context.translateBy(x: 0, y: CGFloat(picture.height))
+      context.scaleBy(x: 1, y: -1)
+      context.draw(picture, in: CGRect(x: 0, y: 0, width: picture.width, height: picture.height))
+    }
+
+    // Beyond the painting's edges: its average colour (unless it is a cut-out).
+    var average = [UInt8](repeating: 0, count: 4)
+    average.withUnsafeMutableBytes { bytes in
+      let one = CGContext(data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                          space: srgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+      one?.interpolationQuality = .medium
+      one?.draw(picture, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    }
+    if average[3] > 250 {
+      context.setFillColor(red: CGFloat(average[0]) / 255, green: CGFloat(average[1]) / 255, blue: CGFloat(average[2]) / 255, alpha: 1)
+      context.fill(whole)
+    }
+
+    // Beneath: the painting as it is, moved, turned and scaled so its face lies on the new one.
+    func middle(_ p: [CGPoint]) -> CGPoint {
+      CGPoint(x: p.map(\.x).reduce(0, +) / CGFloat(p.count), y: p.map(\.y).reduce(0, +) / CGFloat(p.count))
+    }
+    let a = middle(from), b = middle(to)
+    var along: CGFloat = 0, across: CGFloat = 0, size: CGFloat = 0
+    for (p, q) in zip(from, to) {
+      let px = p.x - a.x, py = p.y - a.y, qx = q.x - b.x, qy = q.y - b.y
+      along += px * qx + py * qy
+      across += px * qy - py * qx
+      size += px * px + py * py
+    }
+    guard size > 1 else { return nil }
+    let c = along / size, s = across / size
+    context.saveGState()
+    draw(CGAffineTransform(a: c, b: s, c: -s, d: c, tx: b.x - c * a.x + s * a.y, ty: b.y - s * a.x - c * a.y))
+    context.restoreGState()
+
+    // One triangle of the painting, where it belongs. Drawn a touch larger, so no seams show.
+    func area(_ t: [CGPoint]) -> CGFloat { (t[1].x - t[0].x) * (t[2].y - t[0].y) - (t[2].x - t[0].x) * (t[1].y - t[0].y) }
+    func piece(_ p: [CGPoint], _ q: [CGPoint]) {
+      let d = area(p)
+      guard abs(d) > 0.01 else { return }
+      func row(_ v0: CGFloat, _ v1: CGFloat, _ v2: CGFloat) -> (CGFloat, CGFloat, CGFloat) {
+        let kx = ((v1 - v0) * (p[2].y - p[0].y) - (v2 - v0) * (p[1].y - p[0].y)) / d
+        let ky = ((v2 - v0) * (p[1].x - p[0].x) - (v1 - v0) * (p[2].x - p[0].x)) / d
+        return (kx, ky, v0 - kx * p[0].x - ky * p[0].y)
+      }
+      let x = row(q[0].x, q[1].x, q[2].x), y = row(q[0].y, q[1].y, q[2].y)
+      let m = middle(q)
+      context.saveGState()
+      context.beginPath()
+      context.addLines(between: q.map { v in
+        let l = max(hypot(v.x - m.x, v.y - m.y), 0.01), k = 1 + 1 / l
+        return CGPoint(x: m.x + (v.x - m.x) * k, y: m.y + (v.y - m.y) * k)
+      })
+      context.closePath()
+      context.clip()
+      draw(CGAffineTransform(a: x.0, b: y.0, c: x.1, d: y.1, tx: x.2, ty: y.2))
+      context.restoreGState()
+    }
+    context.setShouldAntialias(false)
+
+    // A band round the face, carried on outward: the phone's face mesh reaches a little further.
+    var uses: [[Int]: Int] = [:]
+    for t in triangles { for (i, j) in [(0, 1), (1, 2), (2, 0)] { uses[[t[i], t[j]].sorted(), default: 0] += 1 } }
+    let rim = uses.filter { $0.value == 1 }.map(\.key)
+    let rimPoints = Array(Set(rim.flatMap { $0 }))
+    guard !rimPoints.isEmpty else { return nil }
+    let fromMiddle = middle(rimPoints.map { from[$0] }), toMiddle = middle(rimPoints.map { to[$0] })
+    func outward(_ p: CGPoint, _ m: CGPoint) -> CGPoint { CGPoint(x: m.x + (p.x - m.x) * 1.18, y: m.y + (p.y - m.y) * 1.18) }
+    for e in rim {
+      let p = e.map { from[$0] }, q = e.map { to[$0] }
+      let P = p.map { outward($0, fromMiddle) }, Q = q.map { outward($0, toMiddle) }
+      piece([p[0], p[1], P[1]], [q[0], q[1], Q[1]])
+      piece([p[0], P[1], P[0]], [q[0], Q[1], Q[0]])
+    }
+    for t in triangles { piece(t.map { from[$0] }, t.map { to[$0] }) }
+
+    // How much of each half of the face the painter saw.
+    var seen: (left: CGFloat, right: CGFloat) = (0, 0)
+    for t in triangles {
+      let size = abs(area(t.map { from[$0] }))
+      if middle(t.map { to[$0] }).x < CGFloat(w) / 2 { seen.left += size } else { seen.right += size }
+    }
+    let less = min(seen.left, seen.right), more = max(seen.left, seen.right)
+    if more > 0, less / more < 0.8, let sofar = context.makeImage(),
+       let mask = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue),
+       let fade = CGGradient(colorSpace: CGColorSpaceCreateDeviceGray(),
+                             colorComponents: [0, 1, 0.16, 1, 0.5, 1, 0.84, 1, 1, 1], locations: [0, 0.25, 0.5, 0.75, 1], count: 5) {
+      let out: CGFloat = seen.left < seen.right ? -1 : 1, centre = CGFloat(w) / 2
+      mask.drawLinearGradient(fade, start: CGPoint(x: centre + out * 0.3 * unit, y: 0), end: CGPoint(x: centre + out * 0.75 * unit, y: 0),
+                              options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+      if let soft = mask.makeImage() {
+        context.saveGState()
+        context.clip(to: whole, mask: soft)
+        // Mirrored left to right; the image itself is drawn from the bottom up.
+        context.translateBy(x: CGFloat(w), y: CGFloat(h))
+        context.scaleBy(x: -1, y: -1)
+        context.draw(sofar, in: whole)
+        context.restoreGState()
+      }
+    }
+
+    guard let image = context.makeImage() else { return nil }
+    // The middle of each eye: between its corners.
+    func eye(_ i: Int, _ j: Int) -> CGPoint { CGPoint(x: (to[i].x + to[j].x) / 2 / CGFloat(w), y: (to[i].y + to[j].y) / 2 / CGFloat(h)) }
+    return (image, eye(33, 133), eye(362, 263))
   }
 
   // When the picture's edge is one plain colour, that colour becomes clear wherever it reaches from

@@ -45,6 +45,25 @@ public class ArCameraModule: Module {
       return try await SlowMotion.export(source, rate: rate).absoluteString
     }
 
+    // Cuts the main object out of a photo, on the phone; resolves with a see-through PNG's file:// URL.
+    AsyncFunction("cutOut") { (uri: String) throws -> String in
+      try CutOut.make(uri).absoluteString
+    }
+
+    // Apple's language model on the phone, for requests the phrase list doesn't know (Understand.swift).
+    Function("understandState") { () -> String in
+      Understand.state
+    }
+
+    Function("understandWarmUp") { (instructions: String) in
+      Understand.warmUp(instructions)
+    }
+
+    // Fills in `form` (a JSON list of {name, about, choices?}) about `prompt`; resolves with JSON.
+    AsyncFunction("understand") { (instructions: String, prompt: String, form: String) async throws -> String in
+      try await Understand.ask(instructions, prompt, form)
+    }
+
     View(ArCameraView.self) {
       Events("onPlaced", "onTrackingChange", "onFxStats", "onSpeech", "onSpeechState")
 
@@ -52,6 +71,11 @@ public class ArCameraModule: Module {
       // the running transcript in onSpeech.
       Prop("listening") { (view: ArCameraView, listening: Bool) in
         view.listening = listening
+      }
+
+      // Words to expect: the parts of the body, the names of the props.
+      Prop("voiceHints") { (view: ArCameraView, hints: [String]) in
+        view.voiceHints = hints
       }
 
       // Selfie effects on the front camera: "mask" (fire mask on the face), "fireball" (in the hand).
@@ -80,6 +104,26 @@ public class ArCameraModule: Module {
         view.prop = prop
       }
 
+      // The fireball's colours, "core,start,end" in hex; empty = natural orange fire.
+      Prop("fireColors") { (view: ArCameraView, fireColors: String) in
+        view.fireColors = fireColors
+      }
+
+      // Things worn on parts of the body, any number: JSON [{id, place, thing, colors, size}].
+      Prop("pins") { (view: ArCameraView, pins: String) in
+        view.pins = pins
+      }
+
+      // Which character the "plum" effect is: JSON {ears, eyes, horns, and hex colors}; empty = Plum.
+      Prop("look") { (view: ArCameraView, look: String) in
+        view.look = look
+      }
+
+      // How big what is in the hand is, 1 = as usual.
+      Prop("handSize") { (view: ArCameraView, handSize: Double) in
+        view.handSize = Float(handSize)
+      }
+
       // Which object a tap places: "plane" (built in code) or a model file name in the
       // module's assets, e.g. "pigeon".
       Prop("model") { (view: ArCameraView, model: String) in
@@ -90,8 +134,14 @@ public class ArCameraModule: Module {
         view.clear()
       }
 
+      // Throws the fireball in the hand across the picture. Nothing happens without one.
+      AsyncFunction("throwFireball") { (view: ArCameraView) in
+        view.throwFireball()
+      }
+
       // Records what the AR view shows (camera plus 3D objects, no buttons).
-      AsyncFunction("startRecording") { (view: ArCameraView) in
+      // Resolves with whether it has sound: false when the microphone can't be used.
+      AsyncFunction("startRecording") { (view: ArCameraView) throws -> Bool in
         try view.startRecording()
       }
 

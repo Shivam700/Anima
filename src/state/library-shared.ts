@@ -3,7 +3,8 @@ import type { ArtworkSample } from '@/avatar/style';
 // What the Artwork tab saves: the character's artwork (with its small colour sample, so the
 // style can be read without re-decoding the image), plus props, sets and props' 3D splats.
 export type Library = {
-  artworks: { uri: string; sample: ArtworkSample }[];
+  // `name`: what the person calls it, for voice ("wear starry night").
+  artworks: { uri: string; sample: ArtworkSample; name?: string }[];
   props: string[];
   sets: string[];
   // 3D Gaussian splats made from props, by the prop they came from.

@@ -13,6 +13,7 @@ import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { makeReal, saveVideo, type MakeRealProgress } from '@/ar/make-real';
 import { reportStats, reportTake } from '@/fx/dev-report';
+import { fireColors } from '@/fx/fire-colors';
 import { useFxScene } from '@/fx/fx-scene';
 import { listSavedArt, listSavedEntries, saveArt } from '@/fx/saved-art';
 import { carryUsed, findCommands, type VoiceCommand } from '@/fx/voice-commands';
@@ -37,9 +38,9 @@ const EFFECTS: { id: FxEffect; label: string; hint: string }[] = [
   { id: 'suit', label: 'Art suit', hint: 'Step back so the body shows' },
 ];
 // Worn on the face / held in the hand: one of each at a time.
-const LABELS: Record<FxEffect, string> = { mask: 'Fire mask', fireball: 'Fireball', shirt: 'Shirt', suit: 'Art suit', art: 'Your art', prop: 'Your prop', avatar: 'Fire character' };
+const LABELS: Record<FxEffect, string> = { mask: 'Fire mask', fireball: 'Fireball', headfire: 'Fire on the head', shirt: 'Shirt', suit: 'Art suit', art: 'Your art', prop: 'Your prop', avatar: 'Fire character', plum: 'Plum', plumbody: 'Plum’s body' };
 const FACE: FxEffect[] = ['mask', 'art'];
-const HAND: FxEffect[] = ['fireball', 'prop'];
+const HAND: FxEffect[] = ['fireball', 'headfire', 'prop'];
 const BODY: FxEffect[] = ['suit'];
 const sameSpot = (a: FxEffect, b: FxEffect) =>
   [FACE, HAND, BODY].some((spot) => spot.includes(a) && spot.includes(b));
@@ -64,6 +65,8 @@ export default function FxScreen() {
     propNames.current = propEntries.map((e) => e.name);
   }, [propEntries]);
   const [propIndex, setPropIndex] = useState(0);
+  // The fireball's colours, when a colour was asked for ("a blue fireball").
+  const [ballColors, setBallColors] = useState('');
   const propUri = props.length ? props[propIndex % props.length] : undefined;
   // Carried things hang from the hand (arm down) instead of sitting in a raised palm.
   const propName = propEntries.length ? propEntries[propIndex % propEntries.length]?.name ?? '' : '';
@@ -197,7 +200,7 @@ export default function FxScreen() {
     });
   };
   const onCommand = useRef<(command: VoiceCommand) => void>(() => {});
-  const { scene, supported, stats, startRecording, stopRecording } = useFxScene(
+  const { scene, supported, stats, throwFireball, startRecording, stopRecording } = useFxScene(
     effects,
     (s) => {
       reportStats(session, effects, s, heardSinceReport.current || undefined, didSinceReport.current || undefined);
@@ -231,6 +234,7 @@ export default function FxScreen() {
     shirtArt,
     heldUri,
     camera,
+    ballColors,
   );
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -453,6 +457,7 @@ export default function FxScreen() {
         }
       } else if (command.kind === 'on') {
         if (command.effect === 'art') setFaceProp(null);
+        if (command.effect === 'fireball' || command.effect === 'headfire') setBallColors(fireColors(command.color));
         if (BODY.includes(command.effect) && command.source) setShirtSource(command.source);
         const ok = turnOn(command.effect);
         if (command.camera) setCamera(command.camera);
@@ -463,6 +468,30 @@ export default function FxScreen() {
         if (command.effect === 'prop') setOn((list) => list.filter((x) => x !== 'art' || !faceProp));
         setOn((list) => list.filter((x) => x !== command.effect));
         showDid(`${name(command.effect)} off`);
+      } else if (command.kind === 'clear') {
+        setOn([]);
+        showDid('Everything off');
+      } else if (command.kind === 'pin' && command.fire && command.places.includes('head')) {
+        setBallColors(fireColors(command.color));
+        turnOn('headfire');
+        switchCamera('front');
+        showDid('Fire on the head');
+      } else if (command.kind === 'unpin') {
+        setOn((list) => list.filter((x) => (command.places ? x !== 'headfire' : !HAND.includes(x))));
+        showDid('Off');
+      } else if (command.kind === 'pin' || command.kind === 'move' || command.kind === 'swap' || command.kind === 'size') {
+        if (!('late' in command && command.late)) showDid('The Camera tab does that');
+      } else if (command.kind === 'name') {
+        showDid('Name props on the Camera tab');
+      } else if (command.kind === 'color') {
+        setBallColors(fireColors(command.color));
+      } else if (command.kind === 'throw') {
+        if (!on.includes('fireball') && !on.includes('headfire')) {
+          showDid('No fireball to throw yet');
+          return;
+        }
+        void throwFireball().then(() => setOn((list) => list.filter((x) => x !== 'fireball' && x !== 'headfire')));
+        showDid('Fireball thrown');
       } else if (command.kind === 'camera') {
         if (command.to === 'flip') flip();
         else switchCamera(command.to);
