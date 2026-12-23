@@ -123,9 +123,9 @@ about effects become one: `scene`, a list with one entry per feature.
 
 ## 5. What they share, and how one can't break another
 
-- **Everything is found once.** Today `FaceHandFx` and `BodyPins` each look for the hands, and the person is cut out
-  separately by `FaceHandFx`, `BodyPins` and `PersonEraser`. That costs speed, and two parts can disagree
-  about where the hand is. In the target, `Seeing/` finds each thing once, and only if a feature that is on needs it.
+- **Everything is found once.** `Seeing.swift` looks for the hands, the body and the person's outline once for everything that
+  asks, and only for what somebody needs. Two parts looking separately cost speed and could disagree about where the hand
+  is. Still separate: `PersonEraser` cuts the person out again, and the avatar's body has its own tracker (MediaPipe).
 - **One order of drawing**, in one file: camera picture → sky → dreamy → cover the person → 3D things → lights.
   RealityKit draws the 3D things together with the camera picture, so the background steps really run after it. They
   leave 3D things alone by their depth, as `PersonEraser` does now.
@@ -171,8 +171,7 @@ What each feature is measured on is in [features.md](features.md), always on the
 | `src/voice/voice-commands.ts` | Stays; what is about one feature alone goes to that feature |
 | `src/app/api/*` | `src/server`, with thin routes left behind |
 | `Camera/ArCameraView.swift` | Stays, without anything about a single feature |
-| `Features/Wearables/FaceHandFx.swift` (830 lines) | Split: finding hands and faces to `Seeing/`, holding to `Features/Props/`; what is worn on the face stays |
-| the person cut-out inside `Features/Props/HandGrip.swift` | `Seeing/` |
+| `Features/Wearables/FaceHandFx.swift` (830 lines) | Split: finding the back camera's face to `Seeing/`, holding to `Features/Props/`; what is worn on the face stays |
 
 **Deleted** (2026-12-23): the scene editor with its saved looks and crops, the files no screen reached, the Animate tab,
 the gold fire character, the art suit and the T-shirt print. The words for the last three are still understood, so asking
@@ -194,7 +193,8 @@ One pull request each. The app works after every one, and the recorded clips loo
 4. **The TypeScript in its folders**, with the import rules. Done, 2026-12-23. The **business logic out of the camera
    screen**, each feature with its tests. Done: what is on the person is in `src/scene` and the features, listening
    in `src/voice/listener.ts`, recording and the drawer's tiles in files of their own beside the screen.
-5. The Swift files are in their folders (2026-12-23). **`Seeing/`**: hands found once, then the person, then face and body.
+5. The Swift files are in their folders (2026-12-23). **`Seeing/`**: the hands and the
+   person are found once for props; next, the same outline for the avatar, and the face.
 6. **The feature shape in Swift**, the single `scene` setting, the switches and the crash note.
 7. **The back end off the Mac**, one slot per AI job, with a sign-in and a spending limit.
 

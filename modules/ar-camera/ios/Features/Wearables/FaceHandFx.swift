@@ -16,7 +16,7 @@ import Vision
 // - "headfire": the same fire, bigger, burning on top of the head (front camera).
 // - "prop": a prop picture (Jamie's Props tab, or picked in Live FX) held in the hand's grip, the
 //   fingers in front of it (HandGrip.swift).
-final class FaceHandFx {
+final class FaceHandFx: Watcher {
   private weak var arView: ARView?
   var handSize: Float  // "bigger", "smaller": of what is in the hand
   private let showMask: Bool
@@ -69,19 +69,12 @@ final class FaceHandFx {
   private var ballPosition: SIMD3<Float>?
   private var lastHandSeen: TimeInterval = 0
   private var lastPalm: CGPoint?
-  private let personRequest = PersonMask.request()
   private var heldSide: Float = 0  // which hand holds the prop, by Vision's looks so far: 1 right, -1 left
   // Hands that have something of their own on them (BodyPins.swift): not for what is held here.
   var takenHands: [SIMD3<Float>] = []
   var isHolding: Bool { showBall && CACurrentMediaTime() - lastHandSeen < 1 }
   private var lastFaceSeen: TimeInterval = 0
-  private let visionQueue = DispatchQueue(label: "anima.hand-pose", qos: .userInteractive)
-  private let request: VNDetectHumanHandPoseRequest = {
-    let r = VNDetectHumanHandPoseRequest()
-    // Both hands: the raised one holds the fireball (not the one hanging by the side).
-    r.maximumHandCount = 2
-    return r
-  }()
+  private let visionQueue = DispatchQueue(label: "anima.back-face", qos: .userInteractive)
   private var busy = false
   private var frameIndex = 0
 
@@ -503,87 +496,34 @@ final class FaceHandFx {
                    blue: CGFloat(value & 0xff) / 255, alpha: 1)
   }
 
-  // Called for every camera frame. Hand detection runs on every other frame, off the main thread,
-  // and is skipped while the previous one is still working, so the picture never waits for it.
-  func update(frame: ARFrame) {
-    frameIndex += 1
-    if frame.anchors.contains(where: { $0 is ARFaceAnchor }) { faces += 1 }
-    let wantFace = rear && template != nil
-    guard showBall || wantFace, !busy, frameIndex % 2 == 0, let arView else { return }
-    busy = true
-    let buffer = frame.capturedImage
-    let fx = Float(frame.camera.intrinsics[0][0])
-    let image = frame.camera.imageResolution
-    let viewSize = arView.bounds.size
-    let orientation = arView.window?.windowScene?.interfaceOrientation ?? .portrait
-    let display = frame.displayTransform(for: orientation, viewportSize: viewSize)
-    let request = self.request
-    let faceRequest = self.faceRequest, template = self.template, wantHand = showBall, hang = hangProp, tray = fire != nil, grips = held != nil
-    // The view shows the camera's own picture flipped.
-    let flipped = display.a * display.d - display.b * display.c < 0
-    let sky = Self.sky(in: arView), turn = Self.turn(for: frame.camera)
-    let personRequest = grips ? self.personRequest : nil
+  // MARK: - The hands (found by Seeing.swift)
+
+  var needs: Set<Seeing.Need> { !showBall ? [] : held == nil ? [.hands] : [.hands, .person] }
+
+  func reader(of picture: Picture, _ camera: ARCamera) -> Seeing.Reader? {
+    guard let arView else { return nil }
+    let hang = hangProp, tray = fire != nil, grips = held != nil
+    let sky = Picture.sky(in: arView)
     // How much a hand points up: 1 straight up, -1 hanging straight down.
     func lift(_ up: CGPoint) -> CGFloat { (up.x * sky.x + up.y * sky.y) / max(hypot(up.x, up.y), 1) }
     // The hand that had it last (screen points): it stays in that hand while that hand is seen.
     let lastPalm = CACurrentMediaTime() - lastHandSeen < 0.5 ? self.lastPalm : nil
     let heldSide = lastPalm == nil ? 0 : self.heldSide
     let taken = takenHands.compactMap { arView.project($0) }
+    let image = picture.size, viewSize = picture.view
 
-    visionQueue.async { [weak self] in
-      let t0 = CACurrentMediaTime()
-      if wantHand {
-        var requests: [VNRequest] = [request]
-        if let personRequest { requests.append(personRequest) }
-        try? VNImageRequestHandler(cvPixelBuffer: buffer, orientation: turn).perform(requests)
-      }
-      let person = personRequest.flatMap { PersonMask($0) }?.onScreen(display: display, size: viewSize, turn: turn)
-      // Back camera: the person's face. Vision needs the picture upright for faces.
-      var rearFace: (view: [CGPoint], depths: [Float], mesh: Bool)?
-      if wantFace, let template {
-        let upright = RearFace.orientation(display)
-        let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: upright)
-        let found = RearFace.find(last: self?.lastRearBox, attempt: self?.searchAttempt ?? 0) { region in
-          faceRequest.regionOfInterest = region
-          try? handler.perform([faceRequest])
-          return faceRequest.results ?? []
-        }
-        self?.lastRearBox = found?.boundingBox
-        if found == nil { self?.searchAttempt += 1 }
-        func toScreen(_ pts: [CGPoint]) -> [CGPoint] {
-          pts.map { p in
-            let n = CGPoint(x: p.x / image.width, y: p.y / image.height).applying(display)
-            return CGPoint(x: n.x * viewSize.width, y: n.y * viewSize.height)
-          }
-        }
-        // Best: MediaPipe's 3D mesh. Eyes are about 6.3 cm apart: that gives the distance.
-        if let face = found, let mesh = self?.meshFace,
-           let fit = mesh.points(buffer: buffer, orientation: upright, box: face.boundingBox, bufferSize: image) {
-          let depth = min(3, max(0.2, fx * 0.063 / Float(MeshFace.eyeGap(fit.points))))
-          // MediaPipe's depth is in the same pixels as x: to metres at this distance.
-          rearFace = (toScreen(fit.points), fit.z.map { depth + Float($0) * depth / fx }, true)
-        } else if let face = found,
-           let pts = RearFace.points(face, template: template, orientation: upright, bufferSize: image) {
-          // A face side-on to the camera (MediaPipe can't find those): Vision's outline points.
-          let depth = min(3, max(0.2, fx * 0.063 / Float(RearFace.eyeGap(pts, template: template))))
-          let depths = template.canonical.map { c -> Float in
-            // A face is rounded: the middle (nose) is nearer the camera than the outline.
-            let r2 = (c[0] * c[0] + (c[1] - 0.6) * (c[1] - 0.6)) / (1.4 * 1.4)
-            return depth - 0.03 * max(0, 1 - r2)
-          }
-          rearFace = (toScreen(pts), depths, false)
-        }
-      }
+    return { [weak self] seen in
+      let person = grips ? seen.person : nil
       // Vision: normalized, origin bottom-left. ARKit display transform: origin top-left.
       func toView(_ p: CGPoint) -> CGPoint {
-        let n = CGPoint(x: p.x, y: 1 - p.y).applying(display)
+        let n = CGPoint(x: p.x, y: 1 - p.y).applying(picture.display)
         return CGPoint(x: n.x * viewSize.width, y: n.y * viewSize.height)
       }
       var found: (palm: CGPoint, up: CGPoint, depth: Float, seen: HandSeen)?
       var near: (palm: CGPoint, up: CGPoint, depth: Float, seen: HandSeen, distance: CGFloat)?
-      for hand in wantHand ? (request.results ?? []) : [] {
+      for hand in seen.hands {
         guard let joints = try? hand.recognizedPoints(.all) else { continue }
-        let points = joints.mapValues { (location: Self.unturn($0.location, turn), confidence: $0.confidence) }
+        let points = joints.mapValues { (location: Picture.unturn($0.location, picture.turn), confidence: $0.confidence) }
         guard let wrist = points[.wrist], let middle = points[.middleMCP],
               wrist.confidence > 0.3, middle.confidence > 0.3 else { continue }
         let palmNames: [VNHumanHandPoseObservation.JointName] = [.wrist, .indexMCP, .middleMCP, .ringMCP, .littleMCP]
@@ -608,38 +548,95 @@ final class FaceHandFx {
                                (index.location.y - little.location.y) * image.height)
             perMetre = max(perMetre, across / 0.06)
           }
-          let seen = HandSeen(joints, looksRight: hand.chirality == .right, flipped: flipped, person: person) { toView(Self.unturn($0, turn)) }
-          let depth = min(1.2, max(0.15, fx / Float(max(perMetre, 1))))
+          let shape = HandSeen(joints, looksRight: hand.chirality == .right, flipped: picture.flipped, person: person, toView: picture.onScreen)
+          let depth = min(1.2, max(0.15, picture.focal / Float(max(perMetre, 1))))
           // A hand with its fingers pointing down is hanging by the side, not holding anything.
           let pointingDown = lift(up) <= -0.5
           if let lastPalm {
             let d = hypot(palm.x - lastPalm.x, palm.y - lastPalm.y)
             // A prop never hops to the other hand when its own drops out of the picture.
-            let other = grips && abs(heldSide) > 0.4 && (heldSide > 0) != seen.looksRight
-            if d < viewSize.width * (other ? 0.1 : 0.25), near == nil || d < near!.distance { near = (palm, up, depth, seen, d) }
+            let other = grips && abs(heldSide) > 0.4 && (heldSide > 0) != shape.looksRight
+            if d < viewSize.width * (other ? 0.1 : 0.25), near == nil || d < near!.distance { near = (palm, up, depth, shape, d) }
           }
           // A carried bag hangs from a lowered hand (preferred); anything else needs a raised one.
           if hang {
             let foundDown = found.map { lift($0.up) <= -0.5 } ?? false
-            if found == nil || (pointingDown && !foundDown) { found = (palm, up, depth, seen) }
+            if found == nil || (pointingDown && !foundDown) { found = (palm, up, depth, shape) }
             continue
           }
           // The fireball takes any hand there is.
           guard !pointingDown || tray else { continue }
           // Of two raised hands, the higher one.
           func height(_ p: CGPoint) -> CGFloat { p.x * sky.x + p.y * sky.y }
-          if found == nil || height(palm) > height(found!.palm) { found = (palm, up, depth, seen) }
+          if found == nil || height(palm) > height(found!.palm) { found = (palm, up, depth, shape) }
         }
       }
       if grips, lastPalm != nil { found = nil }
       if let near, hang || tray || lift(near.up) > -0.5 { found = (near.palm, near.up, near.depth, near.seen) }
+      let ms = (CACurrentMediaTime() - seen.started) * 1000
+      return {
+        guard let self else { return }
+        self.visionMs += ms
+        if let found { self.hands += 1; self.lastPalm = found.palm; self.place(found.palm, found.up, found.depth, found.seen, sky) }
+      }
+    }
+  }
+
+  // MARK: - The back camera's face
+
+  // Called for every camera frame. The face is looked for on every other one, off the main thread, and
+  // not while the last look is still running, so the picture never waits for it.
+  func update(frame: ARFrame) {
+    frameIndex += 1
+    if frame.anchors.contains(where: { $0 is ARFaceAnchor }) { faces += 1 }
+    guard rear, let template, !busy, frameIndex % 2 == 0, let arView else { return }
+    busy = true
+    let picture = Picture(frame, in: arView)
+    let buffer = picture.buffer, image = picture.size, fx = picture.focal, display = picture.display, viewSize = picture.view
+    let faceRequest = self.faceRequest
+
+    visionQueue.async { [weak self] in
+      let t0 = CACurrentMediaTime()
+      var rearFace: (view: [CGPoint], depths: [Float], mesh: Bool)?
+      // Vision needs the picture upright for faces.
+      let upright = RearFace.orientation(display)
+      let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: upright)
+      let found = RearFace.find(last: self?.lastRearBox, attempt: self?.searchAttempt ?? 0) { region in
+        faceRequest.regionOfInterest = region
+        try? handler.perform([faceRequest])
+        return faceRequest.results ?? []
+      }
+      self?.lastRearBox = found?.boundingBox
+      if found == nil { self?.searchAttempt += 1 }
+      func toScreen(_ pts: [CGPoint]) -> [CGPoint] {
+        pts.map { p in
+          let n = CGPoint(x: p.x / image.width, y: p.y / image.height).applying(display)
+          return CGPoint(x: n.x * viewSize.width, y: n.y * viewSize.height)
+        }
+      }
+      // Best: MediaPipe's 3D mesh. Eyes are about 6.3 cm apart: that gives the distance.
+      if let face = found, let mesh = self?.meshFace,
+         let fit = mesh.points(buffer: buffer, orientation: upright, box: face.boundingBox, bufferSize: image) {
+        let depth = min(3, max(0.2, fx * 0.063 / Float(MeshFace.eyeGap(fit.points))))
+        // MediaPipe's depth is in the same pixels as x: to metres at this distance.
+        rearFace = (toScreen(fit.points), fit.z.map { depth + Float($0) * depth / fx }, true)
+      } else if let face = found,
+         let pts = RearFace.points(face, template: template, orientation: upright, bufferSize: image) {
+        // A face side-on to the camera (MediaPipe can't find those): Vision's outline points.
+        let depth = min(3, max(0.2, fx * 0.063 / Float(RearFace.eyeGap(pts, template: template))))
+        let depths = template.canonical.map { c -> Float in
+          // A face is rounded: the middle (nose) is nearer the camera than the outline.
+          let r2 = (c[0] * c[0] + (c[1] - 0.6) * (c[1] - 0.6)) / (1.4 * 1.4)
+          return depth - 0.03 * max(0, 1 - r2)
+        }
+        rearFace = (toScreen(pts), depths, false)
+      }
       let ms = (CACurrentMediaTime() - t0) * 1000
       DispatchQueue.main.async {
         guard let self else { return }
         self.busy = false
-        self.visionMs += ms
-        if wantFace { self.rearMs += ms; self.rearPasses += 1 }
-        if let found { self.hands += 1; self.lastPalm = found.palm; self.place(found.palm, found.up, found.depth, found.seen, sky) }
+        self.rearMs += ms
+        self.rearPasses += 1
         if let rearFace { self.faces += 1; self.placeRearFace(rearFace.view, depths: rearFace.depths, mesh: rearFace.mesh) }
       }
     }
@@ -693,47 +690,6 @@ final class FaceHandFx {
       rearModel.model = ModelComponent(mesh: mesh, materials: [maskMaterial])
       rearModel.isEnabled = true
     }
-  }
-
-  // How the camera's picture must be turned for people to stand upright in it, whichever way the phone
-  // is held: Vision finds hands best that way up.
-  static func turn(for camera: ARCamera) -> CGImagePropertyOrientation {
-    // The world's up along the picture's own axes: x to its right, y to its top.
-    let up = SIMD2(camera.transform.columns.0.y, camera.transform.columns.1.y)
-    if abs(up.x) > abs(up.y) { return up.x > 0 ? .left : .right }
-    return up.y >= 0 ? .up : .down
-  }
-
-  // A joint Vision found in the turned picture, back in the camera's own picture (from its bottom left).
-  static func unturn(_ p: CGPoint, _ turn: CGImagePropertyOrientation) -> CGPoint {
-    switch turn {
-    case .down: return CGPoint(x: 1 - p.x, y: 1 - p.y)
-    case .right: return CGPoint(x: 1 - p.y, y: p.x)
-    case .left: return CGPoint(x: p.y, y: 1 - p.x)
-    default: return p
-    }
-  }
-
-  // And the other way round.
-  static func turned(_ q: CGPoint, _ turn: CGImagePropertyOrientation) -> CGPoint {
-    switch turn {
-    case .down: return CGPoint(x: 1 - q.x, y: 1 - q.y)
-    case .right: return CGPoint(x: q.y, y: 1 - q.x)
-    case .left: return CGPoint(x: 1 - q.y, y: q.x)
-    default: return q
-    }
-  }
-
-  // Which way is up in the real world, on the screen (length 1): the phone is often held sideways
-  // while the picture stays upright.
-  static func sky(in arView: ARView) -> CGPoint {
-    let up = arView.cameraTransform.rotation.inverse.act([0, 1, 0])  // the camera's own axes
-    guard let ahead = arView.ray(through: CGPoint(x: arView.bounds.midX, y: arView.bounds.midY)),
-          simd_length(SIMD2(up.x, up.y)) > 0.2 else { return CGPoint(x: 0, y: -1) }  // pointed at the sky or floor
-    let at = ahead.origin + simd_normalize(ahead.direction) * 0.5
-    guard let a = arView.project(at), let b = arView.project(at + [0, 0.05, 0]) else { return CGPoint(x: 0, y: -1) }
-    let length = hypot(b.x - a.x, b.y - a.y)
-    return length > 1 ? CGPoint(x: (b.x - a.x) / length, y: (b.y - a.y) / length) : CGPoint(x: 0, y: -1)
   }
 
   // Plum's body, while it is worn: what is in the hand goes in front of the paw.

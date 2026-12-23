@@ -107,6 +107,8 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     didSet { if pins != oldValue, running { updatePins() } }
   }
   private var body: BodyPins?
+  // Finds the hands, the body and the person's outline, once for everything that needs them.
+  private let seeing = Seeing()
   // How big what is in the hand is, 1 = as usual.
   var handSize: Float = 1 {
     didSet {
@@ -568,7 +570,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     body?.overBody = worn
     fx?.update(frame: frame)
     outgoing?.update(frame: frame)
-    body?.update(frame: frame)
+    seeing.update(frame, in: arView, for: [fx, outgoing, body])
     plumBody?.update(frame: frame)
   }
 
