@@ -7,7 +7,7 @@ import simd
 
 // Makes a prop look held: it sits in the grip, between the thumb and the fingers, turns and grows with
 // the hand, and the fingers that wrap round it are in front of it. For what is held in the hand
-// (FaceHandFx.swift) and what is put on a named hand (BodyPins.swift).
+// (HandHold.swift) and what is put on a named hand (BodyPins.swift).
 //
 // The hand is Vision's 21 joints on the screen. The prop is a 3D one (PropModel.swift) or a flat picture;
 // it is placed in one plane, parallel to the screen, as far away as the hand. The numbers were settled on stills from real

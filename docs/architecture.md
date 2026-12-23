@@ -85,6 +85,7 @@ modules/ar-camera/ios/
   Camera/               the view, the session, the recorder, the microphone
   Seeing/               hands, face, body, person cut-out, sky: each found once
   Listening/            hearing, and Apple's on-device model
+  Shared/               pictures cut out and made ready to draw, for props and masks
   Features/             Props/  Avatar/  Wearables/  Sky/  Dreamy/  Lights/
 ```
 
@@ -171,7 +172,6 @@ What each feature is measured on is in [features.md](features.md), always on the
 | `src/voice/voice-commands.ts` | Stays; what is about one feature alone goes to that feature |
 | `src/app/api/*` | `src/server`, with thin routes left behind |
 | `Camera/ArCameraView.swift` | Stays, without anything about a single feature |
-| `Features/Wearables/FaceHandFx.swift` (830 lines) | Split: finding the back camera's face to `Seeing/`, holding to `Features/Props/`; what is worn on the face stays |
 
 **Deleted** (2026-12-23): the scene editor with its saved looks and crops, the files no screen reached, the Animate tab,
 the gold fire character, the art suit and the T-shirt print. The words for the last three are still understood, so asking

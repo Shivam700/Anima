@@ -140,7 +140,7 @@ final class BodyPins: Watcher {
           }
           return item
         }
-        FaceHandFx.loadArtMaterial(pin.thing, eyeHoles: false, lift: true) { [weak item] result in
+        PictureMaterial.load(pin.thing, eyeHoles: false, lift: true) { [weak item] result in
           guard let item else { return }
           guard case .success(let (art, material)) = result else { item.failed = true; return }
           item.aspect = Float(art.height) / Float(art.width)
@@ -529,7 +529,7 @@ final class BodyPins: Watcher {
     return guessed
   }
   private var doubt = 0
-  // A hand holds the fireball or a prop (FaceHandFx.swift), which are no pins.
+  // A hand holds the fireball or a prop (HandHold.swift), which are no pins.
   var handHolds = false
   // Hands with something of their own on them: what is held goes in the other one.
   var takenHands: [SIMD3<Float>] {

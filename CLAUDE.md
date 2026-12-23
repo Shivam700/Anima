@@ -61,7 +61,7 @@ and no camera there, so `tests/` says a phrase and checks what the camera would 
     colors and markings, painted on the phone from a `Look` (`src/features/avatar/characters.ts` has the common animals;
     `/api/character` asks an AI model on fal for the rest). Famous characters are never copied: an original
     one in the same spirit is worn, and the screen says so.
-  - **Faces worn on the face:** `FaceHandFx.swift` maps a picture onto the live ARKit face mesh,
+  - **Faces worn on the face:** `FaceMask.swift` maps a picture onto the live ARKit face mesh,
     with its eyes lined up to the real eyes. This is Shiv's fire-mask technique, also used for
     props worn as masks. `ArtMask.swift` cuts the picture out and finds its eyes with Vision.
   - **Avatars from paintings:** a picture added with "Add Painting" (Collection) is kept whole (`artworks`

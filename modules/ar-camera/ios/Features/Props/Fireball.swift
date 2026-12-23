@@ -10,7 +10,7 @@ import UIKit
 // be any colour at once.
 //
 // ArCameraView owns it and it outlives a change of effects, so changing the mask neither restarts
-// the fire nor cuts a throw short. FaceHandFx finds the hand and says where the fire goes.
+// the fire nor cuts a throw short. HandHold.swift finds the hand and says where the fire goes.
 final class Fireball {
   private struct Clip: Decodable {
     let first: Int, count: Int
