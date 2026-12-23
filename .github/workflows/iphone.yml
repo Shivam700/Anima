@@ -22,7 +22,8 @@ concurrency:
 
 jobs:
   compile:
-    runs-on: xcode-27
+    # Not xcode-27: GitHub never found a free one (2026-12-23, cancelled after 15 minutes in the queue).
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -33,6 +34,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Use the newest Xcode there
+        run: |
+          newest=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)
+          sudo xcode-select -s "$newest"
+          xcodebuild -version
       # ios/ is generated and git-ignored.
       - name: Make the Xcode project
         run: npx expo prebuild --platform ios
