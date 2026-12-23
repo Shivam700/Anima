@@ -8,7 +8,7 @@ const STORE = 'artwork-images';
 const MANIFEST = 'anima-artwork-library';
 
 type Manifest = {
-  artworks: { id: string; sample: string }[];
+  artworks: { id: string; sample: string; name?: string }[];
   props: string[];
   sets: string[];
   splats?: { prop: string; splat: string }[];
@@ -64,7 +64,7 @@ export async function loadLibrary(): Promise<Library | null> {
   const artworks = [];
   for (const a of saved.artworks) {
     const uri = await urlFor(a.id);
-    if (uri) artworks.push({ uri, sample: fromBase64(a.sample) });
+    if (uri) artworks.push({ uri, sample: fromBase64(a.sample), name: a.name });
   }
   const propUrls = await Promise.all(saved.props.map(urlFor));
   const props = propUrls.filter((u): u is string => !!u);
@@ -83,7 +83,7 @@ export async function saveLibrary(library: Library) {
   const manifest: Manifest = {
     artworks: library.artworks
       .filter((a) => idOf(a.uri))
-      .map((a) => ({ id: idOf(a.uri)!, sample: toBase64(a.sample) })),
+      .map((a) => ({ id: idOf(a.uri)!, sample: toBase64(a.sample), name: a.name })),
     props: library.props.map(idOf).filter((id): id is string => !!id),
     sets: library.sets.map(idOf).filter((id): id is string => !!id),
     splats: library.splats

@@ -422,8 +422,9 @@ final class FaceHandFx {
       return
     }
     artStatus = "loading"
-    // lift: a picture with a plain background (a made prop worn on the face) is cut out first.
-    Self.loadArtMaterial(uri, eyeHoles: eyeHoles, lift: true) { [weak self] result in
+    // "…#whole": a painting, worn as it is. Otherwise lift: a picture with a plain background (a made
+    // prop worn on the face) is cut out first.
+    Self.loadArtMaterial(uri, eyeHoles: eyeHoles, lift: true, worn: true) { [weak self] result in
       guard let self else { return }
       switch result {
       case .failure(let why):
@@ -454,13 +455,20 @@ final class FaceHandFx {
   struct LoadError: Error { let message: String }
 
   // Reads the art, prepares it (off the main thread) and makes its material (on the main thread).
-  static func loadArtMaterial(_ uri: String, eyeHoles: Bool, lift: Bool = false,
+  static func loadArtMaterial(_ uri: String, eyeHoles: Bool, lift: Bool = false, worn: Bool = false,
                                       done: @escaping (Result<(ArtMask, UnlitMaterial), LoadError>) -> Void) {
-    let url = uri.hasPrefix("/") ? URL(fileURLWithPath: uri) : URL(string: uri)
+    // "…#whole": a painting, never cut out. `worn`: over the face, which it then covers completely.
+    let painting = uri.hasSuffix("#whole"), whole = painting && worn, cuts = lift && !painting
+    let address = painting ? String(uri.dropLast(6)) : uri
+    let url = address.hasPrefix("/") ? URL(fileURLWithPath: address) : URL(string: address)
     DispatchQueue.global(qos: .userInitiated).async {
       func fail(_ why: String) { DispatchQueue.main.async { done(.failure(LoadError(message: why))) } }
       guard let url, let data = try? Data(contentsOf: url) else { return fail("could not read the image") }
-      guard let art = ArtMask.make(from: data, eyeHoles: eyeHoles, lift: lift) else { return fail("could not prepare the image") }
+      guard let art = ArtMask.make(from: data, maxSide: whole ? 1600 : 1024, eyeHoles: eyeHoles, lift: cuts, whole: whole, face: { picture in
+        guard let model = Self.asset("face_landmarker", "task"), let layout = Self.asset("mesh-template", "json"),
+              let mesh = MeshFace(model: model, template: layout), let points = mesh.points(in: picture) else { return nil }
+        return (points, mesh.template)
+      }) else { return fail("could not prepare the image") }
       let id = UUID().uuidString
       let dir = FileManager.default.temporaryDirectory
       let colorURL = dir.appendingPathComponent("anima-art-\(id).png")

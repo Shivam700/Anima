@@ -6,7 +6,8 @@ import { aliasArt } from '@/fx/saved-art';
 import { loadBoard, saveBoard } from '@/state/board';
 import { keepImage, loadLibrary, saveLibrary } from '@/state/library';
 
-export type Artwork = { uri: string; sample: ArtworkSample };
+// A painting of the person's own. `name`: what it is called, for voice.
+export type Artwork = { uri: string; sample: ArtworkSample; name?: string };
 export type Shot = { id: string; kind: 'photo' | 'video'; uri: string; seconds?: number };
 // One recording of a storyboard moment. A panel collects every take of the same moment.
 export type Take = {
@@ -69,6 +70,9 @@ type Studio = {
   // A card the Shots tab should show next time it opens (a clip just recorded on the camera).
   revealPanel: string | null;
   setRevealPanel: (id: string | null) => void;
+  // A painting the camera should put on the face when it next opens.
+  wearNext: string | null;
+  setWearNext: (uri: string | null) => void;
   // Drawings of objects (props) and backdrops (sets), kept apart from the character's artwork.
   props: string[];
   setProps: (update: (current: string[]) => string[]) => void;
@@ -91,6 +95,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [shots, setShots] = useState<Shot[]>([]);
   const [panels, setPanels] = useState<Panel[]>([]);
   const [revealPanel, setRevealPanel] = useState<string | null>(null);
+  const [wearNext, setWearNext] = useState<string | null>(null);
   const [props, setProps] = useState<string[]>([]);
   const [sets, setSets] = useState<string[]>([]);
   const [splats, setSplats] = useState<Record<string, string>>({});
@@ -220,6 +225,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       setPanels,
       revealPanel,
       setRevealPanel,
+      wearNext,
+      setWearNext,
       props,
       setProps,
       addProp,
@@ -229,7 +236,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       addSplat,
       removeSplat,
     }),
-    [photo, artworks, overrides, shots, panels, revealPanel, props, sets, splats, addProp, addSplat, removeSplat],
+    [photo, artworks, overrides, shots, panels, revealPanel, wearNext, props, sets, splats, addProp, addSplat, removeSplat],
   );
 
   return <StudioContext value={value}>{children}</StudioContext>;

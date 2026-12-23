@@ -48,6 +48,11 @@ the Camera tab's top left.
   - **Faces worn on the face:** `FaceHandFx.swift` maps a picture onto the live ARKit face mesh,
     with its eyes lined up to the real eyes. This is Shiv's fire-mask technique, also used for
     props worn as masks. `ArtMask.swift` cuts the picture out and finds its eyes with Vision.
+  - **Avatars from paintings:** a picture added with "Add Painting" (Collection) is kept whole (`artworks`
+    in the studio state, with a voice name) and worn over the whole face (`…#whole` on its address).
+    A face painted in it is first turned to the front (`facingFront` in `ArtMask.swift`), so its mouth
+    and nose sit on the person's. Plum and the paintings are one list: `src/fx/avatar-words.ts` ("next
+    avatar", "give me my painting as a face mask") and the camera's drawer.
   - **Things on the body:** `BodyPins.swift` puts fire or any prop on any named part of the body, any
     number at once. The parts are one table there (`fits`) and one word list in `src/fx/places.ts`:
     never add a feature for a single part of the body.

@@ -44,8 +44,8 @@ const MAX_SECONDS = 15;
 const CUE_SECONDS = 9;
 const EXAMPLE_SECONDS = 3;
 // Things to say, shown one after the other. Only those the app understands are shown.
-const EXAMPLES = ['Give me a fireball', 'Give me an avatar', 'Put fire on my head', 'Give me a mug', 'Put a crown on my head', 'Put a parrot on my shoulder']
-  .filter((words) => findCommands(words, 0, true, [], true).commands.length);
+const EXAMPLES = ['Give me a fireball', 'Give me an avatar', 'Next avatar', 'Put fire on my head', 'Give me a mug', 'Put a crown on my head', 'Put a parrot on my shoulder']
+  .filter((words) => findCommands(words, 0, true, [], true, false, []).commands.length);
 
 const ON_DARK = '#FFFFFF';
 const SLOT_FILL = '#121212';
@@ -87,6 +87,10 @@ const ENTRANCE_DROP = 220;
 // The buttons' row sits this far above the drawer's top; the shutter is the row's tallest button.
 const CONTROLS_ABOVE = 105;
 const SHUTTER = 77;
+
+// A painting of the person's own goes to the camera as it is: nothing is cut out of it.
+const wholePicture = (saved: string) => `${saved}#whole`;
+const PLUM_PICTURE = require('@/assets/images/plum.jpg');
 
 // First-time camera: "Say 'Anima! Give me a fireball'" and other examples. Remembered on the device once done.
 const onboardingFile = () => new File(new Directory(Paths.document, 'camera'), 'fire-figure-onboarded.json');
@@ -132,7 +136,7 @@ export default function CameraScreen() {
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
   const isFocused = useIsFocused();
-  const { setShots, setPanels, setRevealPanel, props, addProp, artworks } = useStudio();
+  const { setShots, setPanels, setRevealPanel, props, addProp, artworks, setArtworks, wearNext, setWearNext } = useStudio();
 
   const [onboarded, setOnboarded] = useState(readOnboarded);
   // The 3D fire character on the body.
@@ -144,7 +148,7 @@ export default function CameraScreen() {
   // (Live FX's "mask"), one of the props, or nothing.
   const [face, setFace] = useState<'fire' | 'shiv' | 'prop' | 'bare'>('bare');
   // The prop worn on the face: its saved copy (what the camera reads), the picture it came from.
-  const [faceProp, setFaceProp] = useState<{ uri: string; source: string } | null>(null);
+  const [faceProp, setFaceProp] = useState<{ uri: string; source: string; painting?: boolean } | null>(null);
   const [camera, setCamera] = useState<'front' | 'back'>('front');
   const [heldProp, setHeldProp] = useState<string | null>(null);
   const [heldUri, setHeldUri] = useState('');
@@ -226,6 +230,10 @@ export default function CameraScreen() {
   // The props' names ("red mug"), for voice: "Hey Anima, place the red mug in my hand".
   // Props added before they were named get a name once (asked of the image service, then kept).
   const [propNames, setPropNames] = useState<string[]>([]);
+  // Everything that can be asked for by name: the props, then the person's own paintings.
+  const things = useMemo(() => [...props, ...artworks.map((a) => a.uri)], [props, artworks]);
+  const paintingNames = useMemo(() => artworks.map((a) => a.name ?? ''), [artworks]);
+  const thingNames = useMemo(() => [...props.map((_, i) => propNames[i] ?? ''), ...paintingNames], [props, propNames, paintingNames]);
   // One request per prop at a time; a failed one is asked again next time.
   const naming = useRef(new Map<string, Promise<string>>());
   function nameOnce(uri: string) {
@@ -276,6 +284,14 @@ export default function CameraScreen() {
     setStatus(`${propLabel(uri)} on your face.`);
   }
 
+  // The avatars, in the order they stand in the drawer: Plum, then the paintings. Which is on (-1: none).
+  const avatars = useMemo(
+    () => [{ uri: 'plum', name: 'Plum', source: PLUM_PICTURE }, ...artworks.map((a) => ({ uri: a.uri, name: a.name || 'painting', source: { uri: a.uri } }))],
+    [artworks],
+  );
+  const paintingOn = face === 'prop' && faceProp?.painting ? artworks.findIndex((a) => a.uri === faceProp.source) : -1;
+  const avatarOn = plumOn ? 0 : paintingOn >= 0 ? paintingOn + 1 : -1;
+
   const effects = useMemo<FxEffect[]>(() => {
     // The rigged 3D character moves with the body; its face is worn on the live face mesh (the fire
     // face once its picture is ready, Shiv's fire mask with its crown and flames, or a prop).
@@ -290,7 +306,7 @@ export default function CameraScreen() {
   }, [characterOn, plumOn, face, faceProp, fire, heldUri, fireball]);
 
   // Words for speech recognition to expect, the props' names first.
-  const voiceHints = useMemo(() => [...OFTEN_MADE, ...propNames.filter(Boolean).slice(-40).map((name) => `my ${name}`), ...PLACE_WORDS], [propNames]);
+  const voiceHints = useMemo(() => [...OFTEN_MADE, 'give me my painting as a face mask', 'next avatar', ...paintingNames.filter(Boolean).slice(-20), ...propNames.filter(Boolean).slice(-40).map((name) => `my ${name}`), ...PLACE_WORDS], [propNames, paintingNames]);
 
   // How the phone should hold a prop: by its handle, its loops, its grip.
   const heldBy = heldProp ? holdFor(propNames[props.indexOf(heldProp)] ?? '') : 'auto';
@@ -342,7 +358,7 @@ export default function CameraScreen() {
         // moment for the rest.
         // Something to be made is paid for: wait until the words have settled.
         const again = Date.now() - lastAsk.current < AGAIN_MS;
-        const wait = waitFor(text, t.used, propNames, again);
+        const wait = waitFor(text, t.used, thingNames, again, paintingNames);
         if (isAsking(text.slice(t.used))) lastAsk.current = Date.now();
         const more = !!wait || unfinished(text);
         if (more) {
@@ -357,7 +373,7 @@ export default function CameraScreen() {
         if (explain.current) clearTimeout(explain.current);
         explain.current = setTimeout(() => {
           if (transcript.current.text !== text) return;
-          const why = whyNothing(text, transcript.current.used, propNames);
+          const why = whyNothing(text, transcript.current.used, thingNames, paintingNames);
           if (why) setStatus(why);
         }, EXPLAIN_MS);
       },
@@ -375,7 +391,7 @@ export default function CameraScreen() {
   // Does what the new words in the transcript ask for. `settled`: the last phrase is finished.
   function readCommands(text: string, settled: boolean) {
     const listening = hasWake(text.slice(transcript.current.used));
-    const found = findCommands(text, transcript.current.used, settled, propNames, true, Date.now() - lastAsk.current < AGAIN_MS);
+    const found = findCommands(text, transcript.current.used, settled, thingNames, true, Date.now() - lastAsk.current < AGAIN_MS, paintingNames);
     // Development: what was heard and understood, in the dev server's log.
     if (__DEV__ && found.commands.length) {
       console.log(`[voice] "${text.slice(transcript.current.used)}" → ${JSON.stringify(found.commands)} props=${JSON.stringify(propNames)}`);
@@ -438,9 +454,9 @@ export default function CameraScreen() {
       return;
     }
     setFireball(false);
-    setHandSize(sizeFor(propNames[props.indexOf(uri)] ?? '', 'hand'));
+    setHandSize(sizeFor(thingNames[things.indexOf(uri)] ?? '', 'hand'));
     try {
-      setHeldUri(await saveArt(uri, 'fx-props'));
+      setHeldUri(await (props.includes(uri) ? saveArt(uri, 'fx-props') : wholePicture(uri)));
     } catch {
       setStatus('That prop could not be used. Try another.');
     }
@@ -451,14 +467,37 @@ export default function CameraScreen() {
   function propMeant(command: { name?: string; index?: number }) {
     if (command.index) return props[command.index - 1];
     if (command.name) {
-      const at = propNames.lastIndexOf(command.name);
-      return at >= 0 ? props[at] : undefined;
+      const at = thingNames.lastIndexOf(command.name);
+      return at >= 0 ? things[at] : undefined;
     }
     return undefined;
   }
   function propLabel(uri: string) {
-    const at = props.indexOf(uri);
-    return propNames[at] || `prop ${at + 1}`;
+    const at = things.indexOf(uri);
+    return thingNames[at] || (at < props.length ? `prop ${at + 1}` : 'your painting');
+  }
+
+  // The avatar at that place in the drawer.
+  function wearAvatar(at: number) {
+    setCharacterOn(false);
+    const painting = artworks[at - 1];
+    if (painting) {
+      setFaceProp({ uri: wholePicture(painting.uri), source: painting.uri, painting: true });
+      setPlumOn(false);
+      setFace('prop');
+      setStatus(`${propLabel(painting.uri)} on your face.`);
+    } else {
+      // Plum follows the front camera's face tracking.
+      setCamera('front');
+      setFace('bare');
+      setPlumOn(true);
+      setStatus('You’re Plum.');
+    }
+  }
+  function avatarOff() {
+    setPlumOn(false);
+    if (faceProp?.painting) setFace('bare');
+    setStatus('Avatar off.');
   }
 
   // Drawn on the phone, so it is there at once: in the colour asked for, else the colours of the
@@ -481,7 +520,7 @@ export default function CameraScreen() {
     if (thing.fire) return { thing: 'fire', colors: fireColors(thing.color, artworks.at(-1)?.sample), source: '' };
     const uri = propMeant(thing);
     if (!uri) return null;
-    return { thing: await saveArt(uri, 'fx-props'), colors: '', source: uri };
+    return { thing: await (props.includes(uri) ? saveArt(uri, 'fx-props') : wholePicture(uri)), colors: '', source: uri };
   }
   const thingLabel = (source: string) => (source ? propLabel(source) : 'Fire');
   const isThing = (thing: Thing) => !!(thing.fire || thing.name || thing.index);
@@ -557,7 +596,7 @@ export default function CameraScreen() {
           setMaking((list) => list.filter((m) => m.name !== name));
           const { places, onFace } = job.want;
           const where = onFace ? ' on my face' : places ? ` on ${places.map((p) => `my ${placeLabel(p)}`).join(' and ')}` : '';
-          const [asked] = findCommands(`${where ? 'put' : 'give me'} a ${meant}${where}`, 0, true, propNames, true).commands;
+          const [asked] = findCommands(`${where ? 'put' : 'give me'} a ${meant}${where}`, 0, true, thingNames, true, false, paintingNames).commands;
           void obeyLatest.current(asked?.kind === 'make' ? { ...asked, sure: true, swap: job.want.swap } : (asked ?? { ...job.want, name: meant, sure: true }), meant);
           return;
         }
@@ -774,6 +813,14 @@ export default function CameraScreen() {
       setStatus('OK, never mind.');
       return;
     }
+    if (command.kind === 'avatar') {
+      endPrompt();
+      if (command.off) return avatarOff();
+      if (command.painting === -1) return setStatus('No painting yet: add one on the Collection tab.');
+      const count = artworks.length + 1;
+      if (command.step) return wearAvatar(avatarOn < 0 ? 0 : (avatarOn + command.step + count) % count);
+      return wearAvatar(command.plum ? 0 : (command.painting ?? 0) + 1);
+    }
     if (command.kind === 'clear') {
       dropMaking();
       setPlumOn(false);
@@ -785,7 +832,11 @@ export default function CameraScreen() {
       return;
     }
     if (command.kind === 'name') {
-      // This one: the prop just asked for, else the newest.
+      // This one: the painting on the face, the prop just asked for, else the newest prop.
+      if (!command.index && paintingOn >= 0 && !it()) {
+        setArtworks((current) => current.map((a, i) => (i === paintingOn ? { ...a, name: command.name } : a)));
+        return setStatus(`Named “${command.name}”. Say “give me ${command.name}” to wear it.`);
+      }
       const uri = command.index ? props[command.index - 1] : (it()?.what.source || props.at(-1));
       if (!uri) return setStatus(props.length ? 'No prop by that number.' : 'No props yet: add one on the Collection tab.');
       await saveArt(uri, 'fx-props', command.name);
@@ -809,12 +860,7 @@ export default function CameraScreen() {
       if (command.camera) setCamera(command.camera);
       endPrompt();
       if (command.effect === 'plum') {
-        // It follows the front camera's face tracking.
-        setCamera('front');
-        setCharacterOn(false);
-        setFace('bare');
-        setPlumOn(true);
-        setStatus('You’re Plum.');
+        wearAvatar(0);
       } else if (command.effect === 'avatar') {
         setPlumOn(false);
         setCharacterOn(true);
@@ -832,7 +878,8 @@ export default function CameraScreen() {
         if (!uri) {
           setStatus(props.length ? 'No prop by that name or number.' : 'No props yet: add one on the Collection tab.');
         } else if (command.onFace) {
-          await wear(uri);
+          if (props.includes(uri)) await wear(uri);
+          else wearAvatar(artworks.findIndex((a) => a.uri === uri) + 1);
         } else {
           await hold(uri);
           latest.current = { where: 'hand', at: Date.now() };
@@ -860,15 +907,14 @@ export default function CameraScreen() {
         // The real suit goes here. Never the fire character or its face.
         setStatus('The suit isn’t ready yet.');
       } else if (command.effect === 'art') {
-        setStatus('Add it as a prop first, then say its name.');
+        setStatus('No painting yet: add one on the Collection tab.');
       }
       return;
     }
     // Off.
     if (command.effect === 'suit' || command.effect === 'shirt') return;
     if (command.effect === 'plum') {
-      setPlumOn(false);
-      setStatus('Plum off.');
+      avatarOff();
     } else if (command.effect === 'avatar') {
       setCharacterOn(false);
       setFace('bare');
@@ -889,7 +935,7 @@ export default function CameraScreen() {
       if (inHand) void hold(null);
       setWorn((list) => list.filter((w) => (meant ? w.source !== meant : !w.source)));
       // "Remove the mask" with Shiv's mask on (and a prop called mask elsewhere): the face comes clear.
-      if (!onFace && !inHand && (face === 'shiv' || face === 'prop')) setFace('bare');
+      if (!onFace && !inHand && !(meant && worn.some((w) => w.source === meant)) && (face === 'shiv' || face === 'prop')) setFace('bare');
       setStatus(meant ? `${propLabel(meant)} off.` : 'Prop off.');
     } else {
       // "Remove the mask": whatever is on the face comes off, and the person's own face shows.
@@ -1057,6 +1103,21 @@ export default function CameraScreen() {
     setPins((current) => [...current, { id: makeId(), uri: heldProp ?? props[0], x, y }]);
   }
 
+  // A painting tapped on the Collection tab: worn as the camera opens.
+  const wearLatest = useRef(wearAvatar);
+  useEffect(() => {
+    wearLatest.current = wearAvatar;
+  });
+  useEffect(() => {
+    if (!isFocused || !wearNext) return;
+    const at = artworks.findIndex((a) => a.uri === wearNext);
+    const timer = setTimeout(() => {
+      setWearNext(null);
+      if (at >= 0) wearLatest.current(at + 1);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [isFocused, wearNext, artworks, setWearNext]);
+
   const showPrompt = !onboarded && isFocused;
   // The next example, while they show. The next recording goes on from there.
   const [example, setExample] = useState(0);
@@ -1153,7 +1214,7 @@ export default function CameraScreen() {
         <Pressable
           onPress={() => {
             endPrompt();
-            for (const command of findCommands(EXAMPLES[example], 0, true, propNames, true).commands) void obey(command, EXAMPLES[example]);
+            for (const command of findCommands(EXAMPLES[example], 0, true, thingNames, true, false, paintingNames).commands) void obey(command, EXAMPLES[example]);
           }}
           accessibilityRole="button"
           accessibilityLabel={`Say: Anima! ${EXAMPLES[example]}. Or tap to do it.`}
@@ -1289,7 +1350,8 @@ export default function CameraScreen() {
           style={styles.grabberArea}>
           <View style={styles.grabber} />
         </Pressable>
-        {/* Props in a row: swipe left and right through them; tap one to hold it. */}
+        {/* The avatars, then the props, in a row: swipe left and right through them. Tap an avatar to
+            wear it (again to take it off), a prop to hold it. */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -1297,7 +1359,21 @@ export default function CameraScreen() {
           decelerationRate="fast"
           style={styles.carousel}
           contentContainerStyle={styles.grid}
-          accessibilityLabel="Your props">
+          accessibilityLabel="Your avatars and props">
+          {avatars.map((avatar, i) => (
+            <Pressable
+              key={avatar.uri}
+              onPress={() => (avatarOn === i ? avatarOff() : wearAvatar(i))}
+              accessibilityRole="button"
+              accessibilityLabel={avatarOn === i ? `Take off ${avatar.name}` : `Wear ${avatar.name}`}
+              accessibilityState={{ selected: avatarOn === i }}
+              style={[styles.slot, styles.slotFilled, avatarOn === i && styles.slotOn]}>
+              <Image source={avatar.source} style={StyleSheet.absoluteFill} contentFit="cover" />
+              <ThemedText style={styles.slotName} numberOfLines={1}>
+                {avatar.name}
+              </ThemedText>
+            </Pressable>
+          ))}
           {props.map((uri, i) => {
             const held = heldProp === uri;
             return (
@@ -1553,6 +1629,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: SLOT_GAP,
     paddingHorizontal: SLOT_GAP,
+  },
+  // What to call an avatar, on its picture.
+  slotName: {
+    position: 'absolute',
+    left: 8,
+    right: 8,
+    bottom: 7,
+    fontSize: 11,
+    lineHeight: 14,
+    fontFamily: DisplayFont,
+    color: ON_DARK,
+    textTransform: 'capitalize',
+    textShadowColor: 'rgba(0, 0, 0, 0.7)',
+    textShadowOffset: { width: 0, height: 0.5 },
+    textShadowRadius: 3,
   },
   slot: {
     width: SLOT_W,

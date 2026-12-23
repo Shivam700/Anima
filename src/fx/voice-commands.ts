@@ -1,4 +1,5 @@
 import type { FxEffect } from '../../modules/ar-camera';
+import { avatarIn, type AvatarCommand } from './avatar-words';
 import { isKnownThing, restsOn } from './prop-size';
 import { isOnlyPlace, PLACE_UNFINISHED, placeNext, placesIn, type Place, type Placed } from './places';
 
@@ -46,6 +47,8 @@ export type VoiceCommand =
   // "Give me a mug" with no such prop: a picture of it is made (this costs money), then it goes where
   // asked. No `places`: in the hand. `swap`: in place of the last thing asked for. `sure`: checked that it was heard right.
   | { kind: 'make'; name: string; places?: Place[]; onFace?: boolean; swap?: boolean; camera?: 'front' | 'back'; unknown?: Placed['unknown']; sure?: boolean }
+  // One of the person's paintings on the face, or the next avatar.
+  | AvatarCommand
   // "Never mind": what is being made isn't wanted.
   | { kind: 'cancel' }
   | { kind: 'action' }
@@ -451,8 +454,10 @@ function cancelIn(phrase: string): VoiceCommand | undefined {
 }
 
 // After "Anima": effects on/off, camera, action, cut.
-function parseWake(phrase: string, names: string[], canMake: boolean, goesOn: boolean): VoiceCommand | null {
+function parseWake(phrase: string, names: string[], canMake: boolean, goesOn: boolean, paintings?: string[]): VoiceCommand | null {
   const p = phrase.toLowerCase();
+  const avatar = paintings && avatarIn(phrase, paintings, names);
+  if (avatar) return avatar;
   const making = canMake ? (cancelIn(phrase) ?? makeIn(phrase, names, true, goesOn)) : undefined;
   if (making) return making;
   if (EVERYTHING.test(p) && OFF_VERB.test(p)) return { kind: 'clear' };
@@ -476,8 +481,10 @@ function parseWake(phrase: string, names: string[], canMake: boolean, goesOn: bo
 }
 
 // Starting with a verb, no wake word: effects and the camera.
-function parseVerb(phrase: string, names: string[], canMake: boolean, goesOn: boolean, again: boolean): VoiceCommand | null {
+function parseVerb(phrase: string, names: string[], canMake: boolean, goesOn: boolean, again: boolean, paintings?: string[]): VoiceCommand | null {
   const p = phrase.toLowerCase();
+  const avatar = paintings && avatarIn(phrase, paintings, names);
+  if (avatar) return avatar;
   const making = canMake ? (cancelIn(phrase) ?? makeIn(phrase, names, false, goesOn, again)) : undefined;
   if (making) return making;
   if (EVERYTHING.test(p) && OFF_VERB.test(p)) return { kind: 'clear' };
@@ -535,7 +542,8 @@ export function unfinished(text: string) {
 // `settled`, wherever they stand, since the words may still change and making costs money.
 // `again`: something was asked for a moment ago, so a thing's name alone asks for it too.
 // `names`: the user's prop names, so "hold my red fireball" picks that prop.
-export function findCommands(transcript: string, from: number, settled = false, names: string[] = [], canMake = false, again = false) {
+// `paintings`: the names of the user's paintings ('' for one without), where those can be worn.
+export function findCommands(transcript: string, from: number, settled = false, names: string[] = [], canMake = false, again = false, paintings?: string[]) {
   const commands: VoiceCommand[] = [];
   let used = from;
   const text = transcript.slice(from);
@@ -583,12 +591,14 @@ export function findCommands(transcript: string, from: number, settled = false, 
     // unless it already ends with where the effect goes.
     const early = end === text.length && !settled;
     // A prop's name on its own ("my flame man") is a whole command once the speaker pauses.
-    const sayingName = !early && (propNameIn(words, names, false) !== undefined || describedFireProp(words, names) || ASKS_PLUM.test(words) || (canMake && !!cancelIn(words)));
+    const sayingName = !early && (propNameIn(words, names, false) !== undefined || describedFireProp(words, names) || ASKS_PLUM.test(words) || !!(paintings && avatarIn(words, paintings, names)) || (canMake && !!cancelIn(words)));
     // Nothing but the thing's name was said.
     const saysAgain = again && canMake && start.bare && !early && end === text.length && words.split(' ').length <= 4;
     const resizing = !early && /^(a (bit|little) |much |even )?(bigger|larger|smaller)$/i.test(words);
     if ((early || start.bare) && !COMPLETE.test(words) && !sayingName && !goesOn && !resizing && !saysAgain) return;
-    const command = start.wake ? parseWake(words, names, canMake, end < text.length) : parseVerb(words, names, canMake, end < text.length, saysAgain);
+    const command = start.wake ? parseWake(words, names, canMake, end < text.length, paintings) : parseVerb(words, names, canMake, end < text.length, saysAgain, paintings);
+    // "…as a face" may have "mask" to come.
+    if (early && command?.kind === 'avatar') return;
     // Paid for, so only once the speaker has paused; what comes after it waits its turn.
     if (command?.kind === 'make' && !settled) {
       held = true;
@@ -613,10 +623,14 @@ export function findCommands(transcript: string, from: number, settled = false, 
 
 // Why to wait for more words before acting. 'make': something would be made, which is paid for.
 // 'more': a prop is guessed from part of its name ("give me a red…" is the red mug, unless "apple" follows).
-export function waitFor(transcript: string, from: number, names: string[], again = false): 'make' | 'more' | undefined {
-  const { commands } = findCommands(transcript, from, true, names, true, again);
+export function waitFor(transcript: string, from: number, names: string[], again = false, paintings?: string[]): 'make' | 'more' | undefined {
+  const { commands } = findCommands(transcript, from, true, names, true, again, paintings);
   if (commands.some((c) => c.kind === 'make')) return 'make';
   const last = commands.at(-1);
+  // "Give me my painting…" (of a cat), "switch avatar…" (to Plum).
+  // "Avatar…" (number two).
+  if (paintings?.length && /(?:^|\b(?:anima|to|wear|use|be)\W+)avatar\W*$/i.test(transcript.slice(from))) return 'more';
+  if (last?.kind === 'avatar') return /\bmasks?\W*$/i.test(transcript) ? undefined : 'more';
   if (!last || !('name' in last) || !last.name || last.kind === 'name' || COMPLETE.test(transcript)) return undefined;
   const ends = (t: string) => PLAIN(wordsOf(t).at(-1) ?? '');
   return ends(transcript) === ends(last.name) ? undefined : 'more';
@@ -629,9 +643,9 @@ export function isAsking(text: string) {
 }
 
 // Asked for and not done: what to tell the person. undefined: just talk, or it was done.
-export function whyNothing(transcript: string, from: number, names: string[]): string | undefined {
+export function whyNothing(transcript: string, from: number, names: string[], paintings?: string[]): string | undefined {
   const text = transcript.slice(from).replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!text || findCommands(transcript, from, true, names, true).commands.length) return undefined;
+  if (!text || findCommands(transcript, from, true, names, true, false, paintings).commands.length) return undefined;
   const said = text.match(/.*(\b(?:give|get|bring|hand|show|make|put|place|stick|add)\b.*)$/i)?.[1] ?? '';
   const asked = said.match(ASKING);
   const wake = [...text.matchAll(WAKE)].at(-1);
