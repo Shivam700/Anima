@@ -2,6 +2,7 @@ import { File, Paths } from 'expo-file-system';
 
 import { bytesFromBase64, saveArt } from '@/shared/storage/saved-art';
 import { cutOutOnPhone } from './cut-out';
+import { MakeError, type MakeStep } from './rules';
 
 // Makes a prop from a few spoken words ("mug", "cowboy hat"): the image service draws it (about half
 // a cent; only the words are sent), then the phone cuts out its background.
@@ -12,11 +13,6 @@ const GIVE_UP_MS = 45_000;
 // A stop on spending, should speech from a video or a crowd keep asking.
 const MOST_AN_HOUR = 20;
 const asked: number[] = [];
-
-export type MakeStep = 'checking' | 'drawing' | 'cutting';
-
-// A failure with a message meant for the person.
-export class MakeError extends Error {}
 
 // `picture`: the prop's picture. `saved`: the copy the camera reads, kept under its name.
 export async function makeSpoken(

@@ -2,6 +2,7 @@ import type { ImageProps } from 'expo-image';
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import type { ArtworkSample, StyleValues } from '@/shared/paintings/style';
+import { makeId } from '@/shared/ids';
 import { aliasArt } from './saved-art';
 import { loadBoard, saveBoard } from './board';
 import { keepImage, loadLibrary, saveLibrary } from './library';
@@ -234,12 +235,6 @@ export function useStudio() {
   const studio = use(StudioContext);
   if (!studio) throw new Error('useStudio must be used inside StudioProvider');
   return studio;
-}
-
-let nextId = 0;
-export function makeId() {
-  nextId += 1;
-  return `${Date.now()}-${nextId}`;
 }
 
 // A new storyboard panel with a single take (a still from a clip, or a photo).
