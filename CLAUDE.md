@@ -58,7 +58,12 @@ the Camera tab's top left.
     never add a feature for a single part of the body.
   - **Props in the hand:** `HandGrip.swift` holds a prop's picture in the grip (by the handle, the loops,
     the hilt: `holdFor` in `src/fx/prop-size.ts`), turned with the hand, the fingers in front of it.
-    Used for the raised hand and for a named hand.
+    Used for the raised hand and for a named hand. The fingers' shape is cut to the person's own outline
+    (Vision's person picture), so it never hides anything beside them.
+  - **3D props that come with the app:** a mug, knife, scissors, sword and crown, made free in Blender by
+    `scripts/props/build.py` and shown by `PropModel.swift` as `model:mug` (`#tint=2563D9` for a color).
+    `modelFor` in `src/fx/prop-size.ts` says which names they answer to; other things are drawn as below.
+    To add one: `build.py`, `MODELS` there, a picture in `assets/images/props`, `model-tiles.tsx`.
   - **Props made by voice:** "give me a mug" with no such prop: `src/props/make-spoken.ts` draws it
     (fal, under a cent), cuts it out on the phone and saves it by name. Never start one before the
     words have settled (`waitFor`). Its size goes by its name (`src/fx/prop-size.ts`).

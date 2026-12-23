@@ -372,6 +372,8 @@ function wornIn(phrase: string, names: string[]): VoiceCommand | undefined {
 
 // Asked for without a verb the list above has, so only after "Anima": "I want a mug", "a mug please".
 const ASKS = /^(?:(?:i want|i'd like|i would like|i need|can i have|can i get|could i have|could i get|may i have|let me have)\s+)?(?=(?:an?|some|another)\s)/;
+// The same without "Anima", for things known by name: "I want a knife" (not "I need a drink", nor "I want a break").
+const WANTS = /^(?:i want|i'd like|i would like|can i have|can i get|could i have|could i get|may i have|let me have)\s+(?=(?:an?|some|another)\s)/;
 // What follows is a thing. Holding, wearing and the like need an "a": "wear it", "add more" are not.
 const GIVES = /^(?:(?:please )?(?:give|get|bring|hand|throw|toss|show) (?:me|us) |(?:put on|put|place|stick|add) |(?:make|make me|wear|hold|grab|use) (?=(?:an?|some|another) ))/;
 const SWAPS = /^(?:swap|replace|change|switch|turn) (?:it|that|this|the [\w ]+?|my [\w ]+?) (?:for|with|to|into|by) (?=(?:an?|some|another) )/;
@@ -390,6 +392,17 @@ const PLAIN = (w: string) => w.replace(/(?<=[^s])s$/, '');
 // "A fire truck", or "fire mark" for a mug heard wrong: not the fireball, whatever "ball" is heard as.
 const FIRE_THING = /^(?:\w+ )?fire (?!b|fire|flame|mask|suit|face|head|effect|light|character|avatar|on\b|in\b)\w{3,}$/;
 
+// "I want a knife": the words before the thing.
+function wantedIn(said: string) {
+  const lead = said.match(WANTS);
+  return lead && isKnownThing(said.replace(/(?: (?:please|now|too))+$/, '')) ? lead : null;
+}
+// "Knife in my hand", "a banana on my shoulder": just the thing, before where it goes. Unless it has an
+// "a", only what is known by name ("pain in my knee" is not asked for).
+function isBareThing(said: string) {
+  return !!said && !TALK.test(said) && said.split(' ').length <= 5 && (/^(?:an?|another) /.test(said) || (isKnownThing(said) && !/^(?:the|my|his|her|their|your|this|that)\b/.test(said)));
+}
+
 // A thing nobody has yet: "give me a mug", "put a crown on my head". undefined: something else, or a
 // prop already there. Strict, since making one costs money: a phrase that stops partway or reads
 // like talk makes nothing.
@@ -404,7 +417,8 @@ function makeIn(phrase: string, names: string[], wake: boolean, goesOn: boolean,
   // "Give me a dragon and | put it on my shoulder": the next command starts after the "and".
   if (goesOn) said = said.replace(/ and(?: then)?$/, '');
   const swap = SWAPS.test(said);
-  const lead = said.match(swap ? SWAPS : GIVES) ?? (wake ? said.match(ASKS) : null) ?? (again && isKnownThing(said) ? said.match(/^/) : null);
+  const lead = said.match(swap ? SWAPS : GIVES) ?? (wake ? said.match(ASKS) : null) ??
+    wantedIn(said) ?? (placed?.places.length && !face && isBareThing(said) ? said.match(/^/) : null) ?? (again && isKnownThing(said) ? said.match(/^/) : null);
   if (!lead) return undefined;
   const somewhere = !!face || !!placed;
   said = said.slice(lead[0].length);
@@ -594,7 +608,7 @@ export function findCommands(transcript: string, from: number, settled = false, 
     // unless it already ends with where the effect goes.
     const early = end === text.length && !settled;
     // A prop's name on its own ("my flame man") is a whole command once the speaker pauses.
-    const sayingName = !early && (propNameIn(words, names, false) !== undefined || describedFireProp(words, names) || ASKS_PLUM.test(words) || !!(paintings && avatarIn(words, paintings, names)) || (canMake && !!cancelIn(words)));
+    const sayingName = !early && (propNameIn(words, names, false) !== undefined || describedFireProp(words, names) || ASKS_PLUM.test(words) || !!(paintings && avatarIn(words, paintings, names)) || (canMake && (!!cancelIn(words) || !!wantedIn(words.toLowerCase().replace(/[.,!?]/g, '').replace(/’/g, "'").trim()))));
     // Nothing but the thing's name was said.
     const saysAgain = again && canMake && start.bare && !early && end === text.length && words.split(' ').length <= 4;
     const resizing = !early && /^(a (bit|little) |much |even )?(bigger|larger|smaller)$/i.test(words);

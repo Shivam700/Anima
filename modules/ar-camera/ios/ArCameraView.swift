@@ -584,6 +584,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   // MARK: - ARSessionDelegate
 
   func session(_ session: ARSession, didUpdate frame: ARFrame) {
+    HeldProp.isLit = plum?.isOn == true
     fx?.takenHands = body?.takenHands ?? []
     body?.handHolds = fx?.isHolding ?? false
     fx?.update(frame: frame)

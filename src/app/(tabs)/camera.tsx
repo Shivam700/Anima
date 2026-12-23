@@ -22,6 +22,7 @@ import { nameProp } from '@/components/describe-sheet';
 import { DropIn } from '@/components/drop-in';
 import { HeardWords, type HeardWordsRef } from '@/components/heard-words';
 import { Icon } from '@/components/icon';
+import { ModelTiles } from '@/components/model-tiles';
 import { MakingBar } from '@/components/making-bar';
 import { ClearGlass } from '@/components/route-tab-bar';
 import { ThemedText } from '@/components/themed-text';
@@ -30,11 +31,11 @@ import { fireColors } from '@/fx/fire-colors';
 import { modelState, warmUp } from '@/fx/apple-model';
 import { useFxScene } from '@/fx/fx-scene';
 import { eachPlace, isAmong, PLACE_WORDS, placeLabel, type Place } from '@/fx/places';
-import { holdFor, isKnownThing, sizeFor } from '@/fx/prop-size';
+import { holdFor, isKnownThing, isModel, modelBase, modelFor, modelName, MODELS, restsOn, sizeFor } from '@/fx/prop-size';
 import { namesOf, saveArt } from '@/fx/saved-art';
 import { INSTRUCTIONS, isSpokenTo, understand, unsure, worthAsking } from '@/fx/understand';
 import { carryUsed, findCommands, hasWake, isAsking, unfinished, waitFor, whyNothing, type Thing, type VoiceCommand } from '@/fx/voice-commands';
-import { MakeError, makeSpoken, meantBy, type MakeStep } from '@/props/make-spoken';
+import { MakeError, makeSpoken, meantBy, readyMaker, type MakeStep } from '@/props/make-spoken';
 import { makeId, newPanel, useStudio } from '@/state/studio';
 import { extractFrames } from '@/video/frames';
 import type { BodyPin, FxEffect } from '../../../modules/ar-camera';
@@ -188,6 +189,7 @@ export default function CameraScreen() {
   const lastAsk = useRef(0);
   const explain = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastCommand = useRef({ key: '', at: 0 });
+  const saidLast = useRef('');
   // The phone's language model is working out what was meant (one question at a time), and when
   // something was last done by voice.
   const thinking = useRef(false);
@@ -240,10 +242,10 @@ export default function CameraScreen() {
   // The props' names ("red mug"), for voice: "Hey Anima, place the red mug in my hand".
   // Props added before they were named get a name once (asked of the image service, then kept).
   const [propNames, setPropNames] = useState<string[]>([]);
-  // Everything that can be asked for by name: the props, then the person's own paintings.
-  const things = useMemo(() => [...props, ...artworks.map((a) => a.uri)], [props, artworks]);
+  // Everything that can be asked for by name: the app's own 3D props, the person's props, then the person's own paintings.
+  const things = useMemo(() => [...MODELS.map((m) => `model:${m}`), ...props, ...artworks.map((a) => a.uri)], [props, artworks]);
   const paintingNames = useMemo(() => artworks.map((a) => a.name ?? ''), [artworks]);
-  const thingNames = useMemo(() => [...props.map((_, i) => propNames[i] ?? ''), ...paintingNames], [props, propNames, paintingNames]);
+  const thingNames = useMemo(() => [...MODELS, ...props.map((_, i) => propNames[i] ?? ''), ...paintingNames], [props, propNames, paintingNames]);
   // One request per prop at a time; a failed one is asked again next time.
   const naming = useRef(new Map<string, Promise<string>>());
   function nameOnce(uri: string) {
@@ -319,6 +321,7 @@ export default function CameraScreen() {
   const voiceHints = useMemo(() => [...OFTEN_MADE, 'give me my painting as a face mask', 'next avatar', ...paintingNames.filter(Boolean).slice(-20), ...propNames.filter(Boolean).slice(-40).map((name) => `my ${name}`), ...PLACE_WORDS], [propNames, paintingNames]);
 
   // How the phone should hold a prop: by its handle, its loops, its grip.
+  // (A 3D one knows.)
   const heldBy = heldProp ? holdFor(propNames[props.indexOf(heldProp)] ?? '') : 'auto';
   const wornList = useMemo(
     () =>
@@ -501,7 +504,9 @@ export default function CameraScreen() {
     actLatest.current = act;
   });
   useEffect(() => {
-    if (isFocused) warmUp(INSTRUCTIONS);
+    if (!isFocused) return;
+    warmUp(INSTRUCTIONS);
+    readyMaker();
   }, [isFocused]);
   useEffect(
     () => () => {
@@ -539,6 +544,10 @@ export default function CameraScreen() {
       return;
     }
     setFireball(false);
+    if (isModel(uri)) {
+      setHandSize(sizeFor(modelName(uri), 'hand', true));
+      return setHeldUri(uri);
+    }
     setHandSize(sizeFor(thingNames[things.indexOf(uri)] ?? '', 'hand'));
     try {
       setHeldUri(await (props.includes(uri) ? saveArt(uri, 'fx-props') : wholePicture(uri)));
@@ -553,13 +562,16 @@ export default function CameraScreen() {
     if (command.index) return props[command.index - 1];
     if (command.name) {
       const at = thingNames.lastIndexOf(command.name);
-      return at >= 0 ? things[at] : undefined;
+      // A picture called "coffee mug" gives way to the 3D mug, unless it is asked for as "my coffee mug".
+      const mine = saidLast.current.toLowerCase().includes(`my ${command.name}`);
+      return (!mine && modelFor(command.name)) || things[at];
     }
     return undefined;
   }
   function propLabel(uri: string) {
-    const at = things.indexOf(uri);
-    return thingNames[at] || (at < props.length ? `prop ${at + 1}` : 'your painting');
+    if (isModel(uri)) return modelName(uri);
+    const at = props.indexOf(uri);
+    return thingNames[things.indexOf(uri)] || (at >= 0 ? `prop ${at + 1}` : 'your painting');
   }
 
   // The avatar at that place in the drawer.
@@ -605,6 +617,7 @@ export default function CameraScreen() {
     if (thing.fire) return { thing: 'fire', colors: fireColors(thing.color, artworks.at(-1)?.sample), source: '' };
     const uri = propMeant(thing);
     if (!uri) return null;
+    if (isModel(uri)) return { thing: uri, colors: '', source: uri };
     return { thing: await (props.includes(uri) ? saveArt(uri, 'fx-props') : wholePicture(uri)), colors: '', source: uri };
   }
   const thingLabel = (source: string) => (source ? propLabel(source) : 'Fire');
@@ -612,13 +625,22 @@ export default function CameraScreen() {
   const isMeant = (w: Worn, thing: Thing) => (thing.fire ? !w.source : w.source === propMeant(thing));
 
   // From its name; fire ('') has its own.
-  const usualSize = (source: string, place: Place) => (source ? sizeFor(propLabel(source), place) : 1);
+  const usualSize = (source: string, place: Place) => (source ? sizeFor(propLabel(source), place, isModel(source)) : 1);
 
   // Puts things on the body: one thing on a part at a time.
   function putOn(places: Place[], what: Omit<Worn, 'id' | 'place'>, sized = (_: Place) => what.size) {
     const add = eachPlace(places, !what.source).map((place) => ({ ...what, place, size: clampSize(sized(place)) }));
     setWorn((list) => [...list.filter((w) => !isAmong(w.place, places)), ...add.map((w) => ({ ...w, id: makeId() }))].slice(-MAX_WORN));
     latest.current = { where: 'body', at: Date.now() };
+  }
+  // One of the app's 3D props, tapped in the drawer: where such a thing goes, or away again.
+  function pickModel(model: string, on: boolean) {
+    const uri = `model:${model}`, place = restsOn(model);
+    if (on) {
+      if (heldProp && modelBase(heldProp) === uri) void hold(null);
+      setWorn((list) => list.filter((w) => modelBase(w.source) !== uri));
+    } else if (place && place !== 'face') putOn([place], { thing: uri, colors: '', source: uri, size: 1 });
+    else void hold(uri);
   }
   // In the hand that is raised, the way "give me a fireball" and "hold the mug" do it.
   async function putInHand(what: Pick<Worn, 'thing' | 'source'>, colors?: string) {
@@ -653,6 +675,9 @@ export default function CameraScreen() {
     const { name } = command;
     if (command.camera) setCamera(command.camera);
     endPrompt();
+    // One the app has in 3D ("a blue mug") is there at once, and free.
+    const model = modelFor(name);
+    if (model) return placeMade(command, model, model);
     const running = jobs.current.get(name);
     if (running) {
       // Asked for again: the same one, wherever was said last.
@@ -664,10 +689,14 @@ export default function CameraScreen() {
     jobs.current.set(name, { want: command, at: Date.now() });
     setStatus('');
     const known = command.sure || isKnownThing(name);
+    const began = Date.now();
+    const log = (step: string) => __DEV__ && console.log(`[make] ${name}: ${step} at ${Date.now() - began} ms`);
+    log(known ? 'drawing' : 'checking');
     setMaking((list) => [...list, { name, step: known ? 'drawing' : 'checking' }]);
     try {
       if (!known) {
         const meant = await meantBy(name, command.onFace ? 'face' : command.places?.map(placeLabel).join(' and '));
+        log(`checked, ${meant ?? 'nothing fits'}`);
         const job = jobs.current.get(name);
         if (!job || job.dropped || !meant) {
           jobs.current.delete(name);
@@ -686,7 +715,11 @@ export default function CameraScreen() {
           return;
         }
       }
-      const { picture, saved } = await makeSpoken(name, (step) => setMaking((list) => list.map((m) => (m.name === name ? { ...m, step } : m))));
+      const { picture, saved } = await makeSpoken(name, (step) => {
+        log(step);
+        setMaking((list) => list.map((m) => (m.name === name ? { ...m, step } : m)));
+      });
+      log('ready');
       const uri = await addProp(picture);
       const job = jobs.current.get(name);
       if (job && !job.dropped) placeLatest.current(job.want, uri, saved, job.size);
@@ -701,10 +734,13 @@ export default function CameraScreen() {
   }
   // The new prop, put where it was asked for.
   function placeMade(want: Make, uri: string, saved: string, times = 1) {
-    const sized = (place: Place) => times * sizeFor(want.name, place);
+    const sized = (place: Place) => times * sizeFor(want.name, place, isModel(uri));
     const what = { thing: saved, colors: '', source: uri };
     const current = want.swap ? it() : null;
-    if (want.onFace) {
+    if (want.onFace && isModel(uri)) {
+      putOn(['nose'], { ...what, size: 1 }, sized);
+      setStatus(`Your ${want.name}, on your face.`);
+    } else if (want.onFace) {
       setFaceProp({ uri: saved, source: uri });
       setPlumOn(false);
       setFace('prop');
@@ -821,7 +857,16 @@ export default function CameraScreen() {
       setStatus(command.by > 1 ? 'Bigger.' : 'Smaller.');
     } else if (command.kind === 'color') {
       const colors = fireColors(command.color);
-      if (current?.what.source) return setStatus('Only fire can change color.');
+      if (current && isModel(current.what.source)) {
+        const other = modelFor(`${command.color} ${modelName(modelBase(current.what.source))}`);
+        if (!other) return setStatus(`I don’t have that in ${command.color}.`);
+        if (current.where === 'hand') {
+          setHeldProp(other);
+          setHeldUri(other);
+        } else setWorn((list) => list.map((w) => (w.id === current.id ? { ...w, thing: other, source: other } : w)));
+        return setStatus(`${modelName(other)[0].toUpperCase()}${modelName(other).slice(1)}.`);
+      }
+      if (current?.what.source) return setStatus('Only fire and the 3D props can change color.');
       if (current?.where === 'hand') setBallColors(colors);
       else if (current) setWorn((list) => list.map((w) => (w.source ? w : { ...w, colors })));
       else return setStatus('Nothing to color yet: say “give me a fireball”.');
@@ -866,6 +911,7 @@ export default function CameraScreen() {
   });
   // One voice command. Everything comes off the same way: "remove / take off / get rid of …".
   async function obey(command: VoiceCommand, said: string) {
+    saidLast.current = said;
     if (command.kind === 'camera') {
       const to = command.to === 'flip' ? (camera === 'front' ? 'back' : 'front') : command.to;
       setCamera(to);
@@ -923,6 +969,7 @@ export default function CameraScreen() {
         return setStatus(`Named “${command.name}”. Say “give me ${command.name}” to wear it.`);
       }
       const uri = command.index ? props[command.index - 1] : (it()?.what.source || props.at(-1));
+      if (uri && isModel(uri)) return setStatus('That one keeps its name.');
       if (!uri) return setStatus(props.length ? 'No prop by that number.' : 'No props yet: add one on the Collection tab.');
       await saveArt(uri, 'fx-props', command.name);
       setPropNames((current) => props.map((p, j) => (p === uri ? command.name : (current[j] ?? ''))));
@@ -963,7 +1010,8 @@ export default function CameraScreen() {
         if (!uri) {
           setStatus(props.length ? 'No prop by that name or number.' : 'No props yet: add one on the Collection tab.');
         } else if (command.onFace) {
-          if (props.includes(uri)) await wear(uri);
+          if (isModel(uri)) putOn(['nose'], { thing: uri, colors: '', source: uri, size: 1 });
+          else if (props.includes(uri)) await wear(uri);
           else wearAvatar(artworks.findIndex((a) => a.uri === uri) + 1);
         } else {
           await hold(uri);
@@ -1181,11 +1229,12 @@ export default function CameraScreen() {
 
   function pinAt(x: number, y: number) {
     if (!pinning) return;
-    if (!heldProp && !props.length) {
+    const pinned = heldProp && !isModel(heldProp) ? heldProp : props[0];
+    if (!pinned) {
       setStatus('Add a prop in Artwork first, then pin it here.');
       return;
     }
-    setPins((current) => [...current, { id: makeId(), uri: heldProp ?? props[0], x, y }]);
+    setPins((current) => [...current, { id: makeId(), uri: pinned, x, y }]);
   }
 
   // A painting tapped on the Collection tab: worn as the camera opens.
@@ -1459,6 +1508,12 @@ export default function CameraScreen() {
               </ThemedText>
             </Pressable>
           ))}
+          <ModelTiles
+            inUse={[heldProp ?? '', ...worn.map((w) => w.source)]}
+            style={[styles.slot, styles.slotFilled]}
+            styleOn={styles.slotOn}
+            onPick={pickModel}
+          />
           {props.map((uri, i) => {
             const held = heldProp === uri;
             return (
