@@ -205,6 +205,12 @@ final class HeldProp {
   private var lying: Float = 0  // 1: an open palm, facing up
   private var turnedOver = false
   private var backShows = false
+  private var carries = false
+  private var thumbSide: Float = 1  // which side of the fingers the thumb is, on the screen
+  private var clearOf: Float = 0  // which way a blade is turned to miss the face, 0 when it does already
+  // How the picture was placed last, to let it go when the hand is gone.
+  private var offset: SIMD3<Float> = .zero
+  private var cardScale: SIMD3<Float> = .one
 
   init() {
     root.isEnabled = false
@@ -249,10 +255,25 @@ final class HeldProp {
   // It goes to another hand: nothing about this one counts any more.
   func forget() { lastSeen = 0 }
 
+  // Every rendered frame. gone: seconds since the hand was seen. Nothing is left for the fingers to hide
+  // by then, so no holes; and soon the prop shrinks away.
+  func tick(gone: Double) {
+    guard root.isEnabled else { return }
+    front.isEnabled = CACurrentMediaTime() - lastSeen < 0.15
+    guard gone < 0.35, let position else {
+      root.isEnabled = false
+      return
+    }
+    let left = Float(min(1, max(0, 1 - (gone - 0.15) / 0.2)))
+    card.scale = [cardScale.x * left, cardScale.y * left, 1]
+    card.position = position - offset * left
+  }
+
   // size: its long side in metres. sky: which way is up in the real world, on the screen.
+  // face: the middle of the person's face, in the world, for a blade to miss.
   // Returns where the grip is in the world, or nil when the hand can't be made out.
   @discardableResult
-  func update(_ hand: HandSeen, depth seenDepth: Float, size: Float, sky: CGPoint, in arView: ARView) -> SIMD3<Float>? {
+  func update(_ hand: HandSeen, depth seenDepth: Float, size: Float, sky: CGPoint, face: SIMD3<Float>?, in arView: ARView) -> SIMD3<Float>? {
     guard let grip, let meshes else { return nil }
     let now = CACurrentMediaTime(), fresh = now - lastSeen > 0.5
     if fresh { (position, wristToKnuckles, remembered) = (nil, nil, [:]) }
@@ -293,12 +314,20 @@ final class HeldProp {
 
     let up = simd_normalize(SIMD2<Float>(Float(sky.x), Float(sky.y)))
     let flat = curl < 0.45 && abs(simd_dot(forward, up)) < 0.55 && abs(simd_dot(row, up)) * perPoint < 0.035
-    lying = ease(lying, flat ? 1 : 0, 0.2)
-    let carried = lying > 0.5 && (grip.kind == .tray || grip.kind == .middle)
+    // Or the fingers point at the camera: the palm looks short, its knuckles are level, and the thumb is
+    // on the side it is on when the palm faces up. (The fingers look bent then, whatever they do.)
+    let level = row / max(simd_length(row), 1)
+    let thumbOut = Self.cross(up, level) * (hand.looksRight ? -1 : 1) * (hand.flipped ? -1 : 1)
+    let atCamera = simd_distance(m, wrist) * perPoint < 0.055 && simd_length(row) * perPoint > 0.04 && thumbOut > 0.9
+    lying = ease(lying, flat || atCamera ? 1 : 0, 0.2)
+    if lying > 0.6 { carries = true } else if lying < 0.3 { carries = false }
+    let carried = carries && (grip.kind == .tray || grip.kind == .middle)
 
-    // The thumb's side of the fist. Seen end on, that is square to the fingers.
+    // The thumb's side of the fist. Seen end on, that is square to the fingers, on the side it was before.
     var square = SIMD2<Float>(-forward.y, forward.x)
-    if simd_dot(square, row) < 0 { square = -square }
+    let toThumb = simd_dot(square, row) * perPoint
+    if fresh || abs(toThumb) > 0.015 { thumbSide = toThumb < 0 ? -1 : 1 }
+    square *= thumbSide
     let sure = Self.limit(simd_length(row) * perPoint / 0.05)
     let along: SIMD2<Float> = row / max(simd_length(row), 1) * sure
     let axis = simd_normalize(along + square * ((1 - sure) * 0.8 + 0.001))
@@ -316,23 +345,44 @@ final class HeldProp {
         angle -= angle > 0 ? .pi : -.pi
       } else { turnedOver = false }
       angle *= 0.45 + 0.55 * curl
+      // Not across the person's face: past it, on the nearer side of it.
+      var way: Float = 0
+      if let face, let spot = arView.project(face), let start = world(m, depth) {
+        let away = simd_dot(face - camera.translation, ahead)
+        let to = SIMD2<Float>(Float(spot.x), Float(spot.y)) - m
+        let far = simd_length(to) * perPoint, head = 0.12 * depth / max(away, 0.1)
+        if away > 0.1, far > head * 1.1, far - head < size, simd_distance(start, face) < 1 {
+          let middle = fromSky(to), wide = asin(head / far)
+          var off = angle - middle
+          off -= 2 * .pi * (off / (2 * .pi)).rounded()
+          if abs(off) < wide {
+            // The side it is on already, or else the one nearer upright.
+            way = clearOf != 0 ? clearOf : (abs(middle - wide) < abs(middle + wide) ? -1 : 1)
+            angle = middle + way * wide
+          }
+        }
+      }
+      clearOf = way
     // Mugs and bowls stay near upright: they lean with the fist, never tip over.
-    default: angle = (0.21 + 0.38 * curl) * sin(2 * fromSky(axis)) * (carried ? 0.3 : 1)
+    default: angle = (0.21 + 0.38 * curl) * sin(2 * fromSky(axis)) * (carried ? 0 : 1)
     }
     if fresh { turn = angle } else {
       var by = angle - turn
       by -= 2 * .pi * (by / (2 * .pi)).rounded()
-      turn += by * 0.4
+      // Side on, the thumb's side is hard to tell: slowly then.
+      turn += by * (grip.kind == .tool ? 0.06 + 0.34 * sure * sure : 0.4)
     }
     let points2 = Self.turned(up, turn)
 
     // The grip: between the thumb and the fingers, or inside the fist.
     func average(_ joint: Int) -> SIMD2<Float> { HandSeen.fingers.prefix(3).map { p[$0[joint]]! }.reduce(.zero, +) / 3 }
     let pips = average(1), dips = average(2)
-    let between = p[.thumbTip]! * 0.3 + dips * 0.45 + m * 0.25
+    // (Bowls and bottles deeper in an open hand, or they float on the fingertips.)
+    let deep = grip.kind == .tray || grip.kind == .middle
+    let between = p[.thumbTip]! * 0.3 + (deep ? pips * 0.3 + m * 0.4 : dips * 0.45 + m * 0.25)
     let inFist = (m * 0.5 + pips * 0.5) * 0.6 + dips * 0.4
     var at = between + (inFist - between) * curl
-    if carried { at = (m + pips) / 2 + up * 0.01 * perMetre }
+    if carried { at = (atCamera ? (m + wrist) / 2 : (m + pips) / 2) + up * 0.01 * perMetre }
     guard let target = world(at, depth) else { return nil }
     if let old = position, simd_distance(old, target) < 0.25 {
       // Small shakes are smoothed away, real moves are followed.
@@ -356,8 +406,10 @@ final class HeldProp {
     let scale = size / grip.length
     let held = (carried ? grip.bottom : grip.at) * flip * scale
     card.orientation = screen * spin
-    card.scale = [grip.size.x * scale, grip.size.y * scale, 1]
-    card.position = position! - (screen * spin).act([held.x, held.y, 0])
+    cardScale = [grip.size.x * scale, grip.size.y * scale, 1]
+    offset = (screen * spin).act([held.x, held.y, 0])
+    card.scale = cardScale
+    card.position = position! - offset
 
     // The fingers in front.
     let nearRight = (nx - n) / 100, nearDown = (ny - n) / 100
@@ -417,6 +469,7 @@ final class HeldProp {
       ends[i].isEnabled = false
     }
     lastSeen = now
+    front.isEnabled = true
     root.isEnabled = true
     return position
   }

@@ -92,6 +92,7 @@ final class FaceHandFx {
   private var ballPosition: SIMD3<Float>?
   private var lastHandSeen: TimeInterval = 0
   private var lastPalm: CGPoint?
+  private var heldSide: Float = 0  // which hand holds the prop, by Vision's looks so far: 1 right, -1 left
   // Hands that have something of their own on them (BodyPins.swift): not for what is held here.
   var takenHands: [SIMD3<Float>] = []
   var isHolding: Bool { showBall && CACurrentMediaTime() - lastHandSeen < 1 }
@@ -680,6 +681,7 @@ final class FaceHandFx {
     func lift(_ up: CGPoint) -> CGFloat { (up.x * sky.x + up.y * sky.y) / max(hypot(up.x, up.y), 1) }
     // The hand that had it last (screen points): it stays in that hand while that hand is seen.
     let lastPalm = CACurrentMediaTime() - lastHandSeen < 0.5 ? self.lastPalm : nil
+    let heldSide = lastPalm == nil ? 0 : self.heldSide
     let taken = takenHands.compactMap { arView.project($0) }
 
     visionQueue.async { [weak self] in
@@ -761,7 +763,9 @@ final class FaceHandFx {
           let pointingDown = lift(up) <= -0.5
           if let lastPalm {
             let d = hypot(palm.x - lastPalm.x, palm.y - lastPalm.y)
-            if d < viewSize.width * 0.25, near == nil || d < near!.distance { near = (palm, up, depth, seen, d) }
+            // A prop never hops to the other hand when its own drops out of the picture.
+            let other = grips && abs(heldSide) > 0.4 && (heldSide > 0) != seen.looksRight
+            if d < viewSize.width * (other ? 0.1 : 0.25), near == nil || d < near!.distance { near = (palm, up, depth, seen, d) }
           }
           // A carried bag hangs from a lowered hand (preferred); anything else needs a raised one.
           if hang {
@@ -776,6 +780,7 @@ final class FaceHandFx {
           if found == nil || height(palm) > height(found!.palm) { found = (palm, up, depth, seen) }
         }
       }
+      if grips, lastPalm != nil { found = nil }
       if let near, hang || tray || lift(near.up) > -0.5 { found = (near.palm, near.up, near.depth, near.seen) }
       let ms = (CACurrentMediaTime() - t0) * 1000
       DispatchQueue.main.async {
@@ -874,7 +879,9 @@ final class FaceHandFx {
   private func place(_ palm: CGPoint, _ up: CGPoint, _ depth: Float, _ seen: HandSeen, _ sky: CGPoint) {
     guard let arView else { return }
     if let held {
-      if let at = held.update(seen, depth: depth, size: HeldProp.usual * handSize, sky: sky, in: arView) {
+      if let at = held.update(seen, depth: depth, size: HeldProp.usual * handSize, sky: sky, face: face, in: arView) {
+        let side: Float = seen.looksRight ? 1 : -1
+        heldSide = CACurrentMediaTime() - lastHandSeen > 0.5 ? side : heldSide + (side - heldSide) * 0.2
         ballPosition = at
         lastHandSeen = CACurrentMediaTime()
       }
@@ -930,6 +937,7 @@ final class FaceHandFx {
     if onHead, CACurrentMediaTime() - lastFaceSeen > 1 { fire?.lost() }
     guard showBall else { return }
     let now = CACurrentMediaTime()
+    held?.tick(gone: now - lastHandSeen)
     // The fireball is kept a little longer where it was: finding the hand can fail for a moment.
     guard now - lastHandSeen > (fire == nil ? 0.35 : 1) else { return }
     // The fireball and a prop picture are only ever in the hand: they go away with it. (The fireball

@@ -75,7 +75,9 @@ struct ArtMask {
     } else {
       try? VNImageRequestHandler(cgImage: color, options: [:]).perform([faces])
     }
+    // In a painting only a clear face counts: Vision also sees faces in hills (0.74; a real portrait 0.92).
     if let face = faces.results?.max(by: { $0.boundingBox.width < $1.boundingBox.width }),
+       !whole || (face.landmarks?.confidence ?? 0) > 0.85,
        let a = face.landmarks?.leftPupil ?? face.landmarks?.leftEye,
        let b = face.landmarks?.rightPupil ?? face.landmarks?.rightEye {
       func centre(_ region: VNFaceLandmarkRegion2D) -> CGPoint {
@@ -85,7 +87,8 @@ struct ArtMask {
                        y: 1 - points.map(\.y).reduce(0, +) / n / CGFloat(h))
       }
       let p = centre(a), q = centre(b)
-      if abs(p.x - q.x) > 0.03 {
+      let level = abs(p.y - q.y) * CGFloat(h) < abs(p.x - q.x) * CGFloat(w) * 0.35
+      if abs(p.x - q.x) > 0.03, level || !whole {
         (left, right) = p.x < q.x ? (p, q) : (q, p)
         foundFace = true
       }
