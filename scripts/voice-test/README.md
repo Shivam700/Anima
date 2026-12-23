@@ -3,6 +3,9 @@
 What the app makes of things people say, without a phone, a window or the microphone. Needs a Mac on
 macOS 27 with Apple Intelligence on (the same model as iOS 27).
 
+`npm test` plays back the model's answers from an earlier run (`tests/fixtures/model-answers.txt`), so it
+needs no Mac. It goes by number: add new phrases at the end of `cases.ts`.
+
 **Understanding** (`cases.ts`: what is said, and what should come of it):
 
 ```sh

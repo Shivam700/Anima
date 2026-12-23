@@ -1,5 +1,54 @@
 This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
 
+## Anima: the plan and the rules (read before every task)
+
+**Goal (the owner's):** a painter promotes their art by filming live on an iPhone. They ask out loud, and it
+appears on them or around them, with no editing afterwards.
+
+| Read | For |
+|---|---|
+| [docs/product.md](docs/product.md) | What it is, the six features, the flow: before, while and after filming |
+| [docs/features.md](docs/features.md) | What "done" means for each feature, how it is tested, what to prove first |
+| [docs/architecture.md](docs/architecture.md) | How it is built and where code goes. Read it before adding a file. Until a move is done, the code is where CLAUDE.md says |
+
+**Done** means every line of the feature's list is true in a recording made on the owner's iPhone. No partial features.
+**Not now:** the brushstroke suit, the live AI suit, the gold fire character.
+
+### How to work
+
+- One task per pull request, never a cleanup and a feature together. Branch from the default branch, and get
+  one merged before starting the next: no stacks of unmerged pull requests.
+- A bug starts with a test: put what was really said or done in `tests/`, see it fail, then fix it.
+- `npm test`, `npx tsc --noEmit` and `npx expo lint` pass before a change is done. Never weaken a test to pass.
+- Say plainly what was not tested. Swift can't be compiled or run without a Mac, and tests on a computer say
+  nothing about how it looks or how fast it is on the phone.
+- When something breaks, add its rule below, in one line, in the same pull request as the fix.
+- Spending money, sending someone's video anywhere, merging and deleting need the owner's yes.
+- Delete what an experiment leaves behind when it is dropped.
+- Each feature says what is instant, what takes seconds and what waits until after filming.
+- Features ask for a job ("draw a prop") and never name an AI model, so a better one can be swapped in.
+- A feature never uses another feature's code. What two need goes in the shared part.
+
+### Rules we broke
+
+- **Check before the phone.** Run each version on recorded selfie video first. The owner is not the tester.
+- **Phone sideways.** That is how it is filmed, while the app stays upright. Test that way, at arm's length.
+- **The selfie picture is a mirror.** Left and right are swapped once, in `BodyPins.swift` (`mirrored`), never
+  in JavaScript. Flip test clips first.
+- **Microphone and headphones.** Turning on the microphone once crashed every launch. Check it with earphones on
+  and while the screen is being recorded.
+- **Real things look 3D.** A flat picture of a mug reads as paper. Common props are 3D models.
+- **Nothing comes on unasked.** The fire character only when named. Fire only when fire is said.
+- **General, not one-off.** Any prop on any part of the body, any character: never a feature for one of them.
+- **Paid pictures** are made only once the speaker has paused, and never retried by themselves.
+- **Original characters only.** Never copy a famous one.
+
+### Tried and dropped: don't suggest again as new
+
+- A full 3D body laid over the person from flat (2D) tracking: it never hid them.
+- The painting as brushstrokes on the body: it flickered, and the look was rejected.
+- Live outfit swaps with Decart Lucy (closed down) and VAST Eden Live.
+
 ## Expo has changed — do not trust your training data
 
 Expo ships breaking changes every SDK release. APIs you remember are likely renamed, moved, or removed. Before writing any code that touches an Expo, EAS, or React Native API:
@@ -17,11 +66,12 @@ npx expo install <package>  # ALWAYS use instead of npm/yarn/pnpm/bun add — re
 npx expo start              # start the dev server
 npx expo lint               # lint
 npx tsc --noEmit            # typecheck
+npm test                    # tests
 npx expo-doctor             # diagnose dependency and config issues
 npx expo install --fix      # fix incompatible package versions
 ```
 
-Run lint and typecheck before declaring any task done.
+Run lint, typecheck and the tests before declaring any task done.
 
 ## Navigation & Routing
 

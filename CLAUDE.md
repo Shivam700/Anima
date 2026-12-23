@@ -2,11 +2,12 @@
 
 # Anima
 
-Anima is an iPhone app for making short AR videos with a character made from your own art. You
-wear Midianga, a rigged 3D fire character, through the front camera: it follows your body joint by
-joint and wears a face on your face. You add props by photographing objects, and you direct
-everything by voice ("Hey Anima, put the mask on my face", "action", "cut"). Each clip lands on a
-storyboard of shots.
+Anima is an iPhone app for making short AR videos of yourself. You film with the front camera and ask for
+things out loud ("Hey Anima, give me a mug", "give me a fox avatar", "action", "cut"): props go in your hand
+or on your body, and a character's head or your own painting is worn on your face. You can also add props by
+photographing objects. Each clip lands on a storyboard of shots. The rules and
+what was dropped are in AGENTS.md, the product in `docs/product.md`, and what "done" means in `docs/features.md`.
+This page describes the code as it is; where it is going is in `docs/architecture.md`.
 
 ## Screens
 
@@ -106,4 +107,6 @@ the Camera tab's top left.
 - **The camera needs a physical iPhone with Face ID.** The simulator has no ARKit face tracking.
   Build a development build with Xcode (`npx expo run:ios --device`). Swift changes in
   `modules/ar-camera` need a rebuild; new Swift files also need `pod install` in `ios/`.
-- **Checks:** `npx tsc --noEmit` and `npx expo lint` must pass before a change is done.
+- **Checks:** `npm test`, `npx tsc --noEmit` and `npx expo lint` must pass before a change is done. GitHub runs
+  them on every pull request (`.github/workflows/checks.yml`). The tests are in `tests/`: one for each bug
+  found on the phone, and every phrase of `scripts/voice-test/cases.ts`.
