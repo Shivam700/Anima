@@ -1617,7 +1617,7 @@ export default function CameraScreen() {
         </Pressable>
       )}
 
-      {/* The way into the world AR camera (src/app/ar.tsx): objects placed in the world, not worn.
+      {/* The way into the world AR camera (src/screens/world): objects placed in the world, not worn.
           Drops in beside the timer; away while recording, since leaving the tab ends the take. */}
       {Platform.OS === 'ios' && !recording && (
         <DropIn active={isFocused} style={[styles.world, { top: insets.top - 8 }]}>

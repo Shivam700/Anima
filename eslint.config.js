@@ -26,9 +26,18 @@ const zones = [
     from: ['./src/voice', './src/screens', './src/app'],
     message: 'A feature knows no screen, and is told what was asked for: it does not listen.',
   },
+  { target: './src/screens', from: './src/app', message: 'A route shows a screen, never the other way round.' },
   { target: './src/voice', from: ['./src/screens', './src/app'], message: 'The voice knows no screen.' },
   {
-    target: ['./src/shared', './src/ui', './src/features', './src/voice', './src/screens'],
+    target: [
+      './src/shared',
+      './src/ui',
+      './src/features',
+      './src/voice',
+      './src/screens',
+      './src/app/*.tsx',
+      './src/app/!(api)/**/*',
+    ],
     from: './src/server',
     message: 'The back end holds the keys: only the routes in src/app/api use it.',
   },
@@ -41,6 +50,6 @@ module.exports = defineConfig([
   },
   {
     files: ['src/**/*.{ts,tsx}'],
-    rules: { 'import/no-restricted-paths': ['error', { basePath: __dirname, zones }] },
+    rules: { 'import/no-restricted-paths': ['error', { zones }] },
   },
 ]);

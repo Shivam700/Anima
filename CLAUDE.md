@@ -23,8 +23,8 @@ The app has three tabs, with a custom glass tab bar (`src/ui/route-tab-bar.tsx`)
 - **Shots** (`src/screens/shots/shots-screen.tsx`): a looping reel of the recorded shots and their
   takes. It also handles uploading a video and sharing.
 
-Other screens: `src/app/fx.tsx` (Live FX, Shiv's voice-controlled AR effects screen), and
-`src/app/ar.tsx` and `src/app/ar-take.tsx` (world-pinned AR planes), opened from the cube button at
+Other screens: `src/screens/live-fx/live-fx-screen.tsx` (Live FX, Shiv's voice-controlled AR effects screen), and
+`src/screens/world` (world-pinned AR planes), opened from the cube button at
 the Camera tab's top left.
 
 ## Folders

@@ -22,7 +22,7 @@ Anima is an [Expo](https://expo.dev) SDK 58 app (React Native 0.88, Expo Router)
 | --- | --- | --- | --- |
 | Collection and Shots | Yes **(not verified)** | In the code **(not verified)** | Yes (only page loads were checked, not every feature) |
 | Camera (the avatars) and Live FX | Yes, needs a real iPhone with Face ID **(not verified)** | No | No, the Camera page opens but can't film |
-| AR camera (`src/app/ar.tsx`) | Yes, needs a real iPhone **(not verified)** | No | No |
+| AR camera (`src/screens/world/world-screen.tsx`) | Yes, needs a real iPhone **(not verified)** | No | No |
 
 Expo Go is not enough on iPhone: it does not contain the `ArCamera` Swift module, so the app needs its own native build **(not verified)**.
 

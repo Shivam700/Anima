@@ -176,8 +176,8 @@ What each feature is measured on is in [features.md](features.md), always on the
 the gold fire character, the art suit and the T-shirt print. The words for the last three are still understood, so asking
 for one gets an answer and is never taken for something else.
 
-**For the owner to decide:** `fx.tsx` (744 lines), the older second camera screen, still opened from the Collection; the
-flying planes (`ar.tsx`, `ar-take.tsx`); and turning a prop into a 3D splat on the Collection. They aren't part of the goal.
+**For the owner to decide:** `screens/live-fx`, the older second camera screen, still opened from the Collection; the
+flying planes (`screens/world`); and turning a prop into a 3D splat on the Collection. They aren't part of the goal.
 
 **To keep:** "make it real" (`make-real+api.ts`, `make-real.ts`), as the start of the after step. Move it out of those
 screens before they are deleted.
