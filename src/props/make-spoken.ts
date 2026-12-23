@@ -13,7 +13,7 @@ const GIVE_UP_MS = 45_000;
 const MOST_AN_HOUR = 20;
 const asked: number[] = [];
 
-export type MakeStep = 'drawing' | 'cutting';
+export type MakeStep = 'checking' | 'drawing' | 'cutting';
 
 // A failure with a message meant for the person.
 export class MakeError extends Error {}
@@ -25,7 +25,6 @@ export async function makeSpoken(name: string, onStep: (step: MakeStep) => void)
   if (asked.length >= MOST_AN_HOUR) throw new MakeError(`That’s ${MOST_AN_HOUR} new props this hour, the most I’ll make. Use one you have, or try later.`);
   asked.push(now);
 
-  onStep('drawing');
   const drawn = await draw(name);
   onStep('cutting');
   // Vision reads pictures from files.
@@ -43,6 +42,27 @@ function saveInTurn(picture: string, name: string) {
   const turn = saving.catch(() => {}).then(() => saveArt(picture, 'fx-props', name));
   saving = turn;
   return turn;
+}
+
+// The words may have been heard wrong ("coffee mark"): what was most likely asked for ("coffee mug"), or
+// null when it makes no sense. A tenth of a cent. When it can't be asked, the words stand.
+export async function meantBy(name: string): Promise<string | null> {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 6000);
+  try {
+    const response = await fetch(`${API}/api/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: name, kind: 'props', check: true }),
+      signal: stop.signal,
+    });
+    const result = (await response.json()) as { meant?: string | null };
+    return response.ok && result.meant !== undefined ? result.meant : name;
+  } catch {
+    return name;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // Never tried again by itself: each try is paid for.

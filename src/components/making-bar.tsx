@@ -6,7 +6,8 @@ import type { MakeStep } from '@/props/make-spoken';
 
 // How far along each step is when it starts, how far it creeps while it runs, and about how long it takes.
 const STEPS: Record<MakeStep, { words: string; from: number; to: number; ms: number }> = {
-  drawing: { words: 'Drawing it', from: 0.04, to: 0.75, ms: 9000 },
+  checking: { words: 'Checking I heard right', from: 0, to: 0.04, ms: 1500 },
+  drawing: { words: 'Drawing it', from: 0.05, to: 0.75, ms: 9000 },
   cutting: { words: 'Cutting it out', from: 0.8, to: 0.97, ms: 2000 },
 };
 

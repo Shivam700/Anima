@@ -29,10 +29,10 @@ import { Colors, DisplayFont, Spacing, TabBarSpace } from '@/constants/theme';
 import { fireColors } from '@/fx/fire-colors';
 import { useFxScene } from '@/fx/fx-scene';
 import { eachPlace, isAmong, PLACE_WORDS, placeLabel, type Place } from '@/fx/places';
-import { sizeFor } from '@/fx/prop-size';
+import { isKnownThing, sizeFor } from '@/fx/prop-size';
 import { namesOf, saveArt } from '@/fx/saved-art';
-import { carryUsed, findCommands, hasWake, unfinished, waitFor, type Thing, type VoiceCommand } from '@/fx/voice-commands';
-import { MakeError, makeSpoken, type MakeStep } from '@/props/make-spoken';
+import { carryUsed, findCommands, hasWake, isAsking, unfinished, waitFor, whyNothing, type Thing, type VoiceCommand } from '@/fx/voice-commands';
+import { MakeError, makeSpoken, meantBy, type MakeStep } from '@/props/make-spoken';
 import { makeId, newPanel, useStudio } from '@/state/studio';
 import { extractFrames } from '@/video/frames';
 import type { BodyPin, FxEffect } from '../../../modules/ar-camera';
@@ -122,8 +122,11 @@ type Make = Extract<VoiceCommand, { kind: 'make' }>;
 // How long the words must stay the same before something is made: it costs money.
 const SURE_MS = 1300;
 const MOST_AT_ONCE = 2;
+// How soon to say why nothing happened, and for how long after asking a thing's name alone will do.
+const EXPLAIN_MS = 1800;
+const AGAIN_MS = 12_000;
 // Things often asked for, for speech recognition to expect.
-const OFTEN_MADE = ['give me a mug', 'a crown', 'a cowboy hat', 'sunglasses', 'a sword', 'a parrot', 'a teddy bear', 'an umbrella'];
+const OFTEN_MADE = ['Anima give me a coffee mug', 'a coffee mug', 'a crown', 'a cowboy hat', 'sunglasses', 'a sword', 'a parrot', 'a teddy bear', 'an umbrella'];
 
 export default function CameraScreen() {
   const insets = useSafeAreaInsets();
@@ -172,6 +175,8 @@ export default function CameraScreen() {
   const [making, setMaking] = useState<{ name: string; step: MakeStep }[]>([]);
   const jobs = useRef(new Map<string, { want: Make; at: number; size?: number; dropped?: boolean }>());
   const transcript = useRef({ segment: -1, used: 0, text: '' });
+  const lastAsk = useRef(0);
+  const explain = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastCommand = useRef({ key: '', at: 0 });
   const heard = useRef<HeardWordsRef>(null);
   // Words that may go on ("give me a fire…"), held back briefly for the rest.
@@ -285,7 +290,7 @@ export default function CameraScreen() {
   }, [characterOn, plumOn, face, faceProp, fire, heldUri, fireball]);
 
   // Words for speech recognition to expect, the props' names first.
-  const voiceHints = useMemo(() => [...propNames.filter(Boolean).slice(-40).map((name) => `my ${name}`), ...PLACE_WORDS, ...OFTEN_MADE], [propNames]);
+  const voiceHints = useMemo(() => [...OFTEN_MADE, ...propNames.filter(Boolean).slice(-40).map((name) => `my ${name}`), ...PLACE_WORDS], [propNames]);
 
   const wornList = useMemo(
     () => JSON.stringify(worn.map(({ id, place, thing, colors, size }) => ({ id, place, thing, colors, size }))),
@@ -331,7 +336,9 @@ export default function CameraScreen() {
         // "Give me a fire…" may be about to become "fireball", "put fire on…" to name a place: wait a
         // moment for the rest.
         // Something to be made is paid for: wait until the words have settled.
-        const wait = waitFor(text, t.used, propNames);
+        const again = Date.now() - lastAsk.current < AGAIN_MS;
+        const wait = waitFor(text, t.used, propNames, again);
+        if (isAsking(text.slice(t.used))) lastAsk.current = Date.now();
         const more = !!wait || unfinished(text);
         if (more) {
           const timer = setTimeout(() => {
@@ -341,6 +348,13 @@ export default function CameraScreen() {
           waiting.current = { text, timer };
         }
         readCommands(text, !more);
+        // Asked for and nothing came of it: say why.
+        if (explain.current) clearTimeout(explain.current);
+        explain.current = setTimeout(() => {
+          if (transcript.current.text !== text) return;
+          const why = whyNothing(text, transcript.current.used, propNames);
+          if (why) setStatus(why);
+        }, EXPLAIN_MS);
       },
     },
     face === 'prop' && faceProp ? faceProp.uri : fire?.face,
@@ -356,7 +370,7 @@ export default function CameraScreen() {
   // Does what the new words in the transcript ask for. `settled`: the last phrase is finished.
   function readCommands(text: string, settled: boolean) {
     const listening = hasWake(text.slice(transcript.current.used));
-    const found = findCommands(text, transcript.current.used, settled, propNames, true);
+    const found = findCommands(text, transcript.current.used, settled, propNames, true, Date.now() - lastAsk.current < AGAIN_MS);
     // Development: what was heard and understood, in the dev server's log.
     if (__DEV__ && found.commands.length) {
       console.log(`[voice] "${text.slice(transcript.current.used)}" → ${JSON.stringify(found.commands)} props=${JSON.stringify(propNames)}`);
@@ -386,6 +400,7 @@ export default function CameraScreen() {
   useEffect(
     () => () => {
       if (waiting.current) clearTimeout(waiting.current.timer);
+      if (explain.current) clearTimeout(explain.current);
     },
     [],
   );
@@ -519,8 +534,29 @@ export default function CameraScreen() {
     if (jobs.current.size >= MOST_AT_ONCE) return setStatus('Two at a time: ask again when one is ready.');
     jobs.current.set(name, { want: command, at: Date.now() });
     setStatus('');
-    setMaking((list) => [...list, { name, step: 'drawing' }]);
+    const known = command.sure || isKnownThing(name);
+    setMaking((list) => [...list, { name, step: known ? 'drawing' : 'checking' }]);
     try {
+      if (!known) {
+        const meant = await meantBy(name);
+        const job = jobs.current.get(name);
+        if (!job || job.dropped || !meant) {
+          jobs.current.delete(name);
+          setMaking((list) => list.filter((m) => m.name !== name));
+          if (!meant && !job?.dropped) setStatus(`I heard “${name}”, but don’t know what that is. Say it again?`);
+          return;
+        }
+        if (meant !== name) {
+          // Heard right this time: it may be a prop already there, fire, or being made. Asked for afresh.
+          jobs.current.delete(name);
+          setMaking((list) => list.filter((m) => m.name !== name));
+          const { places, onFace } = job.want;
+          const where = onFace ? ' on my face' : places ? ` on ${places.map((p) => `my ${placeLabel(p)}`).join(' and ')}` : '';
+          const [asked] = findCommands(`${where ? 'put' : 'give me'} a ${meant}${where}`, 0, true, propNames, true).commands;
+          void obeyLatest.current(asked?.kind === 'make' ? { ...asked, sure: true, swap: job.want.swap } : (asked ?? { ...job.want, name: meant, sure: true }), meant);
+          return;
+        }
+      }
       const { picture, saved } = await makeSpoken(name, (step) => setMaking((list) => list.map((m) => (m.name === name ? { ...m, step } : m))));
       const uri = await addProp(picture);
       const job = jobs.current.get(name);
@@ -694,6 +730,11 @@ export default function CameraScreen() {
   const unseen = fxPins.match(/(\w+):unseen/)?.[1];
   const hint = unseen && worn.some((w) => w.place === unseen) ? `Move back a little: I can’t see your ${placeLabel(unseen)}.` : '';
 
+  // For what is worked out a moment after it was said.
+  const obeyLatest = useRef(obey);
+  useEffect(() => {
+    obeyLatest.current = obey;
+  });
   // One voice command. Everything comes off the same way: "remove / take off / get rid of …".
   async function obey(command: VoiceCommand, said: string) {
     if (command.kind === 'camera') {

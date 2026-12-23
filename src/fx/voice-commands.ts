@@ -1,4 +1,5 @@
 import type { FxEffect } from '../../modules/ar-camera';
+import { isKnownThing, restsOn } from './prop-size';
 import { isOnlyPlace, PLACE_UNFINISHED, placeNext, placesIn, type Place, type Placed } from './places';
 
 // Voice commands for Live FX. Two ways to give one:
@@ -43,14 +44,16 @@ export type VoiceCommand =
   // "Call this my sword", "name prop 2 lucky cat".
   | { kind: 'name'; name: string; index?: number }
   // "Give me a mug" with no such prop: a picture of it is made (this costs money), then it goes where
-  // asked. No `places`: in the hand. `swap`: in place of the last thing asked for.
-  | { kind: 'make'; name: string; places?: Place[]; onFace?: boolean; swap?: boolean; camera?: 'front' | 'back'; unknown?: Placed['unknown'] }
+  // asked. No `places`: in the hand. `swap`: in place of the last thing asked for. `sure`: checked that it was heard right.
+  | { kind: 'make'; name: string; places?: Place[]; onFace?: boolean; swap?: boolean; camera?: 'front' | 'back'; unknown?: Placed['unknown']; sure?: boolean }
   // "Never mind": what is being made isn't wanted.
   | { kind: 'cancel' }
   | { kind: 'action' }
   | { kind: 'cut' };
 
-const WAKE = /\b(anima|animal|anime|animo|an ima|in ima|enema)\b[,.!]?\s*/gi;
+// "Anima" on the iPhone also comes out as "Neymar", or "I need my" / "I need to" before what is asked.
+const WAKE =
+  /\b(anima|animal|anime|animo|an ima|in ima|enema|neymar|i need (?:my|to|a|ma)(?=[,.!]? (?:give|get|bring|put|place|stick|add|make|show|clear|remove|take|swap|throw|move|action|cut|roll)\b))\b[,.!]?\s*/gi;
 // Whether the text has the wake word in it ("Hey Anima"), for showing it was heard.
 export function hasWake(text: string) {
   return new RegExp(WAKE.source, 'i').test(text);
@@ -361,17 +364,6 @@ function wornIn(phrase: string, names: string[]): VoiceCommand | undefined {
   return { kind: 'pin', places: placed.places, unnamed: true };
 }
 
-// Where a thing is worn when nobody says where. 'face': as a mask. undefined: held in the hand.
-export function restsOn(name: string): Place | 'face' | undefined {
-  if (/\bmasks?$/i.test(name)) return 'face';
-  if (/\b(hats?|caps?|crowns?|tiaras?|helmets?|wigs?|halos?|beanies?|berets?|headbands?|sombreros?|fedoras?|turbans?|antlers|horns|(?:bunny|cat|dog|mouse|rabbit|fox) ears)$/i.test(name)) return 'head';
-  if (/\b(glasses|sunglasses|goggles|shades|spectacles|monocle)$/i.test(name)) return 'eyes';
-  if (/\b(moustaches?|mustaches?)$/i.test(name)) return 'mouth';
-  if (/\bbeards?$/i.test(name)) return 'chin';
-  if (/\b(necklaces?|scarf|scarves|bow ?ties?|neckties?|pendants?|medals?)$/i.test(name)) return 'neck';
-  return undefined;
-}
-
 // Asked for without a verb the list above has, so only after "Anima": "I want a mug", "a mug please".
 const ASKS = /^(?:(?:i want|i'd like|i would like|i need|can i have|can i get|could i have|could i get|may i have|let me have)\s+)?(?=(?:an?|some|another)\s)/;
 // What follows is a thing. Holding, wearing and the like need an "a": "wear it", "add more" are not.
@@ -389,10 +381,14 @@ const NOT_ALONE = /^(?:(?:big|small|little|tiny|giant|huge|nice|cool|really|very
 const TALK = /\b(i|i'm|me|my|you|your|he|she|we|they|them|it|its|it's|that|that's|this|is|are|was|were|will|would|can|could|do|does|don't|did|if|so|because|but|what|when|where|how|who|why|let's|gonna|uh|um)\b|\b(?:on|in|onto|into|to|with|of|for|and|or|an?|the|from|at|like)$/;
 const PLAIN = (w: string) => w.replace(/(?<=[^s])s$/, '');
 
+// "A fire truck", or "fire mark" for a mug heard wrong: not the fireball, whatever "ball" is heard as.
+const FIRE_THING = /^(?:\w+ )?fire (?!b|fire|flame|mask|suit|face|head|effect|light|character|avatar|on\b|in\b)\w{3,}$/;
+
 // A thing nobody has yet: "give me a mug", "put a crown on my head". undefined: something else, or a
 // prop already there. Strict, since making one costs money: a phrase that stops partway or reads
 // like talk makes nothing.
-function makeIn(phrase: string, names: string[], wake: boolean, goesOn: boolean): VoiceCommand | undefined {
+// `again`: something was asked for a moment ago, so just its name will do ("mug, coffee mug").
+function makeIn(phrase: string, names: string[], wake: boolean, goesOn: boolean, again = false): VoiceCommand | undefined {
   const p = heard(phrase).replace(/[.,!?]/g, ' ').replace(/’/g, "'").replace(/\s+/g, ' ').trim();
   const face = p.match(/^(.*?) (?:on|onto|over|to) (?:my|his|her|their|the) face\b/);
   const placed = face ? null : placesIn(p);
@@ -402,7 +398,7 @@ function makeIn(phrase: string, names: string[], wake: boolean, goesOn: boolean)
   // "Give me a dragon and | put it on my shoulder": the next command starts after the "and".
   if (goesOn) said = said.replace(/ and(?: then)?$/, '');
   const swap = SWAPS.test(said);
-  const lead = said.match(swap ? SWAPS : GIVES) ?? (wake ? said.match(ASKS) : null);
+  const lead = said.match(swap ? SWAPS : GIVES) ?? (wake ? said.match(ASKS) : null) ?? (again && isKnownThing(said) ? said.match(/^/) : null);
   if (!lead) return undefined;
   const somewhere = !!face || !!placed;
   said = said.slice(lead[0].length);
@@ -416,12 +412,14 @@ function makeIn(phrase: string, names: string[], wake: boolean, goesOn: boolean)
   if (article) said = said.slice(article.length + 1);
   const fresh = article === 'another' || /^(new|different|other)\b/.test(said);
   // One thing at a time: "a mug and a crown" is the mug.
-  const name = said.replace(/^(?:new|different|other)\s+/, '').replace(/\s+and (?:an?|some|the) .*$/, '').trim();
-  const words = name.split(' ').filter(Boolean);
+  const words = said.replace(/^(?:new|different|other)\s+/, '').replace(/\s+and (?:an?|some|the) .*$/, '').replace(/^(?:coffee|fire) (?:mark|mud|mock|muck|bug|marg)$/, 'coffee mug').split(' ').filter(Boolean);
+  // Said twice over: "mug coffee mug".
+  while (words.length > 1 && words[0] === words.at(-1)) words.shift();
+  const name = words.join(' ');
   if (!words.length || words.length > 6 || !/[a-z]{2}/.test(name)) return undefined;
   if (NOT_THINGS.test(name) || NOT_ALONE.test(name) || TALK.test(name) || propNumberIn(p)) return undefined;
   // What the app already has: fire, the avatar, the suit, the masks and the art.
-  if (/\b(fire|fire ?balls?|flames?|flaming|burning|cameras?|art|arts|artwork|drawing|character|shiv'?s?)\b/.test(name)) return undefined;
+  if (!(FIRE_THING.test(name) && (article === 'a' || article === 'an')) && /\b(fire|fire ?balls?|flames?|flaming|burning|cameras?|art|arts|artwork|drawing|character|shiv'?s?)\b/.test(name)) return undefined;
   if (/^(ball|masks?|shirts?|t ?-?shirts?|tee)$/.test(name) || CHARACTER.test(name) || PLUM.test(name) || new RegExp(`\\b${SUIT}$`).test(name)) return undefined;
   const rest = restsOn(name);
   if ((puts && !somewhere && !puttingOn && article !== 'a' && article !== 'an') || (puttingOn && !somewhere && !rest)) return undefined;
@@ -478,9 +476,9 @@ function parseWake(phrase: string, names: string[], canMake: boolean, goesOn: bo
 }
 
 // Starting with a verb, no wake word: effects and the camera.
-function parseVerb(phrase: string, names: string[], canMake: boolean, goesOn: boolean): VoiceCommand | null {
+function parseVerb(phrase: string, names: string[], canMake: boolean, goesOn: boolean, again: boolean): VoiceCommand | null {
   const p = phrase.toLowerCase();
-  const making = canMake ? (cancelIn(phrase) ?? makeIn(phrase, names, false, goesOn)) : undefined;
+  const making = canMake ? (cancelIn(phrase) ?? makeIn(phrase, names, false, goesOn, again)) : undefined;
   if (making) return making;
   if (EVERYTHING.test(p) && OFF_VERB.test(p)) return { kind: 'clear' };
   const thrown = throwIn(heard(phrase));
@@ -535,8 +533,9 @@ export function unfinished(text: string) {
 // followed by another command, are read straight away.
 // `canMake`: things nobody has yet can be made ("give me a mug"). Those are only ever read once
 // `settled`, wherever they stand, since the words may still change and making costs money.
+// `again`: something was asked for a moment ago, so a thing's name alone asks for it too.
 // `names`: the user's prop names, so "hold my red fireball" picks that prop.
-export function findCommands(transcript: string, from: number, settled = false, names: string[] = [], canMake = false) {
+export function findCommands(transcript: string, from: number, settled = false, names: string[] = [], canMake = false, again = false) {
   const commands: VoiceCommand[] = [];
   let used = from;
   const text = transcript.slice(from);
@@ -585,9 +584,11 @@ export function findCommands(transcript: string, from: number, settled = false, 
     const early = end === text.length && !settled;
     // A prop's name on its own ("my flame man") is a whole command once the speaker pauses.
     const sayingName = !early && (propNameIn(words, names, false) !== undefined || describedFireProp(words, names) || ASKS_PLUM.test(words) || (canMake && !!cancelIn(words)));
+    // Nothing but the thing's name was said.
+    const saysAgain = again && canMake && start.bare && !early && end === text.length && words.split(' ').length <= 4;
     const resizing = !early && /^(a (bit|little) |much |even )?(bigger|larger|smaller)$/i.test(words);
-    if ((early || start.bare) && !COMPLETE.test(words) && !sayingName && !goesOn && !resizing) return;
-    const command = start.wake ? parseWake(words, names, canMake, end < text.length) : parseVerb(words, names, canMake, end < text.length);
+    if ((early || start.bare) && !COMPLETE.test(words) && !sayingName && !goesOn && !resizing && !saysAgain) return;
+    const command = start.wake ? parseWake(words, names, canMake, end < text.length) : parseVerb(words, names, canMake, end < text.length, saysAgain);
     // Paid for, so only once the speaker has paused; what comes after it waits its turn.
     if (command?.kind === 'make' && !settled) {
       held = true;
@@ -612,13 +613,38 @@ export function findCommands(transcript: string, from: number, settled = false, 
 
 // Why to wait for more words before acting. 'make': something would be made, which is paid for.
 // 'more': a prop is guessed from part of its name ("give me a red…" is the red mug, unless "apple" follows).
-export function waitFor(transcript: string, from: number, names: string[]): 'make' | 'more' | undefined {
-  const { commands } = findCommands(transcript, from, true, names, true);
+export function waitFor(transcript: string, from: number, names: string[], again = false): 'make' | 'more' | undefined {
+  const { commands } = findCommands(transcript, from, true, names, true, again);
   if (commands.some((c) => c.kind === 'make')) return 'make';
   const last = commands.at(-1);
   if (!last || !('name' in last) || !last.name || last.kind === 'name' || COMPLETE.test(transcript)) return undefined;
   const ends = (t: string) => PLAIN(wordsOf(t).at(-1) ?? '');
   return ends(transcript) === ends(last.name) ? undefined : 'more';
+}
+
+// Sounds like someone asking for something, whether or not it made sense.
+const ASKING = /\b(?:give|get|bring|hand|show|make) me\b\s*(.*)$|\b(?:put|place|stick|add) (?=(?:an?|some|the|my|another)\b)(.*)$/i;
+export function isAsking(text: string) {
+  return ASKING.test(text);
+}
+
+// Asked for and not done: what to tell the person. undefined: just talk, or it was done.
+export function whyNothing(transcript: string, from: number, names: string[]): string | undefined {
+  const text = transcript.slice(from).replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!text || findCommands(transcript, from, true, names, true).commands.length) return undefined;
+  const said = text.match(/.*(\b(?:give|get|bring|hand|show|make|put|place|stick|add)\b.*)$/i)?.[1] ?? '';
+  const asked = said.match(ASKING);
+  const wake = [...text.matchAll(WAKE)].at(-1);
+  const rest = asked ? (asked[1] ?? asked[2] ?? '').trim() : wake ? text.slice(wake.index + wake[0].length).trim() : '';
+  if (!asked && !rest) return undefined;
+  // Everyday talk, not meant for the app.
+  if (!wake && (rest.split(' ').length > 6 || NOT_THINGS.test(rest))) return undefined;
+  if (!rest || /^(?:an?|some|the|my|another)$/i.test(rest)) return 'I didn’t catch what you want. Try “give me a mug”.';
+  const mine = rest.match(/^my ([\w' ]+?)(?: (?:on|in|to)\b.*)?$/i)?.[1];
+  if (asked && mine) return `You don’t have “${mine}” yet. Say “give me a ${mine}”.`;
+  const thing = rest.replace(/^(?:an?|some|the|another) /i, '');
+  if (/^(put|place|stick)\b/i.test(said) && !/ (?:on|in|to)\b/i.test(thing)) return `Where should the ${thing} go? Say “put a ${thing} on my head”.`;
+  return `I heard “${asked ? said : rest}”, but can’t do that. Try “give me a mug”.`;
 }
 
 // The recognizer sometimes rewrites or restarts its transcript without starting a new segment
