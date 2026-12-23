@@ -8,15 +8,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Icon } from '@/components/icon';
-import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
-import { reportStats, reportTake } from '@/fx/dev-report';
-import { fireColors } from '@/fx/fire-colors';
-import { useFxScene } from '@/fx/fx-scene';
-import { listSavedArt, listSavedEntries, saveArt } from '@/fx/saved-art';
-import { carryUsed, findCommands, isGone, type VoiceCommand } from '@/fx/voice-commands';
-import { useStudio } from '@/state/studio';
+import { Icon } from '@/ui/icon';
+import { ThemedText } from '@/ui/themed-text';
+import { Spacing } from '@/ui/theme';
+import { reportStats, reportTake } from '@/shared/camera/dev-report';
+import { fireColors } from '@/features/props/fire-colors';
+import { useFxScene } from '@/shared/camera/fx-scene';
+import { listSavedArt, listSavedEntries, saveArt } from '@/shared/storage/saved-art';
+import { carryUsed, findCommands, isGone, type VoiceCommand } from '@/voice/voice-commands';
+import { useStudio } from '@/shared/storage/studio';
 import type { FxEffect } from '../../modules/ar-camera';
 
 const ON_DARK = '#FFFFFF';

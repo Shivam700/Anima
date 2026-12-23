@@ -1,6 +1,6 @@
 import { Tabs } from 'expo-router/tabs';
 
-import { RouteTabBar } from '@/components/route-tab-bar';
+import { RouteTabBar } from '@/ui/route-tab-bar';
 
 export default function TabsLayout() {
   return (

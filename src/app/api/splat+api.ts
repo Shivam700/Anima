@@ -1,4 +1,4 @@
-import { plyToSplat } from '@/props/ply-to-splat';
+import { plyToSplat } from '@/server/ply-to-splat';
 
 // Turns a prop drawing into a 3D Gaussian splat with TRELLIS on Replicate, then shrinks the
 // .ply it returns into the compact .splat layout the viewer reads. Runs on the Expo server so

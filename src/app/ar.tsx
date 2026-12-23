@@ -5,12 +5,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Icon } from '@/components/icon';
-import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
-import { useArScene } from '@/ar/ar-scene';
-import { TakeThumb } from '@/ar/take-thumb';
-import { addTake, isWorking, markSeen, useTakes } from '@/ar/takes';
+import { Icon } from '@/ui/icon';
+import { ThemedText } from '@/ui/themed-text';
+import { Spacing } from '@/ui/theme';
+import { useArScene } from '@/screens/world/ar-scene';
+import { TakeThumb } from '@/screens/world/take-thumb';
+import { addTake, isWorking, markSeen, useTakes } from '@/screens/world/takes';
 
 const ON_DARK = '#FFFFFF';
 const CHIP = 'rgba(30, 30, 30, 0.55)';

@@ -5,7 +5,7 @@ import FoundationModels
 
 // Apple's language model on the phone (Apple Intelligence, iOS 26 and up): free, no key, nothing is
 // sent anywhere. It fills in a small form about what was said; what to ask and what the answers mean
-// are in src/fx/understand.ts. scripts/voice-test runs this same file on a Mac.
+// are in src/voice/understand.ts. scripts/voice-test runs this same file on a Mac.
 enum Understand {
   // One line of the form, filled in from the top. `choices`: the only answers allowed; none: any words.
   struct Field: Decodable {

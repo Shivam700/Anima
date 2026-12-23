@@ -9,7 +9,7 @@ registerHooks({
   resolve: (name, context, next) =>
     name === 'expo-file-system' ? next(pathToFileURL('tests/fake-files.ts').href, context) : next(name, context),
 });
-const art = import('../src/fx/saved-art');
+const art = import('../src/shared/storage/saved-art');
 
 const picture = (name: string) => `file:///app/Caches/${name}.png`;
 

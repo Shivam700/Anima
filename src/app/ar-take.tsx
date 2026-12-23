@@ -16,13 +16,13 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Icon } from '@/components/icon';
-import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
-import { saveVideo } from '@/ar/make-real';
-import { slowMotion } from '@/ar/slow-motion';
-import { useSecondsLeft } from '@/ar/take-thumb';
-import { ESTIMATE_SECONDS, isWorking, markSeen, retryTake, useTakes, type Take } from '@/ar/takes';
+import { Icon } from '@/ui/icon';
+import { ThemedText } from '@/ui/themed-text';
+import { Spacing } from '@/ui/theme';
+import { saveVideo } from '@/screens/world/make-real';
+import { slowMotion } from '@/screens/world/slow-motion';
+import { useSecondsLeft } from '@/screens/world/take-thumb';
+import { ESTIMATE_SECONDS, isWorking, markSeen, retryTake, useTakes, type Take } from '@/screens/world/takes';
 
 const ON_DARK = '#FFFFFF';
 const CHIP = 'rgba(30, 30, 30, 0.55)';

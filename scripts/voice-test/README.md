@@ -16,7 +16,7 @@ swiftc -parse-as-library -O scripts/voice-test/run.swift modules/ar-camera/ios/U
 node /tmp/check.js scripts/voice-test/questions.json /tmp/answers.txt      # how many came out right
 ```
 
-Run it again after changing the instructions in `src/fx/understand.ts`, and when iOS brings a new model.
+Run it again after changing the instructions in `src/voice/understand.ts`, and when iOS brings a new model.
 
 **Hearing** (`clips/`: computer voices saying the lines of `phrases.txt`; `a` close up, `b` faster, across a
 noisy room):

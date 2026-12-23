@@ -1,5 +1,5 @@
-import { commandsFor, setAlight, unsure, worthAsking } from '../../src/fx/understand';
-import { findCommands } from '../../src/fx/voice-commands';
+import { commandsFor, setAlight, unsure, worthAsking } from '../../src/voice/understand';
+import { findCommands } from '../../src/voice/voice-commands';
 import { CASES, SCENE } from './cases';
 
 // Each phrase of cases.ts and what the app makes of it. Shared by check.mjs and `npm test`.

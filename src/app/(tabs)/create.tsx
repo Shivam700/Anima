@@ -1,1 +1,1 @@
-export { default } from '@/components/create-route';
+export { default } from '@/screens/collection/create-route';

@@ -1,4 +1,4 @@
-import { asLook, EARS, EYES, MARKS } from '@/fx/characters';
+import { asLook, EARS, EYES, MARKS } from '@/features/avatar/characters';
 
 // "Give me a robot avatar": an AI model on fal chooses the ears, colors and markings of the app's furry
 // head that come closest (a tenth of a cent). Only the words asked for are sent. Runs on the Expo server,

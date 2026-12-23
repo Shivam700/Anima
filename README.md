@@ -87,7 +87,7 @@ The API routes in `src/app/api` hold the keys and run on the Expo server, not on
 2. Set `EXPO_PUBLIC_API_URL` in `.env.local` to that address.
 3. Build with `npx expo run:ios --device --configuration Release`.
 
-Turning a prop into 3D does not use `EXPO_PUBLIC_API_URL` yet (`src/props/make-splat.ts`), so expect that feature to fail in a Release build **(not verified)**.
+Turning a prop into 3D does not use `EXPO_PUBLIC_API_URL` yet (`src/screens/collection/make-splat.ts`), so expect that feature to fail in a Release build **(not verified)**.
 
 ### Checks
 
@@ -101,9 +101,11 @@ On a fresh clone, run `npx expo start` once before the type check. It creates `e
 
 ## Where things are
 
-- `src/app`: screens, and the API routes in `src/app/api`
+- `src/app`: the routes only; the screens are in `src/screens`, the API routes in `src/app/api`
+- `src/features`: one folder for each feature (`props`, `avatar`); none uses another's code
+- `src/voice`: what the words mean
+- `src/shared`, `src/ui`: what several features use, and the shared buttons and texts
+- `src/server`: for the API routes only
 - `scripts/plum`: makes Plum, the furry head worn by voice ("give me an avatar", "take off the avatar")
-- `src/ar`, `src/fx`: AR camera, avatar camera and Live FX code that talks to the Swift module
-- `src/props`: turning props into 3D
 - `modules/ar-camera`: the Swift module
 - `app.json`: app name, permissions and other native settings

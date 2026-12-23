@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { EARS, knownCharacter } from '../src/fx/characters';
-import { MODELS, modelFor } from '../src/fx/prop-size';
-import { findCommands, waitFor } from '../src/fx/voice-commands';
+import { EARS, knownCharacter } from '../src/features/avatar/characters';
+import { MODELS, modelFor } from '../src/features/props/prop-size';
+import { findCommands, waitFor } from '../src/voice/voice-commands';
 
 // One test for every bug found on the iPhone that shows in the JavaScript. When something breaks on the
 // phone, add what was really said here first, see it fail, then fix it.

@@ -2,7 +2,7 @@
 
 What "done" means for each feature: [features.md](features.md).
 
-**Status, 2026-12-23: this is the target. No code has moved yet.** Where today's code is: section 8 and CLAUDE.md.
+**This is the target.** What has been done: section 9. Where the code is today: CLAUDE.md.
 
 ## 1. The four parts
 
@@ -67,19 +67,19 @@ iOS 26. Not worth moving now; keep the hook in one file so that it can be.
 
 ```
 src/
-  app/                  front end: screens, kept thin. api/ holds routes of a few lines
-  ui/                   front end: shared buttons, cards, tab bar
+  app/                  the routes, one line each. api/ holds the back end's routes, a few lines each
+  screens/              front end: camera, collection, shots, world (one folder each)
+  voice/                business logic: what the words mean, asked of each feature
   features/
     registry.ts         the list of features, each on or off
-    props/              the same four things in every feature:
+    props/              the same in every feature:
       rules.ts            business logic: its words, its state, what to draw
-      rules.test.ts       its tests
       panel.tsx           its part of the drawer (front end)
-      index.ts            the only file others may import
     avatar/  wearables/  sky/  dreamy/  lights/
-  shared/               business logic all features use
-    voice/  paintings/  recording/  scene.ts
+  shared/               what several features use: places on the body, storage, paintings, recording, the camera
+  ui/                   front end: shared buttons, texts, tab bar
   server/               back end: one file per slot (section 2), one spending limit
+tests/                  one file per feature's rules, and one for every bug found on the phone
 modules/ar-camera/ios/
   Camera/               the view, the session, the recorder, the microphone
   Seeing/               hands, face, body, person cut-out, sky: each found once
@@ -126,8 +126,8 @@ about effects become one: `scene`, a list with one entry per feature.
   leave 3D things alone by their depth, as `PersonEraser` does now.
 - **Who gets the words.** If two features understand the same phrase, `registry.ts` decides by a fixed order, and a
   test lists every phrase that two features claim.
-- **Features never import each other**, only `shared/`. The linter refuses it (`import/no-restricted-paths`, already
-  installed). It also refuses React, Expo or the camera in a `rules.ts`. For Swift, a test looks for it.
+- **Features never import each other**, only `shared/`. The linter refuses it (`eslint.config.js`). It is
+  also to refuse React, Expo or the camera in a `rules.ts`. For Swift, a test looks for it.
 - **A slow feature gives way.** The engine measures each one. When the picture gets slow, the background ones
   (dreamy, sky) step down first, never the hands.
 - **What this can't stop:** all of it is one app, so a crash in one feature's Swift still closes the app. The switch
@@ -161,11 +161,9 @@ What each feature is measured on is in [features.md](features.md), always on the
 
 | Today | Goes to |
 |---|---|
-| `src/app/(tabs)/camera.tsx` (1,910 lines) | A thin screen. Its decisions (`obey`, `dress`, `make`) go to each feature's `rules.ts` |
-| `src/fx/voice-commands.ts`, `understand.ts` | The listening part to `shared/voice`; each feature's phrases to that feature |
-| `src/fx/places.ts`, `prop-size.ts`, `fire-colors.ts`, `src/props/make-spoken.ts` | `features/props` |
-| `src/fx/avatar-words.ts`, `characters.ts`, `src/props/make-character.ts` | `features/avatar`; what is about paintings to `features/wearables` |
-| `src/state`, `src/fx/saved-art.ts` | `shared/paintings` and `shared/recording` |
+| `src/screens/camera/camera-screen.tsx` | A thin screen. Its decisions (`obey`, `dress`, `make`) go to each feature's `rules.ts` |
+| `src/voice/voice-commands.ts` | Stays; what is about one feature alone goes to that feature |
+| Paintings and masks on the face, in the camera screen | `features/wearables` |
 | `src/app/api/*` | `src/server`, with thin routes left behind |
 | `ArCameraView.swift` | `Camera/`, without anything about a single feature |
 | `FaceHandFx.swift` (830 lines) | Split: finding hands and faces to `Seeing/`, holding to `Props/`, faces worn to `Wearables/` |
@@ -191,7 +189,8 @@ One pull request each. The app works after every one, and the recorded clips loo
 1. **Get to one branch.** Done, 2026-12-23.
 2. **Format everything**, and nothing else. TypeScript done, 2026-12-23. Swift is formatted as its files move (5 and 6).
 3. **Delete** the dropped code. Done, 2026-12-23.
-4. **Business logic out of the camera screen**, one feature at a time, each with its tests. Then the import rules.
+4. **The TypeScript in its folders**, with the import rules. Done, 2026-12-23. Then the **business logic out of the camera
+   screen**, one feature at a time, each with its tests.
 5. **`Seeing/`**: hands found once, then the person, then face and body.
 6. **The feature shape in Swift**, the single `scene` setting, the switches and the crash note.
 7. **The back end off the Mac**, one slot per AI job, with a sign-in and a spending limit.
