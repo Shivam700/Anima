@@ -111,6 +111,12 @@ export function placesIn(phrase: string): Placed | null {
 // Ends partway through saying where: "put fire on my", "on my left", "on my shoulder and".
 export const PLACE_UNFINISHED = new RegExp(`\\b(?:on|onto|in|into|to|over|around|from|off|and)(?: ${OWNER})?(?: (?:left|right|both|other))?\\s*$`, 'i');
 
+// The parts as people say them ("my left shoulder", "my head"), for speech recognition to expect.
+export const PLACE_WORDS = PARTS.flatMap(({ words, sided }) => {
+  const word = words.split('|')[0].replace('s?', '');
+  return sided ? [`my left ${word}`, `my right ${word}`] : [`my ${word}`];
+});
+
 // Where a thing named for these places really goes: fire on the eyes is one on each.
 export function eachPlace(places: Place[], fire: boolean): Place[] {
   return fire ? places.flatMap((p) => (p === 'eyes' ? ['leftEye', 'rightEye'] : [p])) : places;

@@ -21,6 +21,9 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     l.onState = { [weak self] state in self?.onSpeechState(["state": state]) }
     return l
   }()
+  var voiceHints: [String] = [] {
+    didSet { listener.hints = voiceHints }
+  }
   var listening = false {
     didSet {
       guard listening != oldValue else { return }
@@ -563,6 +566,8 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   // MARK: - ARSessionDelegate
 
   func session(_ session: ARSession, didUpdate frame: ARFrame) {
+    fx?.takenHands = body?.takenHands ?? []
+    body?.handHolds = fx?.isHolding ?? false
     fx?.update(frame: frame)
     outgoing?.update(frame: frame)
     body?.update(frame: frame)

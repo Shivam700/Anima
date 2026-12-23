@@ -90,6 +90,9 @@ final class FaceHandFx {
   private var ballPosition: SIMD3<Float>?
   private var lastHandSeen: TimeInterval = 0
   private var lastPalm: CGPoint?
+  // Hands that have something of their own on them (BodyPins.swift): not for what is held here.
+  var takenHands: [SIMD3<Float>] = []
+  var isHolding: Bool { showBall && CACurrentMediaTime() - lastHandSeen < 1 }
   private var lastFaceSeen: TimeInterval = 0
   private let visionQueue = DispatchQueue(label: "anima.hand-pose", qos: .userInteractive)
   private let request: VNDetectHumanHandPoseRequest = {
@@ -650,6 +653,7 @@ final class FaceHandFx {
     func lift(_ up: CGPoint) -> CGFloat { (up.x * sky.x + up.y * sky.y) / max(hypot(up.x, up.y), 1) }
     // The hand that had it last (screen points): it stays in that hand while that hand is seen.
     let lastPalm = CACurrentMediaTime() - lastHandSeen < 0.5 ? self.lastPalm : nil
+    let taken = takenHands.compactMap { arView.project($0) }
 
     visionQueue.async { [weak self] in
       let t0 = CACurrentMediaTime()
@@ -708,6 +712,7 @@ final class FaceHandFx {
           let cx = palmJoints.map(\.x).reduce(0, +) / CGFloat(palmJoints.count)
           let cy = palmJoints.map(\.y).reduce(0, +) / CGFloat(palmJoints.count)
           let palm = toView(CGPoint(x: cx, y: cy))
+          if taken.contains(where: { hypot($0.x - palm.x, $0.y - palm.y) < viewSize.width * 0.15 }) { continue }
           let wristView = toView(wrist.location), middleView = toView(middle.location)
           // "Up" from the palm: from the wrist toward the knuckles, so the ball sits over the palm
           // whichever way the hand is turned.

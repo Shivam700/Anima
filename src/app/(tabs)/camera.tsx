@@ -20,13 +20,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { nameProp } from '@/components/describe-sheet';
 import { DropIn } from '@/components/drop-in';
+import { HeardWords, type HeardWordsRef } from '@/components/heard-words';
 import { Icon } from '@/components/icon';
 import { ClearGlass } from '@/components/route-tab-bar';
 import { ThemedText } from '@/components/themed-text';
 import { Colors, DisplayFont, Spacing, TabBarSpace } from '@/constants/theme';
 import { fireColors } from '@/fx/fire-colors';
 import { useFxScene } from '@/fx/fx-scene';
-import { eachPlace, isAmong, placeLabel, type Place } from '@/fx/places';
+import { eachPlace, isAmong, PLACE_WORDS, placeLabel, type Place } from '@/fx/places';
 import { namesOf, saveArt } from '@/fx/saved-art';
 import { carryUsed, findCommands, hasWake, unfinished, type Thing, type VoiceCommand } from '@/fx/voice-commands';
 import { makeId, newPanel, useStudio } from '@/state/studio';
@@ -35,8 +36,13 @@ import type { BodyPin, FxEffect } from '../../../modules/ar-camera';
 
 // Clips are capped at 15 seconds; the timer counts down to show what's left.
 const MAX_SECONDS = 15;
-// How long the "Say “Anima!”" cue stays up after recording starts (a command hides it sooner).
-const CUE_SECONDS = 5;
+// How long the "Say “Anima!”" cue stays up after recording starts (a command hides it sooner), and
+// how long each of its examples does.
+const CUE_SECONDS = 9;
+const EXAMPLE_SECONDS = 3;
+// Things to say, shown one after the other. Only those the app understands are shown.
+const EXAMPLES = ['Give me a fireball', 'Give me an avatar', 'Put fire on my head', 'Put fire on my left hand', 'Put fire on my shoulders']
+  .filter((words) => findCommands(words, 0, true, []).commands.length);
 
 const ON_DARK = '#FFFFFF';
 const SLOT_FILL = '#121212';
@@ -79,7 +85,7 @@ const ENTRANCE_DROP = 220;
 const CONTROLS_ABOVE = 105;
 const SHUTTER = 77;
 
-// First-time camera: "Say 'Anima! Give me a fireball'". Remembered on the device once done.
+// First-time camera: "Say 'Anima! Give me a fireball'" and other examples. Remembered on the device once done.
 const onboardingFile = () => new File(new Directory(Paths.document, 'camera'), 'fire-figure-onboarded.json');
 
 function readOnboarded() {
@@ -154,6 +160,7 @@ export default function CameraScreen() {
   }, [voicePaused]);
   const transcript = useRef({ segment: -1, used: 0, text: '' });
   const lastCommand = useRef({ key: '', at: 0 });
+  const heard = useRef<HeardWordsRef>(null);
   // Words that may go on ("give me a fire…"), held back briefly for the rest.
   const waiting = useRef<{ text: string; timer: ReturnType<typeof setTimeout> } | null>(null);
 
@@ -161,7 +168,7 @@ export default function CameraScreen() {
   // moment after it is understood.
   const [glow] = useState(() => new Animated.Value(0));
   const glowOff = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // The cue shown each time recording starts ("Say “Anima!” Place the mask on my face"), until a
+  // The cue shown each time recording starts ("Say “Anima! Give me a fireball”"), until a
   // command is heard or a few seconds pass. On screen only: the video is made from the camera's
   // own frames, so it never shows in the clip on Shots.
   const [cue] = useState(() => new Animated.Value(0));
@@ -264,6 +271,9 @@ export default function CameraScreen() {
     return list;
   }, [characterOn, plumOn, face, faceProp, fire, heldUri, fireball]);
 
+  // Words for speech recognition to expect, the props' names first.
+  const voiceHints = useMemo(() => [...propNames.filter(Boolean).slice(-40).map((name) => `my ${name}`), ...PLACE_WORDS], [propNames]);
+
   const wornList = useMemo(
     () => JSON.stringify(worn.map(({ id, place, thing, colors, size }) => ({ id, place, thing, colors, size }))),
     [worn],
@@ -325,6 +335,7 @@ export default function CameraScreen() {
     ballColors,
     wornList,
     handSize,
+    voiceHints,
   );
 
   // Does what the new words in the transcript ask for. `settled`: the last phrase is finished.
@@ -335,6 +346,9 @@ export default function CameraScreen() {
     if (__DEV__ && found.commands.length) {
       console.log(`[voice] "${text.slice(transcript.current.used)}" → ${JSON.stringify(found.commands)} props=${JSON.stringify(propNames)}`);
     }
+    // What was heard, on screen, so a word heard wrong can be told from one not understood.
+    if (found.commands.length) heard.current?.show(text.slice(transcript.current.used, found.used), true);
+    else heard.current?.show(text.slice(found.used));
     transcript.current.used = found.used;
     if (found.commands.length) {
       glowFor(700);
@@ -858,6 +872,14 @@ export default function CameraScreen() {
   }
 
   const showPrompt = !onboarded && isFocused;
+  // The next example, while they show. The next recording goes on from there.
+  const [example, setExample] = useState(0);
+  const showingExamples = recording || showPrompt;
+  useEffect(() => {
+    if (!showingExamples) return;
+    const timer = setInterval(() => setExample((n) => (n + 1) % EXAMPLES.length), EXAMPLE_SECONDS * 1000);
+    return () => clearInterval(timer);
+  }, [showingExamples]);
   const controlsTop = drawerTop - CONTROLS_ABOVE;
 
   return (
@@ -913,9 +935,9 @@ export default function CameraScreen() {
         pointerEvents="none"
         accessible
         accessibilityElementsHidden={!recording}
-        accessibilityLabel="Say: Anima! Give me a fireball."
+        accessibilityLabel={`Say: Anima! ${EXAMPLES[example]}.`}
         style={[styles.prompt, { top: window.height * (252 / 852), opacity: cue }]}>
-        <PromptText />
+        <PromptText words={EXAMPLES[example]} />
       </Animated.View>
 
       {voiceDown && (
@@ -936,13 +958,13 @@ export default function CameraScreen() {
         <Pressable
           onPress={() => {
             endPrompt();
-            lightFireball();
+            for (const command of findCommands(EXAMPLES[example], 0, true, []).commands) void obey(command, EXAMPLES[example]);
           }}
           accessibilityRole="button"
-          accessibilityLabel="Say: Anima! Give me a fireball. Or tap to get one."
+          accessibilityLabel={`Say: Anima! ${EXAMPLES[example]}. Or tap to do it.`}
           style={[styles.prompt, { top: window.height * (252 / 852) }]}>
           {/* Pink-to-white words, as on the board: the gradient shows through the text. */}
-          <PromptText />
+          <PromptText words={EXAMPLES[example]} />
         </Pressable>
       )}
 
@@ -969,6 +991,13 @@ export default function CameraScreen() {
           </Pressable>
         </DropIn>
       )}
+
+      {/* The words being heard; bright with a tick once they are understood. Not in the video. */}
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.statusRow, { top: controlsTop - 96, transform: [{ translateY: drawerY }] }]}>
+        <HeardWords ref={heard} />
+      </Animated.View>
 
       {status || hint ? (
         <Animated.View style={[styles.statusRow, { top: controlsTop - 40, transform: [{ translateY: drawerY }] }]}>
@@ -1103,8 +1132,9 @@ export default function CameraScreen() {
 }
 
 // "Say: 'Anima! Give me a fireball'" in the board's pink-to-white gradient, bottom to top.
-function PromptText() {
-  const lines = ['Say:', '“Anima!', 'Give me', 'a fireball”'];
+function PromptText({ words }: { words: string }) {
+  const all = words.split(' '), half = Math.ceil(all.length / 2);
+  const lines = ['Say:', '“Anima!', all.slice(0, half).join(' '), `${all.slice(half).join(' ')}”`];
   // Each line takes its colour from where it sits in the gradient (#E33742 → #FF58FF → #FFF8FF).
   const colors = ['#FFE9FF', '#FF7BFF', '#F552B5', '#E8404F'];
   return (

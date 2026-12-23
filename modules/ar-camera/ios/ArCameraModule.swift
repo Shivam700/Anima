@@ -59,6 +59,11 @@ public class ArCameraModule: Module {
         view.listening = listening
       }
 
+      // Words to expect: the parts of the body, the names of the props.
+      Prop("voiceHints") { (view: ArCameraView, hints: [String]) in
+        view.voiceHints = hints
+      }
+
       // Selfie effects on the front camera: "mask" (fire mask on the face), "fireball" (in the hand).
       // An empty list is the world AR camera.
       Prop("effects") { (view: ArCameraView, effects: [String]) in
