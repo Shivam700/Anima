@@ -60,7 +60,7 @@ module.exports = defineConfig([
   },
   {
     // Business logic runs without a phone, so that it can be tested without one.
-    files: ['src/features/*/rules.ts', 'src/scene/**/*.ts'],
+    files: ['src/features/*/rules.ts', 'src/scene/**/*.ts', 'src/voice/listener.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
