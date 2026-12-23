@@ -273,7 +273,8 @@ final class HeldProp {
   func forget() { lastSeen = 0 }
 
   // Every rendered frame. gone: seconds since the hand was seen. Nothing is left for the fingers to hide
-  // by then, so no holes; and soon the prop shrinks away.
+  // by then, so no holes. The prop stays a little longer (a hand is often missed for 0.2 to 0.3 s), then
+  // shrinks away.
   func tick(gone: Double) {
     guard root.isEnabled else { return }
     front.isEnabled = !overPaw && CACurrentMediaTime() - lastSeen < 0.15
@@ -281,7 +282,7 @@ final class HeldProp {
       root.isEnabled = false
       return
     }
-    let left = Float(min(1, max(0, 1 - (gone - 0.15) / 0.2)))
+    let left = Float(min(1, max(0, 1 - (gone - 0.27) / 0.08)))
     card.scale = [cardScale.x * left, cardScale.y * left, 1]
     card.position = position - offset * left
   }
