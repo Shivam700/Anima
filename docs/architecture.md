@@ -166,7 +166,6 @@ What each feature is measured on is in [features.md](features.md), always on the
 
 | Today | Goes to |
 |---|---|
-| `src/screens/camera/camera-screen.tsx` | A thin screen: listening goes to `voice`, recording and the drawer to files of their own |
 | `src/voice/voice-commands.ts` | Stays; what is about one feature alone goes to that feature |
 | `src/app/api/*` | `src/server`, with thin routes left behind |
 | `ArCameraView.swift` | `Camera/`, without anything about a single feature |
@@ -194,7 +193,8 @@ One pull request each. The app works after every one, and the recorded clips loo
 2. **Format everything**, and nothing else. TypeScript done, 2026-12-23. Swift is formatted as its files move (5 and 6).
 3. **Delete** the dropped code. Done, 2026-12-23.
 4. **The TypeScript in its folders**, with the import rules. Done, 2026-12-23. The **business logic out of the camera
-   screen**, each feature with its tests: done for what is on the person; next, listening and recording.
+   screen**, each feature with its tests. Done: what is on the person is in `src/scene` and the features, listening
+   in `src/voice/listener.ts`, recording and the drawer's tiles in files of their own beside the screen.
 5. **`Seeing/`**: hands found once, then the person, then face and body.
 6. **The feature shape in Swift**, the single `scene` setting, the switches and the crash note.
 7. **The back end off the Mac**, one slot per AI job, with a sign-in and a spending limit.

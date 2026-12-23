@@ -1,55 +1,36 @@
 import { Asset } from 'expo-asset';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
-import { Directory, File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect, useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Animated,
-  PanResponder,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import { Animated, PanResponder, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { CharacterTile } from '@/features/avatar/character-tile';
+import { readyMaker } from '@/features/props/make-spoken';
+import { isModel } from '@/features/props/prop-size';
+import { useFxScene } from '@/shared/camera/fx-scene';
+import { makeId } from '@/shared/ids';
+import { PLACE_WORDS, placeLabel } from '@/shared/places';
+import { useStudio } from '@/shared/storage/studio';
 import { DropIn } from '@/ui/drop-in';
 import { Icon } from '@/ui/icon';
-import { ModelTiles } from '@/features/props/model-tiles';
+import { Colors, DisplayFont, Spacing, TabBarSpace } from '@/ui/theme';
+import { ThemedText } from '@/ui/themed-text';
+import { warmUp } from '@/voice/apple-model';
+import { INSTRUCTIONS } from '@/voice/understand';
+import { findCommands } from '@/voice/voice-commands';
+import { Controls, ShinyGlass } from './controls';
+import { DrawerRow } from './drawer-row';
+import { markTold, wasTold } from './first-time';
 import { HeardWords, type HeardWordsRef } from './heard-words';
 import { MakingBar } from './making-bar';
+import { PromptText } from './prompt-text';
+import { useCameraLog } from './use-camera-log';
+import { useListener } from './use-listener';
+import { MAX_SECONDS, useRecording } from './use-recording';
 import { useScene } from './use-scene';
-import { ClearGlass } from '@/ui/route-tab-bar';
-import { ThemedText } from '@/ui/themed-text';
-import { Colors, DisplayFont, Spacing, TabBarSpace } from '@/ui/theme';
-import { modelState, warmUp } from '@/voice/apple-model';
-import { useFxScene } from '@/shared/camera/fx-scene';
-import { PLACE_WORDS, placeLabel } from '@/shared/places';
-import { isModel } from '@/features/props/prop-size';
-import { INSTRUCTIONS, isSpokenTo, understand, unsure, worthAsking } from '@/voice/understand';
-import {
-  carryUsed,
-  findCommands,
-  hasWake,
-  isAsking,
-  unfinished,
-  waitFor,
-  whyNothing,
-  type VoiceCommand,
-} from '@/voice/voice-commands';
-import { readyMaker } from '@/features/props/make-spoken';
-import { makeId } from '@/shared/ids';
-import { newPanel, useStudio } from '@/shared/storage/studio';
-import { extractFrames } from '@/shared/recording/frames';
 
-// Clips are capped at 15 seconds; the timer counts down to show what's left.
-const MAX_SECONDS = 15;
 // How long the "Say “Anima!”" cue stays up after recording starts (a command hides it sooner), and
 // how long each of its examples does.
 const CUE_SECONDS = 9;
@@ -66,11 +47,7 @@ const EXAMPLES = [
 ].filter((words) => findCommands(words, 0, true, [], true, false, []).commands.length);
 
 const ON_DARK = '#FFFFFF';
-const SLOT_FILL = '#121212';
-const MUTED = '#8E8E93';
 const GLASS = isLiquidGlassAvailable();
-
-const SHUTTER_ORB = require('@/assets/images/orb/shutter-orb.png');
 
 // "Put fire on my face": the painting's fire face, worn on ARKit's live face mesh, which moves with every
 // expression; eye holes let the person's own eyes, blinks and glances show.
@@ -83,12 +60,6 @@ async function fireFaceFile() {
   return face.localUri;
 }
 
-// The drawer's slots, from the Figma board: 112 x 141, 6 apart, in a row you swipe through.
-const SLOT_W = 112;
-const SLOT_H = 141;
-// The same 5-point gap as the Collection grid, between slots and at the screen edges.
-const SLOT_GAP = 5;
-const SLOTS = 6;
 // Where the open drawer's top sits on the 852-point board, as a share of the screen.
 const DRAWER_TOP = 582 / 852;
 // Height of the strip (grabber) still showing above the tab bar when the drawer is pulled down.
@@ -99,42 +70,8 @@ const ENTRANCE_DROP = 220;
 const CONTROLS_ABOVE = 105;
 const SHUTTER = 77;
 
-const PLUM_PICTURE = require('@/assets/images/plum.jpg');
-
-// First-time camera: "Say 'Anima! Give me a fireball'" and other examples. Remembered on the device once done.
-const onboardingFile = () => new File(new Directory(Paths.document, 'camera'), 'fire-figure-onboarded.json');
-
-function readOnboarded() {
-  try {
-    return Platform.OS !== 'web' && onboardingFile().exists;
-  } catch {
-    return false;
-  }
-}
-
-// Told once that Apple Intelligence is turned off.
-const toldFile = () => new File(new Directory(Paths.document, 'camera'), 'told-intelligence-off.json');
-
-async function markOnboarded(file = onboardingFile()) {
-  try {
-    const dir = new Directory(Paths.document, 'camera');
-    if (!dir.exists) dir.create({ idempotent: true, intermediates: true });
-    if (!file.exists) file.create();
-    await file.write(JSON.stringify({ at: Date.now() }));
-  } catch {
-    // Not remembered: the prompt shows again next time, which is harmless.
-  }
-}
-
 type Pin = { id: string; uri: string; x: number; y: number };
 const PIN_SIZE = 84;
-// How long the words must stay the same before something is made: it costs money.
-const SURE_MS = 1300;
-// How soon the phone's language model is asked what was meant by words the phrase list doesn't know, or
-// without it, why nothing happened is said; and for how long after asking a thing's name alone will do.
-const UNDERSTAND_MS = 700;
-const EXPLAIN_MS = 1800;
-const AGAIN_MS = 12_000;
 // Things often asked for, for speech recognition to expect.
 const OFTEN_MADE = [
   'Anima give me a coffee mug',
@@ -152,13 +89,11 @@ export default function CameraScreen() {
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
   const isFocused = useIsFocused();
-  const { setShots, setPanels, setRevealPanel, props, artworks, wearNext, setWearNext } = useStudio();
+  const { props, artworks, wearNext, setWearNext } = useStudio();
 
-  const [onboarded, setOnboarded] = useState(readOnboarded);
+  const [onboarded, setOnboarded] = useState(() => wasTold('examples'));
   const [pinning, setPinning] = useState(false);
   const [pins, setPins] = useState<Pin[]>([]);
-  const [recording, setRecording] = useState(false);
-  const [elapsed, setElapsed] = useState(0);
   const [status, setStatus] = useState('');
   // The microphone can't be used right now (a call, another app). It is tried again by itself, and
   // on a tap: `voicePaused` turns listening off for a moment.
@@ -169,18 +104,7 @@ export default function CameraScreen() {
     const timer = setTimeout(() => setVoicePaused(false), 150);
     return () => clearTimeout(timer);
   }, [voicePaused]);
-  const transcript = useRef({ segment: -1, used: 0, text: '' });
-  const lastAsk = useRef(0);
-  const explain = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastCommand = useRef({ key: '', at: 0 });
-  // The phone's language model is working out what was meant (one question at a time), and when
-  // something was last done by voice.
-  const thinking = useRef(false);
-  const lastDone = useRef(0);
   const heard = useRef<HeardWordsRef>(null);
-  // Words that may go on ("give me a fire…"), held back briefly for the rest.
-  const waiting = useRef<{ text: string; timer: ReturnType<typeof setTimeout> } | null>(null);
-
   // "Hey Anima" heard: the ring round the record button glows while the command is said, and a
   // moment after it is understood.
   const [glow] = useState(() => new Animated.Value(0));
@@ -225,18 +149,8 @@ export default function CameraScreen() {
   // What is on the person, and what the words do to it.
   const { scene, on, names: propNames, characters, bind } = useScene(isFocused, fireFace, setStatus, endPrompt);
   const { names: thingNames, paintings: paintingNames, drawn } = on;
-  const { camera, avatarOn, held: heldProp, fireball, worn, making, designing, face } = on;
+  const { camera, held: heldProp, worn, making, designing } = on;
 
-  // The avatars, in the order they stand in the drawer: Plum, the paintings, then the characters asked
-  // for. Which is on (-1: none).
-  const avatars = useMemo(
-    () => [
-      { uri: 'plum', name: 'Plum', source: PLUM_PICTURE },
-      ...artworks.map((a) => ({ uri: a.uri, name: a.name || 'painting', source: { uri: a.uri } })),
-      ...characters.map((c) => ({ uri: `character ${c.name}`, name: c.name, look: c.look, source: undefined })),
-    ],
-    [artworks, characters],
-  );
   // Words for speech recognition to expect, the props' names first.
   const voiceHints = useMemo(
     () => [
@@ -261,9 +175,18 @@ export default function CameraScreen() {
   function endPrompt() {
     if (!onboarded) {
       setOnboarded(true);
-      void markOnboarded();
+      void markTold('examples');
     }
   }
+
+  const listener = useListener({
+    known: () => ({ names: thingNames, paintings: paintingNames, on: scene.onNow() }),
+    obey: scene.obey,
+    say: setStatus,
+    heard: (words, understood) => heard.current?.show(words, understood),
+    glow: glowFor,
+    gotIt: () => showCue(false),
+  });
 
   const {
     scene: picture,
@@ -286,46 +209,7 @@ export default function CameraScreen() {
         else if (state === 'unavailable' || state.startsWith('error')) setVoiceDown(true);
         if (state === 'denied') setStatus('Allow the microphone, or tap the words to start.');
       },
-      onText: (text, segment) => {
-        if (waiting.current?.text === text && segment === transcript.current.segment) return;
-        if (segment !== transcript.current.segment) {
-          // A new stretch of speech: finish reading the last one first.
-          if (waiting.current) readCommands(waiting.current.text, true);
-          if (explain.current && transcript.current.text) workOut();
-          transcript.current = { segment, used: 0, text: '' };
-        }
-        // The recognizer may have rewritten the words already used ("Give me fire" becomes "Oh give
-        // me a fireball"): find where the new ones start, or a command would be cut in half.
-        const t = transcript.current;
-        t.used = carryUsed(t.text, t.used, text);
-        t.text = text;
-        if (waiting.current) clearTimeout(waiting.current.timer);
-        waiting.current = null;
-        // "Give me a fire…" may be about to become "fireball", "put fire on…" to name a place: wait a
-        // moment for the rest.
-        // Something to be made is paid for: wait until the words have settled.
-        const again = Date.now() - lastAsk.current < AGAIN_MS;
-        const wait = waitFor(text, t.used, thingNames, again, paintingNames);
-        if (isAsking(text.slice(t.used))) lastAsk.current = Date.now();
-        const more = !!wait || unfinished(text);
-        if (more) {
-          const timer = setTimeout(
-            () => {
-              waiting.current = null;
-              readLatest.current(text, true);
-            },
-            wait === 'make' ? SURE_MS : 700,
-          );
-          waiting.current = { text, timer };
-        }
-        readCommands(text, !more);
-        // Nothing came of it: see what was meant, or say why.
-        if (explain.current) clearTimeout(explain.current);
-        explain.current = setTimeout(
-          () => workOutLatest.current(),
-          modelState() === 'ready' ? UNDERSTAND_MS : EXPLAIN_MS,
-        );
-      },
+      onText: listener.hear,
     },
     drawn.art || undefined,
     drawn.prop,
@@ -337,263 +221,29 @@ export default function CameraScreen() {
     drawn.look,
   );
 
-  // Does what the new words in the transcript ask for. `settled`: the last phrase is finished.
-  function readCommands(text: string, settled: boolean) {
-    const listening = hasWake(text.slice(transcript.current.used));
-    const found = findCommands(
-      text,
-      transcript.current.used,
-      settled,
-      thingNames,
-      true,
-      Date.now() - lastAsk.current < AGAIN_MS,
-      paintingNames,
-    );
-    // Development: what was heard and understood, in the dev server's log.
-    if (__DEV__ && found.commands.length) {
-      console.log(
-        `[voice] "${text.slice(transcript.current.used)}" → ${JSON.stringify(found.commands)} props=${JSON.stringify(propNames)}`,
-      );
-    }
-    const asked = text.slice(transcript.current.used, found.used);
-    // What was heard, on screen, so a word heard wrong can be told from one not understood.
-    if (found.commands.length) heard.current?.show(asked, true);
-    else heard.current?.show(text.slice(found.used));
-    transcript.current.used = found.used;
-    if (found.commands.length) {
-      glowFor(700);
-      showCue(false);
-    } else if (listening) glowFor(2500);
-    // Something came of it, but maybe not what was meant ("a crowd on my head"): ask first.
-    const doubt =
-      found.commands.length && !thinking.current && modelState() === 'ready'
-        ? unsure(found.commands, asked)
-        : undefined;
-    if (doubt) {
-      void workOutWords(asked, () => doubt === 'list' && act(found.commands, text));
-      return;
-    }
-    act(found.commands, text);
-  }
-  function act(commands: VoiceCommand[], text: string) {
-    for (const command of commands) {
-      // A rewritten transcript can bring back a command already done: once is enough.
-      const key = JSON.stringify(command),
-        now = Date.now();
-      // ("Bigger, bigger" is meant.)
-      const again = command.kind === 'size' ? 900 : 4000;
-      if (key === lastCommand.current.key && now - lastCommand.current.at < again) continue;
-      lastCommand.current = { key, at: now };
-      lastDone.current = now;
-      void scene.obey(command, text).catch(() => setStatus('That didn’t work. Try again.'));
-    }
-  }
-  const readLatest = useRef(readCommands);
-  useEffect(() => {
-    readLatest.current = readCommands;
-  });
-
-  // The speaker paused, and some of what was said led to nothing.
-  function workOut() {
-    explain.current = null;
-    // Understood, and only waiting for more words.
-    if (waiting.current) return;
-    if (thinking.current) {
-      explain.current = setTimeout(() => workOutLatest.current(), 300);
-      return;
-    }
-    const { text, used } = transcript.current;
-    const said = text.slice(used);
-    void workOutWords(said, () => {
-      const why = whyNothing(text, used, thingNames, paintingNames);
-      if (why && transcript.current.text === text) setStatus(why);
-    });
-  }
-  // Asks the phone's language model what was meant and does it. `otherwise`: when it can't tell.
-  async function workOutWords(said: string, otherwise: () => void) {
-    const state = modelState();
-    const known = { names: thingNames, paintings: paintingNames, on: scene.onNow() };
-    if (state !== 'ready' || !worthAsking(said, known)) {
-      if (state === 'off' && isSpokenTo(said) && !toldFile().exists) {
-        void markOnboarded(toldFile());
-        setStatus('Turn on Apple Intelligence in the iPhone’s Settings and I’ll understand more ways of asking.');
-      } else otherwise();
-      return;
-    }
-    const at = Date.now(),
-      { text, segment } = transcript.current;
-    thinking.current = true;
-    const understood = await understand(said, known);
-    thinking.current = false;
-    if (__DEV__) console.log(`[understand] ${Date.now() - at} ms "${said}" → ${JSON.stringify(understood)}`);
-    // Something else was asked for and done meanwhile.
-    if (lastDone.current > at) return;
-    if (!understood) return otherwise();
-    if (understood.costs) return setStatus(`Say “Anima, ${understood.phrase}” and I’ll make one.`);
-    const now = transcript.current;
-    const same = now.segment === segment;
-    // Paid for, so only if nothing was added to what was said: the whole of it is asked about next.
-    if (same && now.text !== text && understood.commands.some((c) => c.kind === 'make')) return;
-    if (same) now.used = Math.max(now.used, carryUsed(text, text.length, now.text));
-    heard.current?.show(understood.phrase, true);
-    glowFor(700);
-    showCue(false);
-    actLatest.current(understood.commands, understood.phrase);
-  }
-  // Both run a moment after the words were said, with what is on by then.
-  const workOutLatest = useRef(workOut);
-  const actLatest = useRef(act);
-  useEffect(() => {
-    workOutLatest.current = workOut;
-    actLatest.current = act;
-  });
   useEffect(() => {
     if (!isFocused) return;
     warmUp(INSTRUCTIONS);
     readyMaker();
   }, [isFocused]);
-  useEffect(
-    () => () => {
-      if (waiting.current) clearTimeout(waiting.current.timer);
-      if (explain.current) clearTimeout(explain.current);
-    },
-    [],
-  );
-
-  // Development: what the worn face is doing (its picture loading, the face being tracked), in
-  // the dev server's log, so a face that doesn't show can be traced.
-  const fxArt = stats?.art ?? '';
-  const fxMask = stats?.maskState ?? '';
+  useCameraLog(stats, on);
   const fxBall = stats?.fireball ?? '';
-  const fxRates = stats
-    ? `hands=${Math.round(stats.handsPerSecond)}/s look=${Math.round(stats.visionMs)}ms fps=${Math.round(stats.fps)}`
-    : '';
-  useEffect(() => {
-    if (__DEV__ && fireball) console.log(`[camera fx] fireball=${fxBall} ${fxRates}`);
-  }, [fireball, fxBall, fxRates]);
   // Lit: the hand is up, so the hint to raise it has done its job.
   useEffect(() => {
     if (!/^(ignite|hold)/.test(fxBall)) return;
     const timer = setTimeout(() => setStatus((s) => (s.endsWith('raise your hand.') ? '' : s)), 0);
     return () => clearTimeout(timer);
   }, [fxBall]);
-  useEffect(() => {
-    if (__DEV__ && (fxArt || fxMask))
-      console.log(`[camera fx] face=${typeof face === 'string' ? face : 'prop'} art=${fxArt} mask=${fxMask}`);
-  }, [face, fxArt, fxMask]);
-
-  // Development: whether each part of the body with something on it is seen.
-  const fxPins = stats?.pins ?? '';
-  useEffect(() => {
-    if (__DEV__ && fxPins) console.log(`[camera fx] pins ${fxPins}`);
-  }, [fxPins]);
-  // Development: how fast it runs with Plum or anything worn on, every time it is measured (2 s).
-  const dressed = [on.avatar, ...worn.map((w) => w.place)].filter(Boolean).join(' ');
-  useEffect(() => {
-    if (__DEV__ && dressed && stats)
-      console.log(
-        `[camera speed] ${dressed}: fps=${Math.round(stats.fps)} longest=${Math.round(stats.longestMs ?? 0)}ms plum=${stats.plum ?? ''} body=${stats.plumBody ?? ''}`,
-      );
-  }, [dressed, stats]);
-  const fxHandLog = stats?.handLog ?? '';
-  useEffect(() => {
-    if (__DEV__ && fxHandLog) console.log(`[camera fx] ${fxHandLog}`);
-  }, [fxHandLog]);
   // Which one to bring into the picture, when nothing else is being said.
-  const unseen = fxPins.match(/(\w+):unseen/)?.[1];
+  const unseen = stats?.pins?.match(/(\w+):unseen/)?.[1];
   const hint =
     unseen && worn.some((w) => w.place === unseen) ? `Move back a little: I can’t see your ${placeLabel(unseen)}.` : '';
 
-  useEffect(() => {
-    if (!recording) return;
-    const started = Date.now();
-    const timer = setInterval(() => setElapsed((Date.now() - started) / 1000), 250);
-    return () => clearInterval(timer);
-  }, [recording]);
-
-  const take = useRef<{ started: number; limit?: ReturnType<typeof setTimeout>; stopping: boolean }>({
-    started: 0,
-    stopping: false,
-  });
-  async function stop() {
-    const t = take.current;
-    if (t.stopping) return;
-    t.stopping = true;
-    if (t.limit) clearTimeout(t.limit);
-    const seconds = Math.min(MAX_SECONDS, (Date.now() - t.started) / 1000);
-    let uri: string;
-    try {
-      uri = await stopRecording();
-    } catch {
-      setStatus('That clip did not record. Try again.');
-      return;
-    } finally {
-      t.stopping = false;
-      t.started = 0;
-      setRecording(false);
-      showCue(false);
-      setElapsed(0);
-    }
-    // The clip goes straight onto the Shots board as cards (a still every few seconds), and the
-    // board opens on its first card, playing. If its frames can't be read, it waits there as a
-    // clip to add by hand.
-    setStatus('Adding to your Shots…');
-    try {
-      const made = (await extractFrames(uri)).map((f) => newPanel(f.source, f.time, uri));
-      setPanels((current) => [...current, ...made]);
-      setRevealPanel(made[0]?.id ?? null);
-      setStatus('Added to your Shots.');
-    } catch {
-      setShots((current) => [...current, { id: makeId(), kind: 'video', uri, seconds }]);
-      setStatus('Saved to your Shots.');
-    }
-  }
-
-  // Leaving the tab ends the take, also one that is only just starting.
-  const starting = useRef(false);
-  const onScreen = useRef(false);
-  const stopRef = useRef(stop);
-  useEffect(() => {
-    stopRef.current = stop;
-  });
-  useFocusEffect(
-    useCallback(() => {
-      onScreen.current = true;
-      return () => {
-        onScreen.current = false;
-        if (take.current.started && !take.current.stopping) void stopRef.current();
-      };
-    }, []),
+  const { recording, elapsed, shoot, stop } = useRecording(
+    { supported, startRecording, stopRecording },
+    setStatus,
+    showCue,
   );
-
-  async function shoot() {
-    setStatus('');
-    if (!supported) {
-      setStatus('The camera needs an iPhone with Face ID.');
-      return;
-    }
-    if (recording) {
-      await stop();
-      return;
-    }
-    // A second tap, or "action" said while tapping, must not start a second recording over the first.
-    if (starting.current || take.current.started) return;
-    starting.current = true;
-    try {
-      const sound = await startRecording();
-      if (sound === false) setStatus('Recording without sound: the microphone isn’t available.');
-      // Clips stop on their own at 15 seconds.
-      take.current = { started: Date.now(), stopping: false, limit: setTimeout(() => void stop(), MAX_SECONDS * 1000) };
-      setElapsed(0);
-      setRecording(true);
-      showCue(true);
-      if (!onScreen.current) await stop();
-    } catch {
-      setStatus('Recording could not start. Try again.');
-    } finally {
-      starting.current = false;
-    }
-  }
 
   // The drawer: open shows the grid; pulled down, it recesses until only its grabber shows.
   const drawerTop = window.height * DRAWER_TOP;
@@ -818,14 +468,7 @@ export default function CameraScreen() {
             hitSlop={8}
             style={({ pressed }) => [styles.worldButton, pressed && styles.pressed]}
           >
-            <ClearGlass style={StyleSheet.absoluteFill}>
-              <LinearGradient
-                pointerEvents="none"
-                colors={['rgba(255, 255, 255, 0.22)', 'rgba(255, 255, 255, 0)']}
-                locations={[0, 0.6]}
-                style={StyleSheet.absoluteFill}
-              />
-            </ClearGlass>
+            <ShinyGlass />
             <Icon name="cube" size={20} color={ON_DARK} />
           </Pressable>
         </DropIn>
@@ -853,79 +496,17 @@ export default function CameraScreen() {
         style={[styles.controls, { top: controlsTop, transform: [{ translateY: drawerY }] }]}
         pointerEvents="box-none"
       >
-        <Pressable
-          onPress={() => {
+        <Controls
+          pinning={pinning}
+          onPin={() => {
             setPinning((on) => !on);
             setStatus(pinning ? '' : 'Tap the view to pin your prop there.');
           }}
-          accessibilityRole="button"
-          accessibilityLabel="Pin a prop"
-          accessibilityState={{ selected: pinning }}
-          style={({ pressed }) => [styles.round, pinning && styles.roundOn, pressed && styles.pressed]}
-        >
-          {pinning ? null : (
-            <ClearGlass style={StyleSheet.absoluteFill}>
-              <LinearGradient
-                pointerEvents="none"
-                colors={['rgba(255, 255, 255, 0.22)', 'rgba(255, 255, 255, 0)']}
-                locations={[0, 0.6]}
-                style={StyleSheet.absoluteFill}
-              />
-            </ClearGlass>
-          )}
-          <Icon name="ar" size={24} color={pinning ? '#000000' : ON_DARK} />
-        </Pressable>
-
-        <View>
-          {/* Glows when "Hey Anima" is heard: a wide pink aura, a tight bright glow, a lit ring. */}
-          <Animated.View pointerEvents="none" style={[styles.shutterHalo, { opacity: glow }]} />
-          <Animated.View pointerEvents="none" style={[styles.shutterGlow, { opacity: glow }]} />
-          <Pressable
-            onPress={record}
-            accessibilityRole="button"
-            accessibilityLabel={recording ? 'Stop recording' : 'Start recording'}
-            accessibilityHint="Or say Hey Anima, action"
-            style={({ pressed }) => [styles.shutter, pressed && styles.pressed]}
-          >
-            {/* The ring is clear glass, like the buttons beside it, with a thin bright rim. */}
-            <ClearGlass style={StyleSheet.absoluteFill}>
-              <LinearGradient
-                pointerEvents="none"
-                colors={['rgba(255, 255, 255, 0.22)', 'rgba(255, 255, 255, 0)']}
-                locations={[0, 0.6]}
-                style={StyleSheet.absoluteFill}
-              />
-            </ClearGlass>
-            <View pointerEvents="none" style={styles.shutterRim} />
-            <View style={styles.shutterFace}>
-              <View style={styles.record} />
-              <Image
-                source={SHUTTER_ORB}
-                style={[styles.shutterOrb, recording && styles.shutterOrbOn]}
-                contentFit="cover"
-              />
-            </View>
-          </Pressable>
-          <Animated.View pointerEvents="none" style={[styles.shutterRingLit, { opacity: glow }]} />
-        </View>
-
-        <Pressable
-          onPress={() => scene.turnTo(camera === 'front' ? 'back' : 'front')}
-          disabled={recording}
-          accessibilityRole="button"
-          accessibilityLabel="Flip camera"
-          style={({ pressed }) => [styles.round, pressed && styles.pressed]}
-        >
-          <ClearGlass style={StyleSheet.absoluteFill}>
-            <LinearGradient
-              pointerEvents="none"
-              colors={['rgba(255, 255, 255, 0.22)', 'rgba(255, 255, 255, 0)']}
-              locations={[0, 0.6]}
-              style={StyleSheet.absoluteFill}
-            />
-          </ClearGlass>
-          <Icon name="turn" size={24} color={ON_DARK} />
-        </Pressable>
+          recording={recording}
+          onShutter={record}
+          onFlip={() => scene.turnTo(camera === 'front' ? 'back' : 'front')}
+          glow={glow}
+        />
       </Animated.View>
 
       <Animated.View
@@ -946,85 +527,8 @@ export default function CameraScreen() {
         >
           <View style={styles.grabber} />
         </Pressable>
-        {/* The avatars, then the props, in a row: swipe left and right through them. Tap an avatar to
-            wear it (again to take it off), a prop to hold it. */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          snapToInterval={SLOT_W + SLOT_GAP}
-          decelerationRate="fast"
-          style={styles.carousel}
-          contentContainerStyle={styles.grid}
-          accessibilityLabel="Your avatars and props"
-        >
-          {avatars.map((avatar, i) => (
-            <Pressable
-              key={avatar.uri}
-              onPress={() => (avatarOn === i ? scene.avatarOff() : scene.wearAvatar(i))}
-              accessibilityRole="button"
-              accessibilityLabel={avatarOn === i ? `Take off ${avatar.name}` : `Wear ${avatar.name}`}
-              accessibilityState={{ selected: avatarOn === i }}
-              style={[styles.slot, styles.slotFilled, avatarOn === i && styles.slotOn]}
-            >
-              {'look' in avatar ? (
-                <CharacterTile look={avatar.look} />
-              ) : (
-                <Image source={avatar.source} style={StyleSheet.absoluteFill} contentFit="cover" />
-              )}
-              <ThemedText style={styles.slotName} numberOfLines={1}>
-                {avatar.name}
-              </ThemedText>
-            </Pressable>
-          ))}
-          <ModelTiles
-            inUse={[heldProp ?? '', ...worn.map((w) => w.source)]}
-            style={[styles.slot, styles.slotFilled]}
-            styleOn={styles.slotOn}
-            onPick={scene.pick}
-          />
-          {props.map((uri, i) => {
-            const held = heldProp === uri;
-            return (
-              <Pressable
-                key={uri}
-                onPress={() => void scene.hold(held ? null : uri)}
-                accessibilityRole="button"
-                accessibilityLabel={held ? `Put down prop ${i + 1}` : `Hold prop ${i + 1}`}
-                accessibilityState={{ selected: held }}
-                style={[styles.slot, styles.slotFilled, held && styles.slotOn]}
-              >
-                {/* The prop fills the card, edge to edge, on black. */}
-                <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" />
-              </Pressable>
-            );
-          })}
-          {Array.from({ length: Math.max(0, SLOTS - props.length) }, (_, i) => (
-            <View key={i} style={styles.slot}>
-              <View style={styles.dropZone}>
-                <ThemedText style={styles.slotText}>{props.length + i + 1}</ThemedText>
-              </View>
-            </View>
-          ))}
-        </ScrollView>
+        <DrawerRow scene={scene} on={on} characters={characters} />
       </Animated.View>
-    </View>
-  );
-}
-
-// "Say: 'Anima! Give me a fireball'" in the board's pink-to-white gradient, bottom to top.
-function PromptText({ words }: { words: string }) {
-  const all = words.split(' '),
-    half = Math.ceil(all.length / 2);
-  const lines = ['Say:', '“Anima!', all.slice(0, half).join(' '), `${all.slice(half).join(' ')}”`];
-  // Each line takes its colour from where it sits in the gradient (#E33742 → #FF58FF → #FFF8FF).
-  const colors = ['#FFE9FF', '#FF7BFF', '#F552B5', '#E8404F'];
-  return (
-    <View>
-      {lines.map((line, i) => (
-        <ThemedText key={line} style={[styles.promptText, { color: colors[i] }]}>
-          {line}
-        </ThemedText>
-      ))}
     </View>
   );
 }
@@ -1072,12 +576,6 @@ const styles = StyleSheet.create({
     width: 200,
     alignItems: 'center',
   },
-  promptText: {
-    fontFamily: DisplayFont,
-    fontSize: 24,
-    lineHeight: 30,
-    textAlign: 'center',
-  },
   making: {
     position: 'absolute',
     alignSelf: 'center',
@@ -1109,104 +607,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 49,
   },
-  // Clear glass with a soft light across the top, like the Shots tab's button beside the nav bar.
-  round: {
-    width: 62,
-    height: 62,
-    borderRadius: 31,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  roundOn: {
-    backgroundColor: ON_DARK,
-  },
-  shutter: {
-    width: 77,
-    height: 77,
-    borderRadius: 38.5,
-    overflow: 'hidden',
-  },
-  shutterRim: {
-    ...StyleSheet.absoluteFill,
-    borderRadius: 38.5,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.35)',
-  },
-  // The button inside the 4-point glass ring.
-  shutterFace: {
-    position: 'absolute',
-    left: 4,
-    top: 4,
-    width: 69,
-    height: 69,
-    borderRadius: 34.5,
-    overflow: 'hidden',
-  },
-  // The ring lit up (over the button) and its glow (behind it, outside the clipped button), in
-  // the app's sunset pink.
-  shutterRingLit: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    width: 77,
-    height: 77,
-    borderRadius: 38.5,
-    borderWidth: 5,
-    borderColor: '#FFF0F6',
-    shadowColor: '#FFFFFF',
-    shadowOpacity: 1,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 0 },
-  },
-  shutterGlow: {
-    position: 'absolute',
-    top: -3,
-    left: -3,
-    width: 83,
-    height: 83,
-    borderRadius: 41.5,
-    borderWidth: 6,
-    borderColor: '#FF7AA2',
-    shadowColor: '#FF5C8A',
-    shadowOpacity: 1,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 0 },
-  },
-  shutterHalo: {
-    position: 'absolute',
-    top: -14,
-    left: -14,
-    width: 105,
-    height: 105,
-    borderRadius: 52.5,
-    backgroundColor: 'rgba(255, 92, 138, 0.55)',
-    shadowColor: '#FF5C8A',
-    shadowOpacity: 1,
-    shadowRadius: 28,
-    shadowOffset: { width: 0, height: 0 },
-  },
-  record: {
-    position: 'absolute',
-    left: 4,
-    top: 4,
-    width: 61,
-    height: 61,
-    borderRadius: 30.5,
-    backgroundColor: '#7A1F1A',
-  },
-  // The board crops a large orb picture into the button and lightens it over the red.
-  shutterOrb: {
-    position: 'absolute',
-    left: -1 - 0.5797 * 71,
-    top: -0.4208 * 69,
-    width: 2.1739 * 71,
-    height: 2.8302 * 69,
-    mixBlendMode: 'color-dodge',
-  },
-  shutterOrbOn: {
-    opacity: 0.85,
-  },
   drawer: {
     position: 'absolute',
     left: 0,
@@ -1231,60 +631,6 @@ const styles = StyleSheet.create({
     height: 5,
     borderRadius: 2.5,
     backgroundColor: 'rgba(255, 255, 255, 0.3)',
-  },
-  carousel: {
-    flexGrow: 0,
-  },
-  grid: {
-    flexDirection: 'row',
-    gap: SLOT_GAP,
-    paddingHorizontal: SLOT_GAP,
-  },
-  // What to call an avatar, on its picture.
-  slotName: {
-    position: 'absolute',
-    left: 8,
-    right: 8,
-    bottom: 7,
-    fontSize: 11,
-    lineHeight: 14,
-    fontFamily: DisplayFont,
-    color: ON_DARK,
-    textTransform: 'capitalize',
-    textShadowColor: 'rgba(0, 0, 0, 0.7)',
-    textShadowOffset: { width: 0, height: 0.5 },
-    textShadowRadius: 3,
-  },
-  slot: {
-    width: SLOT_W,
-    height: SLOT_H,
-    padding: 7,
-    borderRadius: 16,
-    backgroundColor: SLOT_FILL,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  slotFilled: {
-    padding: 0,
-    overflow: 'hidden',
-    backgroundColor: '#000000',
-  },
-  slotOn: {
-    borderColor: ON_DARK,
-  },
-  dropZone: {
-    flex: 1,
-    borderRadius: 11,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: 'rgba(255, 255, 255, 0.3)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  slotText: {
-    fontSize: 15,
-    lineHeight: 18,
-    color: MUTED,
   },
   pin: {
     position: 'absolute',
