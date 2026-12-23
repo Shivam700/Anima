@@ -480,7 +480,7 @@ export default function CameraScreen() {
   const onPlaces = (places: Place[]) => `on your ${places.map(placeLabel).join(' and ')}`;
 
   // Things on parts of the body: put on, moved, swapped, resized, coloured, taken off.
-  async function dress(command: Extract<VoiceCommand, { kind: 'pin' | 'move' | 'unpin' | 'swap' | 'size' | 'color' }>) {
+  async function dress(command: Extract<VoiceCommand, { kind: 'pin' | 'move' | 'unpin' | 'swap' | 'size' | 'color' }>, said: string) {
     const current = it();
     if (command.kind === 'pin') {
       if (command.unknown) return cantPlace(command.unknown);
@@ -488,6 +488,9 @@ export default function CameraScreen() {
       if (!what) return setStatus('No prop by that name yet: add it on the Collection tab.');
       if (command.camera) setCamera(command.camera);
       endPrompt();
+      // "Put the fireball on my right hand": the one being held goes there. ("Put fire on …" is another.)
+      const which = [...said.matchAll(/\b(\w+) (?:fire ?balls?|fire|flames?)\b/gi)].at(-1)?.[1];
+      if (command.fire && fireball && /^(the|my|this|that)$/i.test(which ?? '')) emptyHand();
       putOn(command.places, { ...what, size: 1 });
       setStatus(`${thingLabel(what.source)} ${onPlaces(command.places)}.`);
     } else if (command.kind === 'move') {
@@ -552,6 +555,10 @@ export default function CameraScreen() {
   useEffect(() => {
     if (__DEV__ && fxPins) console.log(`[camera fx] pins ${fxPins}`);
   }, [fxPins]);
+  const fxHandLog = stats?.handLog ?? '';
+  useEffect(() => {
+    if (__DEV__ && fxHandLog) console.log(`[camera fx] ${fxHandLog}`);
+  }, [fxHandLog]);
   // Which one to bring into the picture, when nothing else is being said.
   const unseen = fxPins.match(/(\w+):unseen/)?.[1];
   const hint = unseen && worn.some((w) => w.place === unseen) ? `Move back a little: I can’t see your ${placeLabel(unseen)}.` : '';
@@ -598,7 +605,7 @@ export default function CameraScreen() {
       return;
     }
     if (command.kind === 'pin' || command.kind === 'move' || command.kind === 'unpin' || command.kind === 'swap' || command.kind === 'size' || command.kind === 'color') {
-      await dress(command);
+      await dress(command, said);
       return;
     }
     if (command.kind === 'action') {
