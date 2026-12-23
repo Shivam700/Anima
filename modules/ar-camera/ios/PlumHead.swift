@@ -256,7 +256,7 @@ final class PlumHead {
         // Told apart by how rough build.py makes them.
         if material.roughness.scale < 0.2, let eyes { material.baseColor.texture = PhysicallyBasedMaterial.Texture(eyes) }
         if !horns, abs(material.roughness.scale - 0.45) < 0.05 {
-          material.blending = .transparent(opacity: 0)
+          material.blending = .transparent(opacity: .init(floatLiteral: 0))
           material.opacityThreshold = 0.5
         }
       }
