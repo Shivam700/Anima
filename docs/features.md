@@ -107,20 +107,6 @@ sound. Only the two older camera screens use it. It took 44 s for a 10 s clip.
 - [ ] The original is always kept, and the price is agreed to each time.
 
 **Prove first:** does a real face stay the same? Compare models from several makers on the same stock clip.
-[One published comparison](https://blog.segmind.com/best-ai-video-editing-model-kling-4-0-edit-vs-flux-3-video-edit-vs-seedance-2-5-edit-vs-p-video-edit/)
-used a 6 s clip **with no people in it**. We have not repeated it:
-
-| Model | Wait | Price | Note |
-|---|---|---|---|
-| FLUX 3 | 41 to 56 s | $0.26 | Changed the rest least; kept the sound |
-| P Video | 100 to 295 s | $0.27 | Smaller picture; kept the sound |
-| Kling 4.0 | 82 to 93 s | $1.20 | Redrew the whole picture; new sound |
-| Seedance 2.5 | 154 to 172 s | $1.66 | Refuses real faces; new sound |
 
 "Keep everything else the same" is a request to a model, not a guarantee. FLUX takes clips under 15 s. Cutting and
 joining uses the Mac's ffmpeg today, so a hosted server needs its own.
-
-## The order
-
-Props, then the avatar. After that, as a suggestion: dreamy, the bag, sky, lights. The experiments under "Prove first"
-that need only a computer can run earlier.

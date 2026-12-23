@@ -1,13 +1,9 @@
 This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
 
-## Anima: the plan and the rules (read before every task)
-
-**Goal (the owner's):** a painter promotes their art by filming live on an iPhone. They ask out loud, and it
-appears on them or around them, with no editing afterwards.
+## Anima: the rules (read before every task)
 
 | Read | For |
 |---|---|
-| [docs/product.md](docs/product.md) | What it is, the six features, the flow: before, while and after filming |
 | [docs/features.md](docs/features.md) | What "done" means for each feature, how it is tested, what to prove first |
 | [docs/architecture.md](docs/architecture.md) | How it is built and where code goes. Read it before adding a file. Until a move is done, the code is where CLAUDE.md says |
 
