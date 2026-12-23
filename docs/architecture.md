@@ -170,12 +170,9 @@ What each feature is measured on is in [features.md](features.md), always on the
 |---|---|
 | `src/voice/voice-commands.ts` | Stays; what is about one feature alone goes to that feature |
 | `src/app/api/*` | `src/server`, with thin routes left behind |
-| `ArCameraView.swift` | `Camera/`, without anything about a single feature |
-| `FaceHandFx.swift` (830 lines) | Split: finding hands and faces to `Seeing/`, holding to `Props/`, faces worn to `Wearables/` |
-| `HandGrip`, `BodyPins`, `Fireball`, `PropModel` | `Features/Props`; the person cut-out inside `HandGrip` to `Seeing/` |
-| `PlumHead`, `PlumBody`, `BodySolver`, `PersonEraser` | `Features/Avatar` |
-| `PoseMarks`, `RearFace`, `MeshFace` | `Seeing/` |
-| `ArtMask`, `CutOut` | `Wearables/` and `Props/` |
+| `Camera/ArCameraView.swift` | Stays, without anything about a single feature |
+| `Features/Wearables/FaceHandFx.swift` (830 lines) | Split: finding hands and faces to `Seeing/`, holding to `Features/Props/`; what is worn on the face stays |
+| the person cut-out inside `Features/Props/HandGrip.swift` | `Seeing/` |
 
 **Deleted** (2026-12-23): the scene editor with its saved looks and crops, the files no screen reached, the Animate tab,
 the gold fire character, the art suit and the T-shirt print. The words for the last three are still understood, so asking
@@ -197,7 +194,7 @@ One pull request each. The app works after every one, and the recorded clips loo
 4. **The TypeScript in its folders**, with the import rules. Done, 2026-12-23. The **business logic out of the camera
    screen**, each feature with its tests. Done: what is on the person is in `src/scene` and the features, listening
    in `src/voice/listener.ts`, recording and the drawer's tiles in files of their own beside the screen.
-5. **`Seeing/`**: hands found once, then the person, then face and body.
+5. The Swift files are in their folders (2026-12-23). **`Seeing/`**: hands found once, then the person, then face and body.
 6. **The feature shape in Swift**, the single `scene` setting, the switches and the crash note.
 7. **The back end off the Mac**, one slot per AI job, with a sign-in and a spending limit.
 

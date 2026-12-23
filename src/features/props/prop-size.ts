@@ -60,7 +60,7 @@ export function holdFor(name: string): string {
 // Without its color.
 export const modelBase = (thing: string) => thing.split('#')[0];
 
-// The 3D props that come with the app (modules/ar-camera/ios/PropModel.swift), by the names they go by.
+// The 3D props that come with the app (modules/ar-camera/ios/Features/Props/PropModel.swift), by the names they go by.
 // A plain one, or one in a colour: a "dragon mug" is still drawn.
 export const MODELS = ['mug', 'knife', 'scissors', 'sword', 'crown'] as const;
 const MODEL_WORDS: Record<(typeof MODELS)[number], RegExp> = {
