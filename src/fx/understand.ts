@@ -13,23 +13,22 @@ const PLACES = [
   'left ear', 'right ear', 'neck', 'left shoulder', 'right shoulder', 'both shoulders', 'chest', 'stomach', 'left elbow', 'right elbow',
   'left wrist', 'right wrist', 'left hip', 'right hip', 'left knee', 'right knee', 'both knees', 'left foot', 'right foot', 'both feet',
 ];
-const COLORS = ['none', 'red', 'orange', 'yellow', 'gold', 'green', 'turquoise', 'blue', 'purple', 'pink', 'white'];
 const ACTIONS = [
   'nothing', 'give', 'move', 'take off', 'take everything off', 'throw', 'bigger', 'smaller', 'color', 'swap', 'wear avatar', 'next avatar',
   'flip camera', 'selfie camera', 'back camera', 'start recording', 'stop recording', 'never mind',
 ] as const;
 
 export const FORM = JSON.stringify([
-  { name: 'meant', about: 'What they want from the app in a few plain words, misheard words put right. "chat" if they are not asking the app for anything.' },
-  { name: 'action', about: 'What the app should do. "nothing" for chat.', choices: ACTIONS },
-  { name: 'thing', about: 'The object alone, 1 to 4 words, no place and no "a". "fire" for any fire. "it" if they don’t name one. "none" if there is none.' },
-  { name: 'place', about: 'The part of the body it goes on or comes off. "none" if they don’t say.', choices: PLACES },
-  { name: 'color', about: 'Only a color for fire. Otherwise "none".', choices: COLORS },
+  { name: 'saidTo', about: 'Who they are talking to: the app, or people around them.', choices: ['app', 'people'] },
+  { name: 'meant', about: 'What they want the app to do, in full, with misheard words put right.' },
+  { name: 'action', about: 'What the app should do.', choices: ACTIONS },
+  { name: 'thing', about: 'The object they want or mean, 1 to 4 words, without where it goes. "it" if they name none.' },
+  { name: 'place', about: 'The part of the body they say. "none" if they say none.', choices: PLACES },
 ]);
 
 export const INSTRUCTIONS = `You are the voice control of Anima, a selfie video app. It puts things on the person in the picture: fire, or any object they name. Speech recognition wrote down what they said. Fill in what they want the app to do.
 
-People also chat while filming. If they talk to a friend, tell a story, sing, or ask something the app can't do, the action is "nothing". Do not turn chat into a request.
+People also chat while filming. Then saidTo is "people" and the action is "nothing": a story, a compliment, small talk, asking a friend for something real ("hand me my keys"), things to buy or do later.
 
 Words are often heard wrong. When a word makes no sense, use the object that sounds like it. The app's name, Anima, is often written Neymar, animal or enema.
 
@@ -42,15 +41,21 @@ bigger, smaller: change its size
 color: change the color of the fire
 wear avatar: wear Plum (the furry avatar) or one of their paintings on the face
 
+If they want to look like someone, give the one thing that person wears: a chef's hat for a chef.
+Give fire only if they ask for fire, flames or something burning.
+
 Examples:
-"dude it would be so sick to have a viking helmet" -> give, viking helmet, none
-"give me a cowboy hut" -> give, cowboy hat, none
-"set my hair on fire" -> give, fire, head
-"that's huge, tone it down" -> smaller, it
-"other shoulder" with a parrot on the left shoulder -> move, it, right shoulder
-"I don't want this hat anymore" -> take off, hat
-"we had a fire drill at school" -> nothing
-"give me a break man" -> nothing`;
+"dude it would be so sick to have a viking helmet" -> app, give, viking helmet, none
+"give me a cowboy hut" -> app, give, cowboy hat, none
+"put a tire on my head" -> app, give, tiara, head
+"set my hair on fire" -> app, give, fire, head
+"that's huge, tone it down" -> app, smaller, it, none
+"not there, on my knee" -> app, move, it, right knee
+"I don't want this scarf anymore" -> app, take off, scarf, none
+"we had a fire drill at school" -> people, nothing
+"your shoes are fire" -> people, nothing
+"give me a break man" -> people, nothing
+"I have to get new glasses tomorrow" -> people, nothing`;
 
 // `names`: what can be asked for by name, props then paintings; `paintings`: the paintings' names.
 // `on`: what is on the person, the newest last ("fire on left shoulder").
@@ -71,7 +76,7 @@ export function promptFor(said: string, { names, paintings, on }: Scene) {
 }
 
 // Speaking to the app, by the words alone. Only this may start what costs money or stops a recording.
-const SPOKEN_TO = /\b(?:(?:can|could|would|will) you|(?:can|could|may) i (?:maybe |please |just |also )?(?:have|get|be|wear)|i (?:want|need|wanna)|i(?:'d| would) (?:like|love)|let me|let's|lemme|gimme|please|hook me up|make me|turn me|dress me|stick|slap|throw|pop|chuck|drop|toss|put|give|get rid|take|remove|lose|swap|switch|change|light|set)\b/i;
+const SPOKEN_TO = /\b(?:(?:can|could|would|will) you|(?:can|could|may) i (?:maybe |please |just |also )?(?:have|get|be|wear)|i (?:wanna|(?:want|need)(?! to (?!be |look|wear|hold|have |see |get )))|i(?:'d| would) (?:like|love)|let me|let's|lemme|gimme|get (?:all|this|that|it|these|everything)|please|hook me up|make me|turn me|dress me|stick|slap|throw|pop|chuck|drop|toss|put|give|get rid|take|remove|lose|swap|switch|change|light|set)\b/i;
 export const isSpokenTo = (text: string) => hasWake(text) || isAsking(text) || SPOKEN_TO.test(text.replace(/’/g, "'"));
 
 // Whether it is worth asking the model. Chat with nothing on is left alone.
@@ -97,13 +102,13 @@ export function unsure(commands: VoiceCommand[], said: string): 'list' | 'drop' 
   return shaky ? 'list' : undefined;
 }
 
-type Answer = { meant: string; action: string; thing: string; place: string; color: string };
+type Answer = { saidTo: string; meant: string; action: string; thing: string; place: string };
 
 function read(json: string): Answer | null {
   try {
     const a = JSON.parse(json) as Record<string, unknown>;
     const text = (key: string) => (typeof a[key] === 'string' ? (a[key] as string).toLowerCase().trim() : '');
-    return { meant: text('meant'), action: text('action'), thing: text('thing'), place: text('place'), color: text('color') };
+    return { saidTo: text('saidTo'), meant: text('meant'), action: text('action'), thing: text('thing'), place: text('place') };
   } catch {
     return null;
   }
@@ -113,23 +118,38 @@ const NO = /^(?:|none|nothing|no|n\/a|null|unknown|something|anything|chat)$/;
 const IT = /^(?:it|this|that|them|thing|this thing|that thing|one)$/;
 
 // The filled-in form as a phrase the list knows. null: nothing to do.
-export function phraseFor(answer: Answer, said: string, { names, paintings }: Scene): string | null {
-  const { action, color } = answer;
+// The model fills in every line, also with what was never said (fire, mostly, and a place): what
+// it says is only believed where the words bear it out.
+const SAYS_FIRE = /\b(?:fire\w*|flam\w+|burn\w*|blaz\w+|lit|light|heat|hot|torch|ignite|inferno)\b/i;
+const SAYS_PLACE = new RegExp(`\\b(?:${[...PLACES.flatMap((p) => p.split(' ')), 'hair', 'brow', 'lips?', 'ice', 'arms?', 'legs?', 'feet', 'belly', 'tummy', 'throat', 'back', 'skull', 'lap', 'palm', 'fingers?'].filter((w) => !/^(?:none|left|right|both)$/.test(w)).join('|')})s?\\b`, 'i');
+const COLOR = /\b(red|orange|yellow|gold|golden|green|turquoise|teal|blue|purple|violet|pink|white)\b/i;
+const OTHER = /\b(?:other|wrong|opposite)\b/i;
+
+export function phraseFor(answer: Answer, said: string, { names, paintings, on: worn }: Scene): string | null {
+  const { action } = answer;
   const theirs = /\b(?:his|her|him|their|them)\b/i.test(said) && !/\b(?:my|me|i)\b/i.test(said);
   const owner = theirs ? 'his' : 'my';
   const thing = answer.thing.replace(/[^a-z0-9' ]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:an?|the|my|some) /, '');
-  const none = NO.test(thing), it = IT.test(thing);
-  const fire = /\b(?:fire|fireball|flames?)$/.test(thing);
-  const place = NO.test(answer.place) ? '' : answer.place;
+  const none = NO.test(thing);
+  const saysFire = /\b(?:fire|fireball|flames?)$/.test(thing);
+  const fire = saysFire && SAYS_FIRE.test(said);
+  // Fire that was never mentioned: no thing was named.
+  const it = IT.test(thing) || (saysFire && !fire);
+  let place = NO.test(answer.place) || (action !== 'move' && !SAYS_PLACE.test(said)) ? '' : answer.place;
+  // "Wrong shoulder": the other one from where the last thing is.
+  const side = action === 'move' && OTHER.test(said) ? worn.at(-1)?.match(/ on (left|right) (.+)$/) : undefined;
+  if (side) place = `${side[1] === 'left' ? 'right' : 'left'} ${side[2]}`;
+  const color = said.match(COLOR)?.[1].toLowerCase();
   const part = /^both /.test(place) ? `both ${owner} ${place.slice(5)}` : `${owner} ${place}`;
   const on = place ? ` on ${part}` : '';
-  const tint = NO.test(color) ? '' : `${color} `;
+  const tint = color ? `${color} ` : '';
   const known = names.some((n) => n.toLowerCase() === thing);
   const named = fire ? `${tint}${place ? 'fire' : 'fireball'}` : known ? `the ${thing}` : /[^s]s$/.test(thing) ? thing : `${/^[aeiou]/.test(thing) ? 'an' : 'a'} ${thing}`;
   switch (action) {
     case 'give':
+      if (saysFire && !fire) return null;
       if (none || it) return place && it ? `move it to ${part}` : null;
-      if (/^(?:avatar|plum)$/.test(thing)) return 'give me an avatar';
+      if (/\b(?:avatar|plum)$/.test(thing)) return 'give me an avatar';
       return on ? `put ${named}${on}` : `give me ${fire ? `a ${named}` : named}`;
     case 'move':
       return place ? `move ${fire ? 'the fire' : known ? `the ${thing}` : 'it'} to ${part}` : null;
@@ -175,9 +195,13 @@ export function commandsFor(json: string, said: string, scene: Scene): Understoo
   if (!phrase) return null;
   const { commands } = findCommands(phrase, 0, true, scene.names, true, false, scene.paintings);
   const spokenTo = isSpokenTo(said);
+  if (answer.saidTo === 'people' && !hasWake(said)) return null;
   const made = commands.find((c) => c.kind === 'make');
   if (made && !spokenTo) return { commands: [], phrase, costs: made.name };
   const allowed = commands.filter((c) => {
+    // Remarks that only mention a thing or a place: "this song is fire", "my shoulder hurts".
+    if (!spokenTo && answer.action === 'give') return /\b(?:my|me)\b/i.test(said) && SAYS_PLACE.test(said);
+    if (!spokenTo && answer.action === 'move') return /\b(?:other|wrong|opposite|on|onto|to|lower|higher|up|down|over|here|there|instead)\b/i.test(said);
     if (c.kind === 'action' || c.kind === 'cut') return hasWake(said) || RECORDING.test(said);
     if (c.kind === 'clear' || c.kind === 'camera') return spokenTo;
     // "No prop by that name": the list got no further with it.

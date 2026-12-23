@@ -157,7 +157,9 @@ function closestProp(phrase: string, names: string[]) {
     const own = new Set(wordsOf(name).filter((w) => !FILL.has(w) || w === 'head'));
     // "handbag" fits "bag", "swords" fits "sword": one word inside the other counts.
     const fits = (w: string) => own.has(w) || [...own].some((o) => o.length >= 3 && w.length >= 3 && (w.includes(o) || o.includes(w)));
-    const score = said.filter((w) => fits(w) && (!BUILT_IN.has(w) || described)).length;
+    const shared = said.filter((w) => fits(w) && (!BUILT_IN.has(w) || described));
+    // "A red fireball" is not the red mug: a color alone picks a prop only when nothing else was said.
+    const score = shared.every((w) => FIRE_COLOR.test(w)) && said.includes('fire') ? 0 : shared.length;
     if (score > 0 && score >= bestScore) { best = name; bestScore = score; }
   });
   return best;

@@ -1,6 +1,6 @@
 {
- "instructions": "You are the voice control of Anima, a selfie video app. It puts things on the person in the picture: fire, or any object they name. Speech recognition wrote down what they said. Fill in what they want the app to do.\n\nPeople also chat while filming. If they talk to a friend, tell a story, sing, or ask something the app can't do, the action is \"nothing\". Do not turn chat into a request.\n\nWords are often heard wrong. When a word makes no sense, use the object that sounds like it. The app's name, Anima, is often written Neymar, animal or enema.\n\nActions:\ngive: put a thing on them or in their hand, new or one they have\nmove: put what is already on them somewhere else\ntake off: remove a thing or whatever is on a place\nswap: a different thing instead of the one on now\nbigger, smaller: change its size\ncolor: change the color of the fire\nwear avatar: wear Plum (the furry avatar) or one of their paintings on the face\n\nExamples:\n\"dude it would be so sick to have a viking helmet\" -> give, viking helmet, none\n\"give me a cowboy hut\" -> give, cowboy hat, none\n\"set my hair on fire\" -> give, fire, head\n\"that's huge, tone it down\" -> smaller, it\n\"other shoulder\" with a parrot on the left shoulder -> move, it, right shoulder\n\"I don't want this hat anymore\" -> take off, hat\n\"we had a fire drill at school\" -> nothing\n\"give me a break man\" -> nothing",
- "form": "[{\"name\":\"meant\",\"about\":\"What they want from the app in a few plain words, misheard words put right. \\\"chat\\\" if they are not asking the app for anything.\"},{\"name\":\"action\",\"about\":\"What the app should do. \\\"nothing\\\" for chat.\",\"choices\":[\"nothing\",\"give\",\"move\",\"take off\",\"take everything off\",\"throw\",\"bigger\",\"smaller\",\"color\",\"swap\",\"wear avatar\",\"next avatar\",\"flip camera\",\"selfie camera\",\"back camera\",\"start recording\",\"stop recording\",\"never mind\"]},{\"name\":\"thing\",\"about\":\"The object alone, 1 to 4 words, no place and no \\\"a\\\". \\\"fire\\\" for any fire. \\\"it\\\" if they don’t name one. \\\"none\\\" if there is none.\"},{\"name\":\"place\",\"about\":\"The part of the body it goes on or comes off. \\\"none\\\" if they don’t say.\",\"choices\":[\"none\",\"hand\",\"left hand\",\"right hand\",\"both hands\",\"head\",\"face\",\"forehead\",\"eyes\",\"nose\",\"mouth\",\"chin\",\"left cheek\",\"right cheek\",\"left ear\",\"right ear\",\"neck\",\"left shoulder\",\"right shoulder\",\"both shoulders\",\"chest\",\"stomach\",\"left elbow\",\"right elbow\",\"left wrist\",\"right wrist\",\"left hip\",\"right hip\",\"left knee\",\"right knee\",\"both knees\",\"left foot\",\"right foot\",\"both feet\"]},{\"name\":\"color\",\"about\":\"Only a color for fire. Otherwise \\\"none\\\".\",\"choices\":[\"none\",\"red\",\"orange\",\"yellow\",\"gold\",\"green\",\"turquoise\",\"blue\",\"purple\",\"pink\",\"white\"]}]",
+ "instructions": "You are the voice control of Anima, a selfie video app. It puts things on the person in the picture: fire, or any object they name. Speech recognition wrote down what they said. Fill in what they want the app to do.\n\nPeople also chat while filming. Then saidTo is \"people\" and the action is \"nothing\": a story, a compliment, small talk, asking a friend for something real (\"hand me my keys\"), things to buy or do later.\n\nWords are often heard wrong. When a word makes no sense, use the object that sounds like it. The app's name, Anima, is often written Neymar, animal or enema.\n\nActions:\ngive: put a thing on them or in their hand, new or one they have\nmove: put what is already on them somewhere else\ntake off: remove a thing or whatever is on a place\nswap: a different thing instead of the one on now\nbigger, smaller: change its size\ncolor: change the color of the fire\nwear avatar: wear Plum (the furry avatar) or one of their paintings on the face\n\nIf they want to look like someone, give the one thing that person wears: a chef's hat for a chef.\nGive fire only if they ask for fire, flames or something burning.\n\nExamples:\n\"dude it would be so sick to have a viking helmet\" -> app, give, viking helmet, none\n\"give me a cowboy hut\" -> app, give, cowboy hat, none\n\"put a tire on my head\" -> app, give, tiara, head\n\"set my hair on fire\" -> app, give, fire, head\n\"that's huge, tone it down\" -> app, smaller, it, none\n\"not there, on my knee\" -> app, move, it, right knee\n\"I don't want this scarf anymore\" -> app, take off, scarf, none\n\"we had a fire drill at school\" -> people, nothing\n\"your shoes are fire\" -> people, nothing\n\"give me a break man\" -> people, nothing\n\"I have to get new glasses tomorrow\" -> people, nothing",
+ "form": "[{\"name\":\"saidTo\",\"about\":\"Who they are talking to: the app, or people around them.\",\"choices\":[\"app\",\"people\"]},{\"name\":\"meant\",\"about\":\"What they want the app to do, in full, with misheard words put right.\"},{\"name\":\"action\",\"about\":\"What the app should do.\",\"choices\":[\"nothing\",\"give\",\"move\",\"take off\",\"take everything off\",\"throw\",\"bigger\",\"smaller\",\"color\",\"swap\",\"wear avatar\",\"next avatar\",\"flip camera\",\"selfie camera\",\"back camera\",\"start recording\",\"stop recording\",\"never mind\"]},{\"name\":\"thing\",\"about\":\"The object they want or mean, 1 to 4 words, without where it goes. \\\"it\\\" if they name none.\"},{\"name\":\"place\",\"about\":\"The part of the body they say. \\\"none\\\" if they say none.\",\"choices\":[\"none\",\"hand\",\"left hand\",\"right hand\",\"both hands\",\"head\",\"face\",\"forehead\",\"eyes\",\"nose\",\"mouth\",\"chin\",\"left cheek\",\"right cheek\",\"left ear\",\"right ear\",\"neck\",\"left shoulder\",\"right shoulder\",\"both shoulders\",\"chest\",\"stomach\",\"left elbow\",\"right elbow\",\"left wrist\",\"right wrist\",\"left hip\",\"right hip\",\"left knee\",\"right knee\",\"both knees\",\"left foot\",\"right foot\",\"both feet\"]}]",
  "questions": [
   {
    "i": 0,
@@ -135,20 +135,12 @@
    "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: nothing.\nThey said: \"let me tell you about my weekend\""
   },
   {
-   "i": 46,
-   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: nothing.\nThey said: \"I want to go home honestly\""
-  },
-  {
    "i": 47,
    "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: nothing.\nThey said: \"put your phone away dude\""
   },
   {
    "i": 48,
    "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: nothing.\nThey said: \"this song is fire\""
-  },
-  {
-   "i": 50,
-   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: nothing.\nThey said: \"I need to buy a new hat for the wedding\""
   },
   {
    "i": 51,
@@ -189,6 +181,118 @@
   {
    "i": 61,
    "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: nothing.\nThey said: \"you are on fire tonight\""
+  },
+  {
+   "i": 63,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: nothing.\nThey said: \"I wanna look like a detective\""
+  },
+  {
+   "i": 64,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: nothing.\nThey said: \"can you give me something to drink tea from\""
+  },
+  {
+   "i": 65,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: nothing.\nThey said: \"pop a top hat on my head\""
+  },
+  {
+   "i": 66,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: nothing.\nThey said: \"hey Anima could you make my hand burn\""
+  },
+  {
+   "i": 67,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: nothing.\nThey said: \"I want a teddy bare\""
+  },
+  {
+   "i": 68,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: nothing.\nThey said: \"give me an umbrella hella big\""
+  },
+  {
+   "i": 69,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: nothing.\nThey said: \"put some son glasses on me\""
+  },
+  {
+   "i": 70,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: nothing.\nThey said: \"Neymar put a parent on my shoulder\""
+  },
+  {
+   "i": 72,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: nothing.\nThey said: \"stick butterfly wings on my back\""
+  },
+  {
+   "i": 73,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: nothing.\nThey said: \"let me be the furry one again\""
+  },
+  {
+   "i": 74,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: nothing.\nThey said: \"I would love to wear my own painting\""
+  },
+  {
+   "i": 76,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: parrot on left shoulder.\nThey said: \"too small I can barely see it\""
+  },
+  {
+   "i": 77,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: fire on right hand.\nThey said: \"not that hand the left one\""
+  },
+  {
+   "i": 78,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: cowboy hat on head.\nThey said: \"I would rather have a crown\""
+  },
+  {
+   "i": 79,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: fireball in the hand.\nThey said: \"can the fire be green instead\""
+  },
+  {
+   "i": 80,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: fire on head, parrot on left shoulder.\nThey said: \"lose the parrot\""
+  },
+  {
+   "i": 81,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: red mug in the hand.\nThey said: \"ok I am done with this thing\""
+  },
+  {
+   "i": 82,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: fire on head.\nThey said: \"oh that is way too much make it tiny\""
+  },
+  {
+   "i": 83,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: fire on head, crown on head.\nThey said: \"clean me up take it all away\""
+  },
+  {
+   "i": 87,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: nothing.\nThey said: \"give him a call when you can\""
+  },
+  {
+   "i": 88,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: nothing.\nThey said: \"put the kettle on would you\""
+  },
+  {
+   "i": 89,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: nothing.\nThey said: \"let me think about it for a bit\""
+  },
+  {
+   "i": 90,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: fireball in the hand.\nThey said: \"my hands are so cold right now\""
+  },
+  {
+   "i": 91,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: nothing.\nThey said: \"that party was fire last night\""
+  },
+  {
+   "i": 93,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: nothing.\nThey said: \"I want pizza tonight what about you\""
+  },
+  {
+   "i": 94,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: crown on head.\nThey said: \"he threw it right at my head\""
+  },
+  {
+   "i": 96,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: parrot on left shoulder.\nThey said: \"take a look at this view\""
+  },
+  {
+   "i": 97,
+   "prompt": "Objects they have: red mug, pirate sword.\nPaintings they have: starry night.\nOn them now: nothing.\nThey said: \"can you grab my jacket from the car\""
   }
  ]
 }

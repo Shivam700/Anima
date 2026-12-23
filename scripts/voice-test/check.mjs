@@ -27,6 +27,7 @@ const answers = new Map(
     : [],
 );
 let right = 0, before = 0;
+const fresh = { right: 0, all: 0 };
 for (const r of rows) {
   const got = answers.get(r.i);
   const result = got ? commandsFor(got.answer, r.said, r.scene) : null;
@@ -35,6 +36,8 @@ for (const r of rows) {
   const ok = (json) => (r.want ? r.want.test(json) : json === '[]');
   if (ok(JSON.stringify(r.byList))) before++;
   if (ok(commands)) right++;
+  if (r.fresh) fresh.all++;
+  if (r.fresh && ok(commands)) fresh.right++;
   if (answersFile || (r.byList.length && !r.asks)) {
     if (!ok(commands)) console.log(`✗ "${r.said}" ${got?.answer ?? (r.asks ? 'no answer' : 'not asked')} → ${commands}`);
   } else if (!r.asks && r.want) console.log(`✗ "${r.said}" never asked`);
@@ -42,3 +45,4 @@ for (const r of rows) {
 const times = [...answers.values()].map((a) => a.ms).sort((a, b) => a - b);
 console.log(`the list alone: ${before} of ${rows.length}`);
 if (answersFile) console.log(`with the model: ${right} of ${rows.length}; ${times[times.length >> 1]} ms in the middle, ${times.at(-1)} at most`);
+if (answersFile) console.log(`of the fresh ones: ${fresh.right} of ${fresh.all}`);

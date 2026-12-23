@@ -3,7 +3,9 @@ import type { Scene } from '../../src/fx/understand';
 // Things said to the camera, and what should come of each: a pattern the commands (as JSON) must match,
 // or null for nothing at all. The voice-commands.ts list answers what it can, the phone's model the rest.
 // Kept apart from the examples in the model's instructions, or the test would prove nothing.
-type Case = { said: string; want: RegExp | null; on?: string[] };
+// `fresh`: written after the instructions were last changed, so it shows how they do on what they were
+// not written for.
+type Case = { said: string; want: RegExp | null; on?: string[]; fresh?: boolean };
 
 export const SCENE: Omit<Scene, 'on'> = { names: ['red mug', 'pirate sword', 'starry night'], paintings: ['starry night'] };
 
@@ -76,3 +78,43 @@ export const CASES: Case[] = [
   { said: 'will you marry me', want: null },
   { said: 'you are on fire tonight', want: null },
 ];
+
+const FRESH: Case[] = [
+  { said: 'it would be cool if I had a samurai sword', want: /sword/ },
+  { said: 'I wanna look like a detective', want: /make/ },
+  { said: 'can you give me something to drink tea from', want: /mug|cup/ },
+  { said: 'pop a top hat on my head', want: /make.*top ?hat/ },
+  { said: 'hey Anima could you make my hand burn', want: /[hH]and.*fire|fireball/ },
+  { said: 'I want a teddy bare', want: /teddy bear/ },
+  { said: 'give me an umbrella hella big', want: /make.*umbrella/ },
+  { said: 'put some son glasses on me', want: /make.*glasses/ },
+  { said: 'Neymar put a parent on my shoulder', want: /make.*parrot.*houlder/ },
+  { said: 'I need my give me a dragon', want: /make.*dragon/ },
+  { said: 'stick butterfly wings on my back', want: /make|unknown/ },
+  { said: 'let me be the furry one again', want: /plum/ },
+  { said: 'I would love to wear my own painting', want: /avatar.*painting/ },
+  { said: 'show me a different avatar please', want: /avatar.*step/ },
+  { said: 'too small I can barely see it', on: ['parrot on left shoulder'], want: /"by":1\.4/ },
+  { said: 'not that hand the left one', on: ['fire on right hand'], want: /move.*leftHand/ },
+  { said: 'I would rather have a crown', on: ['cowboy hat on head'], want: /crown/ },
+  { said: 'can the fire be green instead', on: ['fireball in the hand'], want: /color.*green/ },
+  { said: 'lose the parrot', on: ['fire on head', 'parrot on left shoulder'], want: /unpin|off/ },
+  { said: 'ok I am done with this thing', on: ['red mug in the hand'], want: /unpin|off|clear/ },
+  { said: 'oh that is way too much make it tiny', on: ['fire on head'], want: /"by":0\.7/ },
+  { said: 'clean me up take it all away', on: ['fire on head', 'crown on head'], want: /clear/ },
+  { said: 'turn the camera around please', want: /camera/ },
+  { said: 'did you see the game last night', want: null },
+  { said: 'I need to call my sister back', want: null },
+  { said: 'give him a call when you can', want: null },
+  { said: 'put the kettle on would you', want: null },
+  { said: 'let me think about it for a bit', want: null },
+  { said: 'my hands are so cold right now', on: ['fireball in the hand'], want: null },
+  { said: 'that party was fire last night', want: null },
+  { said: 'make sure you lock the door', want: null },
+  { said: 'I want pizza tonight what about you', want: null },
+  { said: 'he threw it right at my head', on: ['crown on head'], want: null },
+  { said: 'she got a new crown at the dentist', want: null },
+  { said: 'take a look at this view', on: ['parrot on left shoulder'], want: null },
+  { said: 'can you grab my jacket from the car', want: null },
+];
+CASES.push(...FRESH.map((c) => ({ ...c, fresh: true })));

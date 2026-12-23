@@ -41,7 +41,7 @@ func understand(_ path: String) async throws {
 func hear(_ clips: [String], hints: [String]) async throws {
   let locale = Locale(identifier: "en-US")
   for clip in clips {
-    let transcriber = DictationTranscriber(locale: locale, preset: .phrase)
+    let transcriber = DictationTranscriber(locale: locale, preset: .longDictation)
     // Nothing is downloaded to the Mac without its owner knowing.
     guard try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) == nil else {
       print("Apple's English speech model is not on this Mac")
