@@ -24,14 +24,17 @@ export async function POST(request: Request) {
     );
   }
 
-  const body = (await request.json().catch(() => null)) as { prompt?: unknown; kind?: unknown; reference?: unknown; name?: unknown; check?: unknown };
+  const body = (await request.json().catch(() => null)) as { prompt?: unknown; kind?: unknown; reference?: unknown; name?: unknown; check?: unknown; where?: unknown };
   const prompt = typeof body?.prompt === 'string' ? body.prompt.trim().slice(0, 600) : '';
   const kind = body?.kind as Kind;
   if (!prompt || !(kind in FRAMING)) {
     return Response.json({ error: 'Describe what to make first.' }, { status: 400 });
   }
 
-  if (body?.check === true) return Response.json({ meant: await meantBy(falKey, prompt.slice(0, 80)) });
+  if (body?.check === true) {
+    const where = typeof body.where === 'string' ? body.where.trim().slice(0, 60) : '';
+    return Response.json({ meant: await meantBy(falKey, prompt.slice(0, 80), where) });
+  }
 
   const framing = FRAMING[kind];
   // A short name for the made thing ("red fireball"), so it can be asked for by voice. Worked out
@@ -83,7 +86,7 @@ export async function POST(request: Request) {
 
 // What someone most likely asked for, when speech recognition may have written it down wrong. The words
 // as they are when the LLM can't be reached; null when no thing fits them.
-async function meantBy(key: string | undefined, heard: string): Promise<string | null> {
+async function meantBy(key: string | undefined, heard: string, where: string): Promise<string | null> {
   if (!key) return heard;
   const answer = await callFal(key, 'fal-ai/any-llm', {
     system_prompt:
@@ -91,8 +94,8 @@ async function meantBy(key: string | undefined, heard: string): Promise<string |
       'are given. Reply with the thing they asked for: 1 to 5 lowercase words, no article. If the words already name ' +
       'something that can be drawn, real or made up, reply with them unchanged ("purple dragon", "fire truck"). If they ' +
       'don\'t, a word was probably heard wrong: reply with the ordinary object that sounds closest ("coffee mark" is ' +
-      '"coffee mug", "cowboy hut" is "cowboy hat"). If nothing fits, reply "none". No punctuation, nothing else.',
-    prompt: heard,
+      '"coffee mug", "cowboy hut" is "cowboy hat"; wanted on the head, "crowd" is "crown"). If nothing fits, reply "none". No punctuation, nothing else.',
+    prompt: where ? `${heard} (wanted on the ${where})` : heard,
   }).catch(() => null);
   const output = answer?.ok && typeof answer.result?.output === 'string' ? answer.result.output : '';
   const thing = output.toLowerCase().replace(/[^a-z0-9' ]/g, ' ').replace(/\s+/g, ' ').trim();

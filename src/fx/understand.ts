@@ -76,7 +76,7 @@ export function promptFor(said: string, { names, paintings, on }: Scene) {
 }
 
 // Speaking to the app, by the words alone. Only this may start what costs money or stops a recording.
-const SPOKEN_TO = /\b(?:(?:can|could|would|will) you|(?:can|could|may) i (?:maybe |please |just |also )?(?:have|get|be|wear)|i (?:wanna|(?:want|need)(?! to (?!be |look|wear|hold|have |see |get )))|i(?:'d| would) (?:like|love)|let me|let's|lemme|gimme|get (?:all|this|that|it|these|everything)|please|hook me up|make me|turn me|dress me|stick|slap|throw|pop|chuck|drop|toss|put|give|get rid|take|remove|lose|swap|switch|change|light|set)\b/i;
+const SPOKEN_TO = /\b(?:(?:can|could|would|will) you|(?:can|could|may) i (?:maybe |please |just |also )?(?:have|get|be|wear)|i (?:wanna|(?:want|need)(?! to (?!be |look|wear|hold|have |see |get )))|i(?:'d| would) (?:like|love|rather)|let me|let's|lemme|gimme|get (?:all|this|that|it|these|everything)|please|hook me up|make me|turn me|dress me|stick|slap|throw|pop|chuck|drop|toss|put|give|get rid|take|remove|lose|swap|switch|change|light|set)\b/i;
 export const isSpokenTo = (text: string) => hasWake(text) || isAsking(text) || SPOKEN_TO.test(text.replace(/’/g, "'"));
 
 // Whether it is worth asking the model. Chat with nothing on is left alone.
@@ -125,8 +125,34 @@ const SAYS_PLACE = new RegExp(`\\b(?:${[...PLACES.flatMap((p) => p.split(' ')), 
 const COLOR = /\b(red|orange|yellow|gold|golden|green|turquoise|teal|blue|purple|violet|pink|white)\b/i;
 const OTHER = /\b(?:other|wrong|opposite)\b/i;
 
+const REMOVES = /\b(?:off|away|out|remove|without|rid|lose|done|sick|tired|hate|enough|drop|gone|stop|clear|clean|ditch|(?:don't|do not|no longer) (?:want|need|like)|not? (?:more|longer))\b/i;
+const EVERYTHING = /\b(?:everything|all)\b/i;
+const SOMEONE = /\b(?:avatars?|plum\w*|furry|fluffy|creature|character|monster|painting|portrait|art\w*|drawing|face|mask|one|picture)\b/i;
+
+// The action, put right where the words settle it.
+function actionFor(answer: Answer, said: string, worn: string[]): string {
+  const { action, thing } = answer;
+  if (/^(?:bigger|smaller)$/.test(action)) {
+    if (/\btoo (?:big|large|huge|much)\b/i.test(said)) return 'smaller';
+    if (/\btoo (?:small|tiny|little)\b/i.test(said)) return 'bigger';
+    if (/\b(?:bigger|larger|huge|giant)\b/i.test(said)) return 'bigger';
+    if (/\b(?:smaller|tinier|shrink)\b/i.test(said)) return 'smaller';
+  }
+  if (action === 'swap' && !worn.length) return 'give';
+  if (action === 'move' && /\b(?:fly|flies|flying)\b/i.test(said) && worn.some((w) => /^fire/.test(w))) return 'throw';
+  if (action === 'take off') {
+    if (OTHER.test(said) && !REMOVES.test(said)) return 'move';
+    // "My shoulder hurts", or nothing is on to come off.
+    if (!worn.length || !REMOVES.test(said)) return 'nothing';
+    if (EVERYTHING.test(said) || thing.includes(',')) return 'take everything off';
+  }
+  // Nobody asked to be Plum: "make me look like a detective".
+  if (action === 'wear avatar' && !SOMEONE.test(said)) return 'nothing';
+  return action;
+}
+
 export function phraseFor(answer: Answer, said: string, { names, paintings, on: worn }: Scene): string | null {
-  const { action } = answer;
+  const action = actionFor(answer, said, worn);
   const theirs = /\b(?:his|her|him|their|them)\b/i.test(said) && !/\b(?:my|me|i)\b/i.test(said);
   const owner = theirs ? 'his' : 'my';
   const thing = answer.thing.replace(/[^a-z0-9' ]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:an?|the|my|some) /, '');
@@ -147,6 +173,8 @@ export function phraseFor(answer: Answer, said: string, { names, paintings, on: 
   const named = fire ? `${tint}${place ? 'fire' : 'fireball'}` : known ? `the ${thing}` : /[^s]s$/.test(thing) ? thing : `${/^[aeiou]/.test(thing) ? 'an' : 'a'} ${thing}`;
   switch (action) {
     case 'give':
+      // The app's own name, heard wrong once more.
+      if (hasWake(thing)) return null;
       if (saysFire && !fire) return null;
       if (none || it) return place && it ? `move it to ${part}` : null;
       if (/\b(?:avatar|plum)$/.test(thing)) return 'give me an avatar';
@@ -159,7 +187,7 @@ export function phraseFor(answer: Answer, said: string, { names, paintings, on: 
       // Something it has no name for ("this hat") is what is on there, or the last thing put on.
       return `take ${fire ? 'the fire' : known ? `the ${thing}` : 'it'} off${place ? ` ${part}` : ''}`;
     case 'swap':
-      return none || it ? null : `swap it for ${fire ? `${tint}fire` : named}`;
+      return none || it ? null : `swap it for ${fire ? `${tint}fire` : /^(?:an?|the) /.test(named) ? named : `some ${named}`}`;
     case 'bigger':
     case 'smaller':
       return `make ${fire ? 'the fire' : known ? `the ${thing}` : 'it'}${on} ${action}`;
@@ -197,11 +225,13 @@ export function commandsFor(json: string, said: string, scene: Scene): Understoo
   const spokenTo = isSpokenTo(said);
   if (answer.saidTo === 'people' && !hasWake(said)) return null;
   const made = commands.find((c) => c.kind === 'make');
+  // "Pass me the salt", "grab my jacket": a real thing in the room. One that isn't there yet is "a" thing.
+  if (made && !hasWake(said) && new RegExp(`\\b(?:the|your|his|her|their|our|my) (?:\\w+ )?${made.name.split(' ').at(-1)}\\b`, 'i').test(said)) return null;
   if (made && !spokenTo) return { commands: [], phrase, costs: made.name };
   const allowed = commands.filter((c) => {
     // Remarks that only mention a thing or a place: "this song is fire", "my shoulder hurts".
-    if (!spokenTo && answer.action === 'give') return /\b(?:my|me)\b/i.test(said) && SAYS_PLACE.test(said);
-    if (!spokenTo && answer.action === 'move') return /\b(?:other|wrong|opposite|on|onto|to|lower|higher|up|down|over|here|there|instead)\b/i.test(said);
+    if (!spokenTo && answer.action === 'give' && c.kind !== 'move') return /\b(?:my|me)\b/i.test(said) && SAYS_PLACE.test(said);
+    if (!spokenTo && c.kind === 'move') return /\b(?:not|other|wrong|opposite|on|onto|to|lower|higher|up|down|over|here|there|instead)\b/i.test(said);
     if (c.kind === 'action' || c.kind === 'cut') return hasWake(said) || RECORDING.test(said);
     if (c.kind === 'clear' || c.kind === 'camera') return spokenTo;
     // "No prop by that name": the list got no further with it.
@@ -210,10 +240,22 @@ export function commandsFor(json: string, said: string, scene: Scene): Understoo
   return allowed.length ? { commands: allowed, phrase } : null;
 }
 
+// "My head should be on fire", "make my hand burn": the model refuses these as dangerous.
+const ALIGHT = /\bmy ((?:(?:left|right) )?[a-z]+)\b.*\b(?:on fire|burn|burning|in flames|catch fire)\b/i;
+export function setAlight(said: string, scene: Scene): Understood | null {
+  const part = /\b(?:make|let|want|should|could|can you|need)\b/i.test(said) ? said.match(ALIGHT)?.[1] : undefined;
+  if (!part || !SAYS_PLACE.test(part)) return null;
+  const phrase = `put fire on my ${part.toLowerCase()}`;
+  const { commands } = findCommands(phrase, 0, true, scene.names, true, false, scene.paintings);
+  return commands.length ? { commands, phrase } : null;
+}
+
 const GIVE_UP_MS = 5000;
 
 // Asks the model. null: nothing was wanted, or it had no answer in time.
 export async function understand(said: string, scene: Scene): Promise<Understood | null> {
+  const alight = setAlight(lastWords(said), scene);
+  if (alight) return alight;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<null>((done) => {
     timer = setTimeout(() => done(null), GIVE_UP_MS);

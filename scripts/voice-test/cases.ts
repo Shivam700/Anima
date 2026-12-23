@@ -79,7 +79,7 @@ export const CASES: Case[] = [
   { said: 'you are on fire tonight', want: null },
 ];
 
-const FRESH: Case[] = [
+CASES.push(
   { said: 'it would be cool if I had a samurai sword', want: /sword/ },
   { said: 'I wanna look like a detective', want: /make/ },
   { said: 'can you give me something to drink tea from', want: /mug|cup/ },
@@ -116,5 +116,38 @@ const FRESH: Case[] = [
   { said: 'she got a new crown at the dentist', want: null },
   { said: 'take a look at this view', on: ['parrot on left shoulder'], want: null },
   { said: 'can you grab my jacket from the car', want: null },
+);
+
+const FRESH: Case[] = [
+  { said: 'yo can I get a chainsaw in my hand', want: /make.*chainsaw/ },
+  { said: 'I want a halo above my head', want: /make.*halo/ },
+  { said: 'toss a scarf around my neck', want: /make.*scarf.*neck/ },
+  { said: 'would you put a bow tie on me please', want: /make.*bow ?tie/ },
+  { said: 'I feel like holding a magic wand', want: /make.*wand/ },
+  { said: 'let me get a microphone', want: /make.*microphone/ },
+  { said: 'hit me with some fire on both hands', want: /leftHand.*rightHand.*fire/ },
+  { said: 'I want blue flames on my head', want: /head.*fire.*blue/ },
+  { said: 'can I have my sword on my shoulder', want: /houlder.*pirate sword/ },
+  { said: 'go back to the furry avatar', want: /plum/ },
+  { said: 'I want to be starry night', want: /avatar.*painting":0/ },
+  { said: 'animal I want a cat on my shoulder', want: /make.*cat.*houlder/ },
+  { said: 'that hat needs to be larger', on: ['cowboy hat on head'], want: /"by":1\.4/ },
+  { said: 'make that thing smaller it covers my face', on: ['dragon on right shoulder'], want: /"by":0\.7/ },
+  { said: 'I meant my left knee', on: ['fire on right knee'], want: /leftKnee/ },
+  { said: 'I do not want the crown anymore', on: ['crown on head'], want: /unpin|off/ },
+  { said: 'please stop the fire', on: ['fire on head'], want: /unpin|off|clear/ },
+  { said: 'trade it for a baseball bat', on: ['red mug in the hand'], want: /make.*bat/ },
+  { said: 'I want everything gone', on: ['crown on head', 'red mug in the hand'], want: /clear/ },
+  { said: 'use the front camera now', want: /camera.*front/ },
+  { said: 'we should totally go to the beach', want: null },
+  { said: 'can you turn the music down', want: null },
+  { said: 'put it on my tab', want: null },
+  { said: 'I like your hat where did you get it', want: null },
+  { said: 'give me your number', want: null },
+  { said: 'my head is killing me', on: ['crown on head'], want: null },
+  { said: 'I left my keys on the table', want: null },
+  { said: 'let us take a picture together', want: null },
+  { said: 'he always wears a crown on stage', on: ['crown on head'], want: null },
+  { said: 'the food was so good last time', on: ['fire on head'], want: null },
 ];
 CASES.push(...FRESH.map((c) => ({ ...c, fresh: true })));

@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 
-import { commandsFor, FORM, INSTRUCTIONS, promptFor, unsure, worthAsking } from '../../src/fx/understand';
+import { commandsFor, FORM, INSTRUCTIONS, promptFor, setAlight, unsure, worthAsking } from '../../src/fx/understand';
 import { findCommands } from '../../src/fx/voice-commands';
 import { CASES, SCENE } from './cases';
 
@@ -30,7 +30,7 @@ let right = 0, before = 0;
 const fresh = { right: 0, all: 0 };
 for (const r of rows) {
   const got = answers.get(r.i);
-  const result = got ? commandsFor(got.answer, r.said, r.scene) : null;
+  const result = r.asks && setAlight(r.said, r.scene) ? setAlight(r.said, r.scene) : got ? commandsFor(got.answer, r.said, r.scene) : null;
   const instead = r.doubt === 'drop' ? [] : r.byList;
   const commands = JSON.stringify(r.asks ? (result?.commands ?? instead) : instead);
   const ok = (json) => (r.want ? r.want.test(json) : json === '[]');

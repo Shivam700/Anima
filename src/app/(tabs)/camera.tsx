@@ -667,7 +667,7 @@ export default function CameraScreen() {
     setMaking((list) => [...list, { name, step: known ? 'drawing' : 'checking' }]);
     try {
       if (!known) {
-        const meant = await meantBy(name);
+        const meant = await meantBy(name, command.onFace ? 'face' : command.places?.map(placeLabel).join(' and '));
         const job = jobs.current.get(name);
         if (!job || job.dropped || !meant) {
           jobs.current.delete(name);
