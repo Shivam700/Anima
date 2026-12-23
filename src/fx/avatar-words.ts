@@ -1,10 +1,13 @@
 // The avatars worn on the face: Plum, then the person's own paintings (uploaded whole on the
 // Collection tab). What asks for one, out loud: "give me my painting as a face mask", "starry night
-// face mask", "turn me into the Mona Lisa", "next avatar", "avatar number 2", "take off my painting".
+// face mask", "turn me into the Mona Lisa", "next avatar", "avatar number 2", "take off my painting". And any
+// character described: "give me a fox avatar", "turn me into a blue dragon".
+
+import { knownCharacter } from './characters';
 
 // `painting`: its place among the paintings, from 0; -1: a painting, but there is none yet.
-// `step`: the next avatar or the one before.
-export type AvatarCommand = { kind: 'avatar'; painting?: number; plum?: boolean; step?: 1 | -1; off?: boolean };
+// `step`: the next avatar or the one before. `character`: the one described, in the words said (characters.ts).
+export type AvatarCommand = { kind: 'avatar'; painting?: number; plum?: boolean; step?: 1 | -1; off?: boolean; character?: string };
 
 const PAINTING = 'painting|portrait|artwork|art|drawing';
 const NUMBERS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
@@ -22,6 +25,41 @@ const OFF = /\b(?:remove|take off|turn off|hide|get rid of|no more)\b|\btake\b.*
 const plain = (t: string) => t.toLowerCase().replace(/[.,!?“”"]/g, ' ').replace(/’/g, "'").replace(/\s+/g, ' ').trim();
 
 export function avatarIn(phrase: string, paintings: string[], props: string[] = []): AvatarCommand | undefined {
+  return ownIn(phrase, paintings, props) ?? describedIn(phrase);
+}
+
+// Said before what the avatar should be.
+const LEAD = /^(?:(?:no|yes|yeah|ok|okay|please|now|and|then|but|so|actually|hey|anima|instead|wait)\s+)*(?:(?:can|could|may|will|would) (?:you|i|we)\s+)?(?:please\s+)?/;
+const WANTS = /^(?:give|get|bring|show|find|make|put|try|wear|use|switch|change|turn|swap|add|have|do|want|i want|i'd like|i would like|i need|let me have|let me try|let's try|let's do)(?: (?:me|us|on|to|into|in|with|my|the|avatar|for|it|this|that))*\s+/;
+const BECOMES = /^(?:(?:turn|change|transform|make) me (?:in ?to|look like)|(?:i want to|i wanna|i'd like to|i would like to|let me|i) (?:be|become|look like)|be|become|(?:make|turn|change|switch|swap) (?:my |the |this )?avatar (?:in ?to|to|for|with|look like)|(?:make|give) me an avatar (?:of|like|that looks like|that's|that is)|(?:an )?avatar (?:of|like))\s+/;
+// No character's name has these in it: a sentence about something else.
+const TALK = /\b(?:i|i'm|me|my|mine|you|your|he|she|we|they|them|it|its|it's|that|that's|this|these|is|are|was|were|on|onto|off|in|into|to|if|so|because|but|what|when|where|how|who|why|not|don't|avatars?|remove|take|hide|stop|size|bigger|smaller|camera|props?|and)\b/;
+// Words that say no more than "an avatar": Plum. The gold character is asked for by its own words.
+const NO_ONE = /^(?:(?:new|another|different|other|next|previous|nice|good|cool|real|actual|cute|proper|first|second|furry|fluffy|3 ?d|one|some|any|same|normal|own|face|head|body|full|plums?|plumb|plump|plume|fire|flame|gold|golden|midianga|character|creature|picture|image|painting|portrait|artwork|art|drawing|number|\d+)\s*)+$/;
+const THINGS_AFTER = /^(?:an?|the|some|another)(?:\s+|$)/;
+
+function describedIn(phrase: string): AvatarCommand | undefined {
+  let p = plain(phrase).replace(/^(?:hey )?anima /, '').replace(LEAD, '').replace(/\s+(?:please|now|instead|again|for me|and|then)$/, '');
+  const becomes = p.match(BECOMES);
+  let said: string | undefined;
+  if (becomes) said = p.slice(becomes[0].length).replace(/\s+avatar$/, '');
+  else {
+    // "...a fox avatar", "a fox head avatar", "fox avatar on my face".
+    const named = p.match(/^(.*?)\s+avatars?(?: (?:on|for) (?:me|my face|my head|the face))?$/);
+    if (!named) return undefined;
+    p = named[1];
+    // "A mug and a fox avatar": the last thing said.
+    said = p.replace(WANTS, '').replace(/^.* and (?=an? )/, '');
+  }
+  const who = said.replace(THINGS_AFTER, '').replace(/\s+(?:face|head|character|mask)$/, '').trim();
+  if (!who || !/[a-z]{2}/.test(who) || who.split(' ').length > 6 || TALK.test(who) || NO_ONE.test(who)) return undefined;
+  // "Be quiet", "make me look like a mess": only with "a", unless it is one the app knows.
+  if (becomes && !THINGS_AFTER.test(said) && !/\bavatar\b/.test(plain(phrase)) && !knownCharacter(who)) return undefined;
+  if (/^(?:mess|star|minute|second|part|picture|video|person|human)\b/.test(who)) return undefined;
+  return { kind: 'avatar', character: who };
+}
+
+function ownIn(phrase: string, paintings: string[], props: string[]): AvatarCommand | undefined {
   const p = plain(phrase).replace(/^(?:hey )?anima /, '');
   if (!p || /^(?:call|name|rename|make it|move|swap)\b/.test(p)) return undefined;
 

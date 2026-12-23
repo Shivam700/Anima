@@ -139,6 +139,10 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   private var avatar: FireAvatar?
   // The "plum" effect: Plum's furry head worn over the person's.
   private var plum: PlumHead?
+  // Which character that head is: a Look as JSON, empty for Plum.
+  var look = "" {
+    didSet { if look != oldValue, running { plum?.wear(look) } }
+  }
   // Which AR configuration is running, so a change of effects that needs another one restarts it.
   private var configKind = ""
   private func configName(_ config: ARConfiguration) -> String { String(describing: type(of: config)) }
@@ -317,6 +321,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       return
     }
     if plum == nil { plum = PlumHead(arView: arView) }
+    plum?.wear(look)
     let on = effects.contains("plum")
     plum?.show(on)
     drawLighter(on)

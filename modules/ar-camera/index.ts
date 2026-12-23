@@ -36,6 +36,8 @@ export type ArCameraViewProps = ViewProps & {
   pins?: string;
   // How big what is in the hand is, 1 = as usual.
   handSize?: number;
+  // Which character the 'plum' effect is: JSON of a Look (src/fx/characters.ts); empty = Plum.
+  look?: string;
   // Which camera the effects use: 'front' (selfie) or 'back' (on the person in front of the phone).
   camera?: 'front' | 'back';
   // Every 2 s while effects are on.

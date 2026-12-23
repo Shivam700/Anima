@@ -19,6 +19,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { nameProp } from '@/components/describe-sheet';
+import { CharacterTile } from '@/components/character-tile';
 import { DropIn } from '@/components/drop-in';
 import { HeardWords, type HeardWordsRef } from '@/components/heard-words';
 import { Icon } from '@/components/icon';
@@ -27,6 +28,7 @@ import { MakingBar } from '@/components/making-bar';
 import { ClearGlass } from '@/components/route-tab-bar';
 import { ThemedText } from '@/components/themed-text';
 import { Colors, DisplayFont, Spacing, TabBarSpace } from '@/constants/theme';
+import { knownCharacter, type Character, type Found } from '@/fx/characters';
 import { fireColors } from '@/fx/fire-colors';
 import { modelState, warmUp } from '@/fx/apple-model';
 import { useFxScene } from '@/fx/fx-scene';
@@ -35,7 +37,9 @@ import { holdFor, isKnownThing, isModel, modelBase, modelFor, modelName, MODELS,
 import { namesOf, saveArt } from '@/fx/saved-art';
 import { INSTRUCTIONS, isSpokenTo, understand, unsure, worthAsking } from '@/fx/understand';
 import { carryUsed, findCommands, hasWake, isAsking, unfinished, waitFor, whyNothing, type Thing, type VoiceCommand } from '@/fx/voice-commands';
+import { makeCharacter } from '@/props/make-character';
 import { MakeError, makeSpoken, meantBy, readyMaker, type MakeStep } from '@/props/make-spoken';
+import { useCharacters } from '@/state/characters';
 import { makeId, newPanel, useStudio } from '@/state/studio';
 import { extractFrames } from '@/video/frames';
 import type { BodyPin, FxEffect } from '../../../modules/ar-camera';
@@ -47,7 +51,7 @@ const MAX_SECONDS = 15;
 const CUE_SECONDS = 9;
 const EXAMPLE_SECONDS = 3;
 // Things to say, shown one after the other. Only those the app understands are shown.
-const EXAMPLES = ['Give me a fireball', 'Give me an avatar', 'Next avatar', 'Put fire on my head', 'Give me a mug', 'Put a crown on my head', 'Put a parrot on my shoulder']
+const EXAMPLES = ['Give me a fireball', 'Give me a fox avatar', 'Turn me into a dragon', 'Put fire on my head', 'Give me a mug', 'Put a crown on my head', 'Put a parrot on my shoulder']
   .filter((words) => findCommands(words, 0, true, [], true, false, []).commands.length);
 
 const ON_DARK = '#FFFFFF';
@@ -139,6 +143,11 @@ const AGAIN_MS = 12_000;
 // Things often asked for, for speech recognition to expect.
 const OFTEN_MADE = ['Anima give me a coffee mug', 'a coffee mug', 'a crown', 'a cowboy hat', 'sunglasses', 'a sword', 'a parrot', 'a teddy bear', 'an umbrella'];
 
+// Avatars asked for, counted: one still being designed is dropped when something else is asked for.
+let asks = 0;
+const newAsk = () => ++asks;
+const isLastAsk = (ask: number) => ask === asks;
+
 export default function CameraScreen() {
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
@@ -151,6 +160,11 @@ export default function CameraScreen() {
   // Plum's furry head over the person's own. One thing on the head at a time: anything else worn
   // there takes it off.
   const [plumOn, setPlumOn] = useState(false);
+  // Which character that head is: null for Plum, else one asked for ("give me a fox avatar").
+  const [character, setCharacter] = useState<Character | null>(null);
+  const { characters, keep: keepCharacter } = useCharacters();
+  // The one being designed.
+  const [designing, setDesigning] = useState('');
   // What is worn on the face, by voice: the fire character's face (the painting's), Shiv's fire mask
   // (Live FX's "mask"), one of the props, or nothing.
   const [face, setFace] = useState<'fire' | 'shiv' | 'prop' | 'bare'>('bare');
@@ -296,13 +310,19 @@ export default function CameraScreen() {
     setStatus(`${propLabel(uri)} on your face.`);
   }
 
-  // The avatars, in the order they stand in the drawer: Plum, then the paintings. Which is on (-1: none).
+  // The avatars, in the order they stand in the drawer: Plum, the paintings, then the characters asked
+  // for. Which is on (-1: none).
   const avatars = useMemo(
-    () => [{ uri: 'plum', name: 'Plum', source: PLUM_PICTURE }, ...artworks.map((a) => ({ uri: a.uri, name: a.name || 'painting', source: { uri: a.uri } }))],
-    [artworks],
+    () => [
+      { uri: 'plum', name: 'Plum', source: PLUM_PICTURE },
+      ...artworks.map((a) => ({ uri: a.uri, name: a.name || 'painting', source: { uri: a.uri } })),
+      ...characters.map((c) => ({ uri: `character ${c.name}`, name: c.name, look: c.look, source: undefined })),
+    ],
+    [artworks, characters],
   );
   const paintingOn = face === 'prop' && faceProp?.painting ? artworks.findIndex((a) => a.uri === faceProp.source) : -1;
-  const avatarOn = plumOn ? 0 : paintingOn >= 0 ? paintingOn + 1 : -1;
+  const characterAt = character ? characters.findIndex((c) => c.name === character.name) : -1;
+  const avatarOn = plumOn ? (character ? (characterAt >= 0 ? artworks.length + 1 + characterAt : -1) : 0) : paintingOn >= 0 ? paintingOn + 1 : -1;
 
   const effects = useMemo<FxEffect[]>(() => {
     // The rigged 3D character moves with the body; its face is worn on the live face mesh (the fire
@@ -318,7 +338,7 @@ export default function CameraScreen() {
   }, [characterOn, plumOn, face, faceProp, fire, heldUri, fireball]);
 
   // Words for speech recognition to expect, the props' names first.
-  const voiceHints = useMemo(() => [...OFTEN_MADE, 'give me my painting as a face mask', 'next avatar', ...paintingNames.filter(Boolean).slice(-20), ...propNames.filter(Boolean).slice(-40).map((name) => `my ${name}`), ...PLACE_WORDS], [propNames, paintingNames]);
+  const voiceHints = useMemo(() => [...OFTEN_MADE, 'give me a fox avatar', 'turn me into a dragon', 'give me my painting as a face mask', 'next avatar', ...paintingNames.filter(Boolean).slice(-20), ...propNames.filter(Boolean).slice(-40).map((name) => `my ${name}`), ...PLACE_WORDS], [propNames, paintingNames]);
 
   // How the phone should hold a prop: by its handle, its loops, its grip.
   // (A 3D one knows.)
@@ -396,6 +416,7 @@ export default function CameraScreen() {
     wornList,
     handSize,
     voiceHints,
+    character ? JSON.stringify(character.look) : '',
   );
 
   // Does what the new words in the transcript ask for. `settled`: the last phrase is finished.
@@ -574,8 +595,25 @@ export default function CameraScreen() {
     return thingNames[things.indexOf(uri)] || (at >= 0 ? `prop ${at + 1}` : 'your painting');
   }
 
+  // The furry head as another character.
+  function wearCharacter({ name, look, instead }: Found) {
+    newAsk();
+    setDesigning('');
+    setCharacterOn(false);
+    setCamera('front');
+    setFace('bare');
+    setCharacter({ name, look });
+    setPlumOn(true);
+    keepCharacter({ name, look });
+    const an = /^[aeiou]/.test(name) ? 'an' : 'a';
+    setStatus(instead ? `I can’t copy ${instead}, so here’s my own: ${an} ${name}.` : `You’re ${an} ${name}.`);
+  }
   // The avatar at that place in the drawer.
   function wearAvatar(at: number) {
+    const made = characters[at - 1 - artworks.length];
+    if (made) return wearCharacter(made);
+    newAsk();
+    setDesigning('');
     setCharacterOn(false);
     const painting = artworks[at - 1];
     if (painting) {
@@ -587,11 +625,33 @@ export default function CameraScreen() {
       // Plum follows the front camera's face tracking.
       setCamera('front');
       setFace('bare');
+      setCharacter(null);
       setPlumOn(true);
       setStatus('You’re Plum.');
     }
   }
+  // Any character described: at once when it is one the app knows, else designed first (a few seconds).
+  // What is worn stays on until then, and it says so.
+  async function describeAvatar(words: string) {
+    const known = characters.findLast((c) => c.name === words) ?? knownCharacter(words);
+    if (known) return wearCharacter(known);
+    const ask = newAsk();
+    setDesigning(words);
+    setStatus('');
+    const made = await makeCharacter(words).catch((problem) => {
+      if (__DEV__) console.log(`[character] ${words}: ${String(problem)}`);
+      return undefined;
+    });
+    // Something else was asked for meanwhile.
+    if (!isLastAsk(ask)) return;
+    setDesigning('');
+    if (made) wearCharacter(made);
+    else if (made === null) setStatus(`I heard “${words} avatar”, but don’t know what that is. Say it again?`);
+    else setStatus(`I can’t make “${words}” right now. Try a fox, panda or dragon avatar.`);
+  }
   function avatarOff() {
+    newAsk();
+    setDesigning('');
     setPlumOn(false);
     if (faceProp?.painting) setFace('bare');
     setStatus('Avatar off.');
@@ -892,7 +952,7 @@ export default function CameraScreen() {
     if (__DEV__ && fxPins) console.log(`[camera fx] pins ${fxPins}`);
   }, [fxPins]);
   // Development: how fast it runs with Plum or anything worn on, every time it is measured (2 s).
-  const dressed = [plumOn && 'plum', ...worn.map((w) => w.place)].filter(Boolean).join(' ');
+  const dressed = [plumOn && (character?.name ?? 'plum'), ...worn.map((w) => w.place)].filter(Boolean).join(' ');
   useEffect(() => {
     if (__DEV__ && dressed && stats) console.log(`[camera speed] ${dressed}: fps=${Math.round(stats.fps)} longest=${Math.round(stats.longestMs ?? 0)}ms plum=${stats.plum ?? ''}`);
   }, [dressed, stats]);
@@ -916,7 +976,7 @@ export default function CameraScreen() {
       const to = command.to === 'flip' ? (camera === 'front' ? 'back' : 'front') : command.to;
       setCamera(to);
       // Plum needs the front camera's face tracking, and is there again on the way back.
-      if (plumOn && to === 'back') setStatus('Plum waits on the selfie camera.');
+      if (plumOn && to === 'back') setStatus(`${character ? 'Your avatar' : 'Plum'} waits on the selfie camera.`);
       return;
     }
     if (command.kind === 'throw') {
@@ -939,7 +999,9 @@ export default function CameraScreen() {
     }
     if (command.kind === 'make') return make(command);
     if (command.kind === 'cancel') {
-      if (!jobs.current.size) return;
+      if (!jobs.current.size && !designing) return;
+      newAsk();
+      setDesigning('');
       dropMaking();
       setStatus('OK, never mind.');
       return;
@@ -947,12 +1009,15 @@ export default function CameraScreen() {
     if (command.kind === 'avatar') {
       endPrompt();
       if (command.off) return avatarOff();
+      if (command.character) return describeAvatar(command.character);
       if (command.painting === -1) return setStatus('No painting yet: add one on the Collection tab.');
-      const count = artworks.length + 1;
+      const count = avatars.length;
       if (command.step) return wearAvatar(avatarOn < 0 ? 0 : (avatarOn + command.step + count) % count);
       return wearAvatar(command.plum ? 0 : (command.painting ?? 0) + 1);
     }
     if (command.kind === 'clear') {
+      newAsk();
+      setDesigning('');
       dropMaking();
       setPlumOn(false);
       setCharacterOn(false);
@@ -1335,8 +1400,9 @@ export default function CameraScreen() {
       )}
 
       {/* Props being made. Not recorded. */}
-      {making.length > 0 && (
+      {(making.length > 0 || designing !== '') && (
         <View pointerEvents="none" style={[styles.making, { top: insets.top + (voiceDown ? 100 : 48) }]}>
+          {designing !== '' && <MakingBar name={`${designing} avatar`} step="designing" />}
           {making.map((m) => (
             <MakingBar key={m.name} name={m.name} step={m.step} />
           ))}
@@ -1502,7 +1568,7 @@ export default function CameraScreen() {
               accessibilityLabel={avatarOn === i ? `Take off ${avatar.name}` : `Wear ${avatar.name}`}
               accessibilityState={{ selected: avatarOn === i }}
               style={[styles.slot, styles.slotFilled, avatarOn === i && styles.slotOn]}>
-              <Image source={avatar.source} style={StyleSheet.absoluteFill} contentFit="cover" />
+              {'look' in avatar ? <CharacterTile look={avatar.look} /> : <Image source={avatar.source} style={StyleSheet.absoluteFill} contentFit="cover" />}
               <ThemedText style={styles.slotName} numberOfLines={1}>
                 {avatar.name}
               </ThemedText>

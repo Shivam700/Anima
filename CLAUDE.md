@@ -45,6 +45,10 @@ the Camera tab's top left.
   - **Plum's head:** `PlumHead.swift` wears `assets/plum-head.usdz` (made by `scripts/plum/build.py`)
     over the person's head and moves its mouth, eyes and ears with ARKit's face. Say "give me an
     avatar" or "Plum".
+  - **Any other character:** "give me a fox avatar" is the same head with other ears (`head-<ears>.usdz`),
+    colors and markings, painted on the phone from a `Look` (`src/fx/characters.ts` has the common animals;
+    `/api/character` asks an AI model on fal for the rest). Famous characters are never copied: an original
+    one in the same spirit is worn, and the screen says so.
   - **Faces worn on the face:** `FaceHandFx.swift` maps a picture onto the live ARKit face mesh,
     with its eyes lined up to the real eyes. This is Shiv's fire-mask technique, also used for
     props worn as masks. `ArtMask.swift` cuts the picture out and finds its eyes with Vision.
