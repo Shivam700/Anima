@@ -3,8 +3,9 @@
 // Expo and no camera in here, so that tests/ can say a phrase and see what the camera would draw.
 import type { Found } from '@/features/avatar/characters';
 import { createAvatar, type AvatarParts } from '@/features/avatar/rules';
-import { isModel } from '@/features/props/prop-size';
+import { isModel, modelFor } from '@/features/props/prop-size';
 import { createProps, type PropsParts } from '@/features/props/rules';
+import { FEATURES, type Feature } from '@/features/registry';
 import { createWearables } from '@/features/wearables/rules';
 import type { Camera, Host } from '@/shared/host';
 import { placeLabel } from '@/shared/places';
@@ -18,6 +19,8 @@ type Avatar = Extract<VoiceCommand, { kind: 'avatar' }>;
 export type SceneParts = Pick<Host, 'things' | 'say' | 'saved' | 'log'> &
   Pick<PropsParts, 'draw' | 'meantBy' | 'keep'> &
   Pick<AvatarParts, 'design' | 'characters'> & {
+    // Which features are switched on (src/features/registry.ts).
+    isOn: (feature: Feature) => boolean;
     keepCharacter: AvatarParts['keep'];
     // A prop or a painting gets a name.
     nameProp: (uri: string, name: string) => Promise<void>;
@@ -94,6 +97,45 @@ export function createScene(parts: SceneParts) {
     return { names: named.names, paintings: named.paintings };
   }
 
+  // Which feature a command needs, if it puts something on or changes it. Taking off always works.
+  function needs(command: VoiceCommand, said: string): Feature | undefined {
+    switch (command.kind) {
+      case 'make':
+        // One the app has in 3D stands on the nose; any other becomes a mask once it is drawn.
+        if (parts.isOn('props') && command.onFace && !modelFor(command.name)) return 'wearables';
+        return 'props';
+      case 'move':
+        // "On my shoulder", said on its own, is only talk when there is nothing to put there.
+        return command.late ? undefined : 'props';
+      case 'pin':
+      case 'swap':
+      case 'size':
+      case 'color':
+      case 'throw':
+        return 'props';
+      case 'avatar':
+        // The next one is whichever is on offer.
+        if (command.off || command.step) return undefined;
+        return command.character || command.plum || command.body !== undefined ? 'avatar' : 'wearables';
+      case 'on': {
+        if (command.effect === 'plum') return 'avatar';
+        if (command.effect === 'mask') return 'wearables';
+        if (command.effect === 'fireball') return 'props';
+        if (command.effect !== 'prop') return undefined;
+        const uri = command.onFace && props.meant(command, said);
+        return command.onFace && !(uri && isModel(uri)) ? 'wearables' : 'props';
+      }
+      default:
+        return undefined;
+    }
+  }
+  // Whether that may go on. If not, the screen says so.
+  function allowed(feature: Feature | undefined) {
+    if (!feature || parts.isOn(feature)) return true;
+    say(`${FEATURES[feature].called} switched off.`);
+    return false;
+  }
+
   // The avatars, in the order they stand in the drawer: Plum, the paintings, then the characters asked
   // for. Which is on (-1: none).
   function avatarOn() {
@@ -107,8 +149,11 @@ export function createScene(parts: SceneParts) {
     const at = parts.characters().findIndex((c) => c.name === who.name);
     return at < 0 ? -1 : paintings.length + 1 + at;
   }
+  const isPainting = (at: number) => at > 0 && at <= things().paintings.length;
+  const avatarNeeds = (at: number): Feature => (isPainting(at) ? 'wearables' : 'avatar');
   // The avatar at that place in the drawer.
   function wearAvatar(at: number) {
+    if (!allowed(avatarNeeds(at))) return;
     const { paintings } = things();
     const made: Found | undefined = parts.characters()[at - 1 - paintings.length];
     if (made) return avatar.wearCharacter(made);
@@ -125,6 +170,7 @@ export function createScene(parts: SceneParts) {
 
   // One voice command. Everything comes off the same way: "remove / take off / get rid of …". `said`: the words.
   async function obey(command: VoiceCommand, said: string): Promise<void> {
+    if (!allowed(needs(command, said))) return;
     switch (command.kind) {
       case 'camera': {
         const to = command.to === 'flip' ? (camera === 'front' ? 'back' : 'front') : command.to;
@@ -204,7 +250,10 @@ export function createScene(parts: SceneParts) {
     if (command.step) {
       const count = 1 + things().paintings.length + parts.characters().length,
         at = avatarOn();
-      return wearAvatar(at < 0 ? 0 : (at + command.step + count) % count);
+      let next = at < 0 ? 0 : (at + command.step + count) % count;
+      // Past those that are switched off.
+      for (let i = 1; i < count && !parts.isOn(avatarNeeds(next)); i++) next = (next + command.step + count) % count;
+      return wearAvatar(next);
     }
     return wearAvatar(command.plum ? 0 : (command.painting ?? 0) + 1);
   }
@@ -306,6 +355,9 @@ export function createScene(parts: SceneParts) {
       avatar: avatar.isOn() ? (avatar.character()?.name ?? 'plum') : '',
       designing: avatar.designing(),
       making: props.making(),
+      // For the drawer: whether the avatar at that place, and the props, are on offer.
+      wearable: (at: number) => parts.isOn(avatarNeeds(at)),
+      props: parts.isOn('props'),
       held: props.held(),
       fireball: props.fireball(),
       worn: props.worn(),
@@ -317,11 +369,20 @@ export function createScene(parts: SceneParts) {
 
   return {
     obey,
+    // Whether what that command needs is switched on.
+    offers(command: VoiceCommand, said: string) {
+      const feature = needs(command, said);
+      return !feature || parts.isOn(feature);
+    },
     turnTo,
     wearAvatar,
     avatarOff,
-    hold: props.hold,
-    pick: props.pick,
+    hold: async (uri: string | null) => {
+      if (!uri || allowed('props')) await props.hold(uri);
+    },
+    pick(model: string, on: boolean) {
+      if (on || allowed('props')) props.pick(model, on);
+    },
     // The person has more or less than before, or the fire face is there: what is shown may differ.
     changed,
     // For whoever draws: told of every change.

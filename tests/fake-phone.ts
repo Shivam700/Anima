@@ -14,6 +14,7 @@ export function fakePhone(has: Partial<Things> = {}, parts: Partial<SceneParts> 
       fireFace: () => 'fire-face.png',
       say: (text) => (phone.line = text),
       knowsHow: () => {},
+      isOn: () => true,
       log: () => {},
       saved: async (uri) => `saved ${uri}`,
       async draw(name) {

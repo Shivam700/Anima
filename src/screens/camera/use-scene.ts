@@ -4,6 +4,7 @@ import { makeCharacter } from '@/features/avatar/make-character';
 import type { Character } from '@/features/avatar/characters';
 import { useCharacters } from '@/features/avatar/saved-characters';
 import { makeSpoken, meantBy } from '@/features/props/make-spoken';
+import { isOn } from '@/features/registry';
 import { createScene, type SceneParts } from '@/scene/scene';
 import { nameProp } from '@/screens/collection/describe-sheet';
 import { namesOf, saveArt } from '@/shared/storage/saved-art';
@@ -22,6 +23,7 @@ function createPhone(has: Has) {
     things: () => has.things,
     characters: () => has.characters,
     fireFace: () => has.fireFace,
+    isOn,
     log: (text) => __DEV__ && console.log(text),
     saved: (uri) => saveArt(uri, 'fx-props'),
     draw: makeSpoken,

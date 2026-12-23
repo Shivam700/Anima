@@ -19,6 +19,7 @@ import { Colors, DisplayFont, Spacing, TabBarSpace } from '@/ui/theme';
 import { ThemedText } from '@/ui/themed-text';
 import { warmUp } from '@/voice/apple-model';
 import { INSTRUCTIONS } from '@/voice/understand';
+import type { Scene } from '@/scene/scene';
 import { findCommands } from '@/voice/voice-commands';
 import { Controls, ShinyGlass } from './controls';
 import { DrawerRow } from './drawer-row';
@@ -35,8 +36,8 @@ import { useScene } from './use-scene';
 // how long each of its examples does.
 const CUE_SECONDS = 9;
 const EXAMPLE_SECONDS = 3;
-// Things to say, shown one after the other. Only those the app understands are shown.
-const EXAMPLES = [
+// Things to say, shown one after the other. Only those the app understands, and can do now, are shown.
+const EXAMPLES: string[] = [
   'Give me a fireball',
   'Give me a fox avatar',
   'Turn me into a dragon',
@@ -44,7 +45,14 @@ const EXAMPLES = [
   'Give me a mug',
   'Put a crown on my head',
   'Put a parrot on my shoulder',
-].filter((words) => findCommands(words, 0, true, [], true, false, []).commands.length);
+];
+function examplesFor(scene: Scene) {
+  const doable = EXAMPLES.filter((words) => {
+    const { commands } = findCommands(words, 0, true, [], true, false, []);
+    return commands.length > 0 && commands.every((command) => scene.offers(command, words));
+  });
+  return doable.length ? doable : ['Action'];
+}
 
 const ON_DARK = '#FFFFFF';
 const GLASS = isLiquidGlassAvailable();
@@ -346,13 +354,14 @@ export default function CameraScreen() {
 
   const showPrompt = !onboarded && isFocused;
   // The next example, while they show. The next recording goes on from there.
+  const [examples] = useState(() => examplesFor(scene));
   const [example, setExample] = useState(0);
   const showingExamples = recording || showPrompt;
   useEffect(() => {
     if (!showingExamples) return;
-    const timer = setInterval(() => setExample((n) => (n + 1) % EXAMPLES.length), EXAMPLE_SECONDS * 1000);
+    const timer = setInterval(() => setExample((n) => (n + 1) % examples.length), EXAMPLE_SECONDS * 1000);
     return () => clearInterval(timer);
-  }, [showingExamples]);
+  }, [showingExamples, examples]);
   const controlsTop = drawerTop - CONTROLS_ABOVE;
 
   return (
@@ -408,10 +417,10 @@ export default function CameraScreen() {
         pointerEvents="none"
         accessible
         accessibilityElementsHidden={!recording}
-        accessibilityLabel={`Say: Anima! ${EXAMPLES[example]}.`}
+        accessibilityLabel={`Say: Anima! ${examples[example]}.`}
         style={[styles.prompt, { top: window.height * (252 / 852), opacity: cue }]}
       >
-        <PromptText words={EXAMPLES[example]} />
+        <PromptText words={examples[example]} />
       </Animated.View>
 
       {voiceDown && (
@@ -443,16 +452,16 @@ export default function CameraScreen() {
         <Pressable
           onPress={() => {
             endPrompt();
-            for (const command of findCommands(EXAMPLES[example], 0, true, thingNames, true, false, paintingNames)
+            for (const command of findCommands(examples[example], 0, true, thingNames, true, false, paintingNames)
               .commands)
-              void scene.obey(command, EXAMPLES[example]);
+              void scene.obey(command, examples[example]);
           }}
           accessibilityRole="button"
-          accessibilityLabel={`Say: Anima! ${EXAMPLES[example]}. Or tap to do it.`}
+          accessibilityLabel={`Say: Anima! ${examples[example]}. Or tap to do it.`}
           style={[styles.prompt, { top: window.height * (252 / 852) }]}
         >
           {/* Pink-to-white words, as on the board: the gradient shows through the text. */}
-          <PromptText words={EXAMPLES[example]} />
+          <PromptText words={examples[example]} />
         </Pressable>
       )}
 
