@@ -1,4 +1,4 @@
-import type { Scene } from '../../src/fx/understand';
+import type { Scene } from '../../src/voice/understand';
 
 // Things said to the camera, and what should come of each: a pattern the commands (as JSON) must match,
 // or null for nothing at all. The voice-commands.ts list answers what it can, the phone's model the rest.

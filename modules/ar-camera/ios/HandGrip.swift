@@ -13,7 +13,7 @@ import simd
 // it is placed in one plane, parallel to the screen, as far away as the hand. The numbers were settled on stills from real
 // recordings, upright and with the phone sideways.
 
-// How a thing is held, from its name (`holdFor` in src/fx/prop-size.ts).
+// How a thing is held, from its name (`holdFor` in src/features/props/prop-size.ts).
 enum Hold: String {
   case handle  // by the handle: the hole in the picture (a mug, a basket)
   case loops  // scissors: the hand in the loops, the blades along the fingers
@@ -241,7 +241,7 @@ struct PersonMask {
 
 // A prop's picture in a hand, with the invisible fingers that go in front of it.
 final class HeldProp {
-  // A thing's long side in metres, before its own size (`sizeFor` in src/fx/prop-size.ts).
+  // A thing's long side in metres, before its own size (`sizeFor` in src/features/props/prop-size.ts).
   static let usual: Float = 0.21
   let root = Entity()
   private let card = ModelEntity()

@@ -57,7 +57,7 @@ final class PlumHead {
     "leftEar": ([17.5, 13.5, 1.5], 1.1, 0.12), "rightEar": ([-17.5, 13.5, 1.5], 1.1, 0.12),
   ]
 
-  // A character: which ears, eyes and colors (src/fx/characters.ts). A mark without a color isn't there.
+  // A character: which ears, eyes and colors (src/features/avatar/characters.ts). A mark without a color isn't there.
   private struct Look {
     let ears: String, eyes: String, horns: Bool, colors: [String: String]
 

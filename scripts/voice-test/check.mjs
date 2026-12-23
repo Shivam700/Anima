@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 
-import { FORM, INSTRUCTIONS, promptFor } from '../../src/fx/understand';
+import { FORM, INSTRUCTIONS, promptFor } from '../../src/voice/understand';
 import { isRight, outcome, ROWS as rows } from './score';
 
 // With no argument: writes questions.json, what the model is asked, for run.swift. With the file of its
