@@ -44,10 +44,13 @@ struct BodySolver {
   private var scale: Float = 1  // real metres for each of MediaPipe's
   private var known = false
   private var reach: [Int: Float] = [:]  // elbows and wrists: how far away they were
-  private var hang: [Float] = [0, 0]
+  private var hang: [Float] = [0, 0], since: [Float] = [9, 9]  // seconds since each hand was surely seen
   private var handFar: [Float] = [0, 0]  // how far away each hand is by its size in the picture, 0 = not known
   // How big each paw is drawn, 1 = as big as it usually is.
   private(set) var paws: [Float] = [1, 1]
+  // How much of the tail there is: none while the hips are out of the picture, where its tip beside a
+  // shoulder is only a blob.
+  private(set) var tail: Float = 0
 
   mutating func forget() { self = BodySolver() }
 
@@ -91,16 +94,19 @@ struct BodySolver {
       size = sizes.count < 5 ? middle : size + (middle - size) * ease(0.1)
     }
 
+    let hipsSeen = [Mark.leftHip, Mark.rightHip].allSatisfy { look.visible[$0] > 0.5 && look.inside[$0] }
+    tail += ((hipsSeen ? 1 : 0) - tail) * ease(0.1)
     let neck = (p[ls] + p[rs]) / 2, pelvis = (p[Mark.leftHip] + p[Mark.rightHip]) / 2
     for (side, arm) in Mark.arms.enumerated() {
       let hand = handDistance(arm, look)
       if let hand { handFar[side] += (hand - handFar[side]) * (handFar[side] == 0 ? 1 : ease(0.3)) }
-      bend(&p, arm, neck, pelvis, ease(0.5), noNearer: handFar[side] * 0.9)
+      bend(&p, arm, neck, pelvis, ease(0.5), noNearer: handFar[side] * 0.9, head: (p[Mark.leftEar] + p[Mark.rightEar]) / 2)
       // Beside the lens a small mistake in the distance is a paw over the whole face: it keeps to the
       // size of the real hand.
       let paw = handFar[side] > 0 ? max(0.6, min(1, -p[arm.wrist].z / handFar[side])) : 1
       paws[side] += (paw - paws[side]) * ease(0.3)
-      rest(&p, arm, side, look, ease(0.15))
+      since[side] = look.visible[arm.wrist] > 0.6 ? 0 : since[side] + min(1, seconds)
+      rest(&p, arm, side, look, ease(0.15), ease(0.4))
     }
     return p
   }
@@ -133,7 +139,7 @@ struct BodySolver {
   }
 
   // Elbow, then wrist: along the line of sight to where the arm has its own length.
-  private mutating func bend(_ p: inout [SIMD3<Float>], _ arm: Mark.Arm, _ neck: SIMD3<Float>, _ pelvis: SIMD3<Float>, _ half: Float, noNearer: Float) {
+  private mutating func bend(_ p: inout [SIMD3<Float>], _ arm: Mark.Arm, _ neck: SIMD3<Float>, _ pelvis: SIMD3<Float>, _ half: Float, noNearer: Float, head: SIMD3<Float>) {
     for (from, to, length) in [(arm.shoulder, arm.elbow, Self.upperArm), (arm.elbow, arm.wrist, Self.foreArm)] {
       let start = p[from], rough = -p[to].z, ray = SIMD3<Float>(sight[to].x, -sight[to].y, -1)
       let long = length * size * 1.03
@@ -158,6 +164,13 @@ struct BodySolver {
         let front = chest - (to == arm.wrist ? 0.21 : 0.12) * size
         far = min(far, far + (min(far, front) - far) * on)
       }
+      // The character's head is wider than the person's: a hand held up beside it, or what is in it, would
+      // be partly behind the cheek. So it comes in front, unless it is behind the person's head.
+      if to == arm.wrist, rough < -head.z + 0.08 {
+        let apart = simd_distance(at, SIMD2(head.x, head.y) / -head.z) * -head.z
+        let beside = max(0, min(1, (0.3 - apart) / 0.08))
+        far += (min(far, max(-head.z - 0.15, noNearer * 0.8)) - far) * beside
+      }
       far = max(far, 0.2)
       if let old = reach[to] { far = old + (far - old) * half }
       reach[to] = far
@@ -171,9 +184,13 @@ struct BodySolver {
 
   // A hand MediaPipe can't see, though it says it is in the picture, is a guess that jumps about: that arm
   // hangs by the side instead.
-  private mutating func rest(_ p: inout [SIMD3<Float>], _ arm: Mark.Arm, _ side: Int, _ look: BodyLook, _ slow: Float) {
-    let unseen = look.visible[arm.wrist] < 0.35 && look.inside[arm.wrist] || look.visible[arm.wrist] < 0.1
-    hang[side] += ((unseen ? 1 : 0) - hang[side]) * slow
+  private mutating func rest(_ p: inout [SIMD3<Float>], _ arm: Mark.Arm, _ side: Int, _ look: BodyLook, _ slow: Float, _ quick: Float) {
+    // Once down it takes a surer look to raise it: a hidden hand is found for a moment now and then.
+    let unseen = look.visible[arm.wrist] < (hang[side] > 0.5 ? 0.7 : 0.35) && look.inside[arm.wrist] || look.visible[arm.wrist] < 0.1
+    // Just gone over the edge of the picture: its fingers are often still there.
+    let leaving = !look.inside[arm.wrist] && since[side] < 0.5
+    // Down softly, up at once: the real hand is there already.
+    hang[side] += unseen && !leaving ? (1 - hang[side]) * slow : -hang[side] * quick
     let t = hang[side]
     guard t > 0.01 else { return }
     let ls = Mark.leftShoulder, rs = Mark.rightShoulder
@@ -207,6 +224,7 @@ struct BodyBones {
 
   // The tail swings against the hips' movement.
   private var swing: SIMD2<Float> = .zero, speed: SIMD2<Float> = .zero
+  private var twist: [Float] = [0, 0]  // how far each paw is turned round its forearm
   private var lastHips: SIMD3<Float>?, clock: Float = 0
 
   init?(rest: [String: (at: SIMD3<Float>, turn: simd_quatf)]) {
@@ -214,7 +232,7 @@ struct BodyBones {
     self.rest = rest
   }
 
-  mutating func reset() { (swing, speed, lastHips) = (.zero, .zero, nil) }
+  mutating func reset() { (swing, speed, lastHips, twist) = (.zero, .zero, nil, [0, 0]) }
 
   // Axes with y along `y`, and x as near `x` as can be.
   private static func axes(_ y: SIMD3<Float>, _ x: SIMD3<Float>) -> simd_quatf {
@@ -230,7 +248,7 @@ struct BodyBones {
     return simd_normalize(simd_quatf(ix: axis.x, iy: axis.y, iz: axis.z, r: 1 + c))
   }
 
-  mutating func pose(_ p: [SIMD3<Float>], size: Float, paws: [Float], seconds: Float) -> [String: Bone] {
+  mutating func pose(_ p: [SIMD3<Float>], size: Float, paws: [Float], tail: Float, seconds: Float) -> [String: Bone] {
     var out: [String: Bone] = [:]
     func start(_ name: String) -> SIMD3<Float> { rest[name]!.at }
     let ls = Mark.leftShoulder, rs = Mark.rightShoulder, lh = Mark.leftHip, rh = Mark.rightHip
@@ -253,7 +271,8 @@ struct BodyBones {
       out[name] = Bone(turn: turn * rest[name]!.turn, at: a, scale: SIMD3(size, size * stretch, size))
       return turn
     }
-    for (s, arm, leg, paw) in [("L", Mark.arms[0], Mark.legs[0], paws[0]), ("R", Mark.arms[1], Mark.legs[1], paws[1])] {
+    for (side, s) in ["L", "R"].enumerated() {
+      let arm = Mark.arms[side], leg = Mark.legs[side], paw = paws[side]
       let elbow = p[arm.elbow], wrist = p[arm.wrist]
       let upper = limb("upperArm" + s, p[arm.shoulder], elbow, to: "foreArm" + s, chestTurn)
       let fore = limb("foreArm" + s, elbow, wrist, to: "hand" + s, upper)
@@ -267,6 +286,15 @@ struct BodyBones {
       z -= y * simd_dot(z, y)
       if simd_length(z) < 0.008 { z = before - y * simd_dot(before, y) }
       z = BodySolver.unit(z, before)
+      // Never right round, which pinches the wrist to a thread, and the forearm takes half of the turn.
+      let level = BodySolver.unit(before - y * simd_dot(before, y), z)
+      var round = atan2(simd_dot(simd_cross(level, z), y), simd_dot(level, z))
+      if abs(round - twist[side]) > .pi { round += round < 0 ? 2 * .pi : -2 * .pi }
+      twist[side] += (max(-2, min(2, round)) - twist[side]) * (1 - exp(-max(0.001, min(0.05, seconds)) * 12))
+      z = simd_quatf(angle: twist[side], axis: y).act(level)
+      if let bone = out["foreArm" + s] {
+        out["foreArm" + s] = Bone(turn: simd_normalize(simd_quatf(angle: twist[side] / 2, axis: arm3) * bone.turn), at: bone.at, scale: bone.scale)
+      }
       out["hand" + s] = Bone(turn: simd_quatf(simd_float3x3(columns: (simd_cross(y, z), y, z))), at: wrist, scale: SIMD3(repeating: size * 1.3 * paw))
 
       let thigh = limb("thigh" + s, p[leg.hip], p[leg.knee], to: "shin" + s, hipTurn)
@@ -284,13 +312,14 @@ struct BodyBones {
     speed += ((goal - swing) * 60 - speed * 9) * dt
     swing += speed * dt
     var base = hipTurn, at = hips + hipTurn.act((start("tail0") - start("hips")) * [size, size * tall, size])
+    let long = max(0.02, tail)
     for i in 0..<4 {
       let k = Float(i)
       let y = max(-0.5, min(0.5, swing.x)) * 0.6 + 0.10 * sin(clock * 3.5 - k * 0.7)
       let x = max(-0.5, min(0.5, swing.y)) * 0.4, z = 0.05 * sin(clock * 2.5 - k)
       base = simd_normalize(base * simd_quatf(angle: z, axis: [0, 0, 1]) * simd_quatf(angle: x, axis: [1, 0, 0]) * simd_quatf(angle: y, axis: [0, 1, 0]))
-      out["tail\(i)"] = Bone(turn: base, at: at, scale: SIMD3(repeating: size))
-      if i < 3 { at += base.act(start("tail\(i + 1)") - start("tail\(i)")) * size }
+      out["tail\(i)"] = Bone(turn: base, at: at, scale: SIMD3(repeating: size * long))
+      if i < 3 { at += base.act(start("tail\(i + 1)") - start("tail\(i)")) * size * long }
     }
     return out
   }

@@ -41,7 +41,7 @@ final class PlumBody {
   private var goal: [SIMD3<Float>] = [], pace: [SIMD3<Float>] = [], at: [SIMD3<Float>] = []
   private var goalTime: TimeInterval = 0, foundAt: TimeInterval = 0
   private var goalHead: SIMD3<Float>?
-  private var size: Float = 1, paws: [Float] = [1, 1]
+  private var size: Float = 1, paws: [Float] = [1, 1], tail: Float = 0
   private var plain: [any RealityKit.Material] = []  // as Plum wears them
 
   init(arView: ARView, plum: PlumHead) {
@@ -179,13 +179,13 @@ final class PlumBody {
           if points != nil { self.solvedAt = time }
         }
       }
-      let size = self.solver.size, paws = self.solver.paws, name = self.marks.name
+      let size = self.solver.size, paws = self.solver.paws, tail = self.solver.tail, name = self.marks.name
       DispatchQueue.main.async {
         self.busy = false
         self.looks += 1
         self.tracker = name
         guard self.round == round, self.shown, let points, points.allSatisfy({ $0.x.isFinite && $0.y.isFinite && $0.z.isFinite }) else { return }
-        self.aim(at: points.map(sight.world), time, head, size, paws)
+        self.aim(at: points.map(sight.world), time, head, size, paws, tail)
       }
     }
   }
@@ -219,7 +219,7 @@ final class PlumBody {
 
   // MARK: - Moving
 
-  private func aim(at points: [SIMD3<Float>], _ time: TimeInterval, _ head: SIMD3<Float>?, _ size: Float, _ paws: [Float]) {
+  private func aim(at points: [SIMD3<Float>], _ time: TimeInterval, _ head: SIMD3<Float>?, _ size: Float, _ paws: [Float], _ tail: Float) {
     let gap = Float(time - goalTime)
     if goal.count == points.count, gap > 0.005, gap < 0.3 {
       for i in points.indices { pace[i] += ((points[i] - goal[i]) / gap - pace[i]) * 0.5 }
@@ -232,6 +232,7 @@ final class PlumBody {
     goalHead = head
     self.size = size
     self.paws = paws
+    self.tail = tail
     foundAt = CACurrentMediaTime()
   }
 
@@ -270,7 +271,7 @@ final class PlumBody {
       let target = goal[i] + shift * with + pace[i] * ahead * (1 - with)
       at[i] += (target - at[i]) * near
     }
-    guard let set = bones?.pose(at, size: size, paws: paws, seconds: dt), let hips = set["hips"] else { return }
+    guard let set = bones?.pose(at, size: size, paws: paws, tail: tail, seconds: dt), let hips = set["hips"] else { return }
     // Kept about where the character is, for what decides if it is in the picture.
     let origin = hips.at - (bones?.rest["hips"]?.at ?? .zero)
     var pose = rest
