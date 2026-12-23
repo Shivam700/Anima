@@ -51,6 +51,9 @@ the Camera tab's top left.
   - **Things on the body:** `BodyPins.swift` puts fire or any prop on any named part of the body, any
     number at once. The parts are one table there (`fits`) and one word list in `src/fx/places.ts`:
     never add a feature for a single part of the body.
+  - **Props in the hand:** `HandGrip.swift` holds a prop's picture in the grip (by the handle, the loops,
+    the hilt: `holdFor` in `src/fx/prop-size.ts`), turned with the hand, the fingers in front of it.
+    Used for the raised hand and for a named hand.
   - **Props made by voice:** "give me a mug" with no such prop: `src/props/make-spoken.ts` draws it
     (fal, under a cent), cuts it out on the phone and saves it by name. Never start one before the
     words have settled (`waitFor`). Its size goes by its name (`src/fx/prop-size.ts`).

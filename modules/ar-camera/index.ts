@@ -56,7 +56,7 @@ export type ArCameraViewProps = ViewProps & {
 export type FxEffect = 'plum' | 'mask' | 'fireball' | 'headfire' | 'art' | 'shirt' | 'suit' | 'prop' | 'avatar';
 // `thing`: 'fire', or a picture's file:// URI. `colors`: the fire's, like `fireColors`. `size`: 1 = the
 // usual size for that part of the body.
-export type BodyPin = { id: string; place: string; thing: string; colors: string; size: number };
+export type BodyPin = { id: string; place: string; thing: string; colors: string; size: number; hold?: string };
 export type FxStats = {
   fps: number;
   // The longest wait between two frames, milliseconds.

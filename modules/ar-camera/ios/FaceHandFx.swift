@@ -14,8 +14,8 @@ import Vision
 //   rests on the palm, placed in 3D at the hand's real distance. Without a hand in view it dies down,
 //   and lights again when a hand comes back.
 // - "headfire": the same fire, bigger, burning on top of the head (front camera).
-// - "prop": a prop picture (Jamie's Props tab, or picked in Live FX) held in the hand like the
-//   fireball, standing up from the palm and always facing the camera.
+// - "prop": a prop picture (Jamie's Props tab, or picked in Live FX) held in the hand's grip, the
+//   fingers in front of it (HandGrip.swift).
 // - "shirt": artwork (the user's, or the fire artwork) worn on the T-shirt. Placed from the face
 //   (Vision's body pose finds no shoulders in selfie framing): the chest is about 26 cm below the
 //   face and a little behind it; the art stays upright, faces the camera and follows the person.
@@ -87,6 +87,8 @@ final class FaceHandFx {
   // The fireball, told where the hand is. Without it (its pictures missing) `ball` holds one made of
   // particles instead.
   private var fire: Fireball?
+  // A prop in the grip. Not for a carried bag, which hangs in `ball`.
+  private var held: HeldProp?
   private var ballPosition: SIMD3<Float>?
   private var lastHandSeen: TimeInterval = 0
   private var lastPalm: CGPoint?
@@ -181,7 +183,9 @@ final class FaceHandFx {
     }
     if showBall {
       if holdProp {
-        loadProp(hangProp ? String(prop.dropLast(5)) : prop)
+        // "…#hold=loops": how it is held.
+        let parts = prop.components(separatedBy: "#hold=")
+        if hangProp { loadProp(String(prop.dropLast(5))) } else { loadHeld(parts[0], Hold(rawValue: parts.count > 1 ? parts[1] : "") ?? .auto) }
       } else if self.fire == nil {
         ball.addChild(Self.makeFireball(fireColors))
       }
@@ -558,8 +562,23 @@ final class FaceHandFx {
 
   // MARK: - Fireball
 
-  // The prop picture on a card in the palm, its long side about 14 cm: a roundish one (a fireball)
-  // centred on the palm, a long one (a sword) standing up from it.
+  private func loadHeld(_ uri: String, _ hold: Hold) {
+    let held = HeldProp()
+    self.held = held
+    ballRoot.addChild(held.root)
+    propStatus = "loading"
+    Self.loadArtMaterial(uri, eyeHoles: false, lift: true) { [weak self] result in
+      guard let self else { return }
+      switch result {
+      case .failure(let why): self.propStatus = "failed: " + why.message
+      case .success(let (art, material)):
+        held.load(art, material, hold: hold)
+        self.propStatus = "ready (\(Int(art.solid * 100))% solid, \(art.width)x\(art.height), \(hold.rawValue))"
+      }
+    }
+  }
+
+  // The picture of a carried bag, its long side about 14 cm, its top edge at the hand.
   private func loadProp(_ uri: String) {
     propStatus = "loading"
     Self.loadArtMaterial(uri, eyeHoles: false, lift: true) { [weak self] result in
@@ -571,10 +590,8 @@ final class FaceHandFx {
       self.propStatus = "ready (\(Int(art.solid * 100))% solid, \(art.width)x\(art.height))"
       let long: Float = 0.14, aspect = Float(art.height) / Float(art.width)
       let width = aspect > 1 ? long / aspect : long, height = width * aspect
-      let roundish = aspect > 0.7 && aspect < 1.45
       let card = ModelEntity(mesh: .generatePlane(width: width, height: height), materials: [material])
-      // Hanging: its top edge at the hand. Held: a round one in the palm, a long one standing up from it.
-      card.position = [0, self.hangProp ? -height / 2 + 0.01 : (roundish ? 0 : height / 2 - 0.02), 0]
+      card.position = [0, -height / 2 + 0.01, 0]
       self.ball.addChild(card)
     }
   }
@@ -647,7 +664,9 @@ final class FaceHandFx {
     let orientation = arView.window?.windowScene?.interfaceOrientation ?? .portrait
     let display = frame.displayTransform(for: orientation, viewportSize: viewSize)
     let request = self.request
-    let faceRequest = self.faceRequest, template = self.template, wantHand = showBall, hang = hangProp, tray = fire != nil
+    let faceRequest = self.faceRequest, template = self.template, wantHand = showBall, hang = hangProp, tray = fire != nil, grips = held != nil
+    // The view shows the camera's own picture flipped.
+    let flipped = display.a * display.d - display.b * display.c < 0
     let sky = Self.sky(in: arView), turn = Self.turn(for: frame.camera)
     // How much a hand points up: 1 straight up, -1 hanging straight down.
     func lift(_ up: CGPoint) -> CGFloat { (up.x * sky.x + up.y * sky.y) / max(hypot(up.x, up.y), 1) }
@@ -699,8 +718,8 @@ final class FaceHandFx {
         let n = CGPoint(x: p.x, y: 1 - p.y).applying(display)
         return CGPoint(x: n.x * viewSize.width, y: n.y * viewSize.height)
       }
-      var found: (palm: CGPoint, up: CGPoint, depth: Float)?
-      var near: (palm: CGPoint, up: CGPoint, depth: Float, distance: CGFloat)?
+      var found: (palm: CGPoint, up: CGPoint, depth: Float, seen: HandSeen)?
+      var near: (palm: CGPoint, up: CGPoint, depth: Float, seen: HandSeen, distance: CGFloat)?
       for hand in wantHand ? (request.results ?? []) : [] {
         guard let joints = try? hand.recognizedPoints(.all) else { continue }
         let points = joints.mapValues { (location: Self.unturn($0.location, turn), confidence: $0.confidence) }
@@ -723,39 +742,40 @@ final class FaceHandFx {
           var perMetre = lengthPx / 0.085
           // A palm held up like a tray points at the camera and looks short, so it would seem far
           // away. For the fireball the knuckles count too: index to little is about 6 cm.
-          if tray, let index = points[.indexMCP], let little = points[.littleMCP], index.confidence > 0.3, little.confidence > 0.3 {
+          if tray || grips, let index = points[.indexMCP], let little = points[.littleMCP], index.confidence > 0.3, little.confidence > 0.3 {
             let across = hypot((index.location.x - little.location.x) * image.width,
                                (index.location.y - little.location.y) * image.height)
             perMetre = max(perMetre, across / 0.06)
           }
+          let seen = HandSeen(joints, looksRight: hand.chirality == .right, flipped: flipped) { toView(Self.unturn($0, turn)) }
           let depth = min(1.2, max(0.15, fx / Float(max(perMetre, 1))))
           // A hand with its fingers pointing down is hanging by the side, not holding anything.
           let pointingDown = lift(up) <= -0.5
           if let lastPalm {
             let d = hypot(palm.x - lastPalm.x, palm.y - lastPalm.y)
-            if d < viewSize.width * 0.25, near == nil || d < near!.distance { near = (palm, up, depth, d) }
+            if d < viewSize.width * 0.25, near == nil || d < near!.distance { near = (palm, up, depth, seen, d) }
           }
           // A carried bag hangs from a lowered hand (preferred); anything else needs a raised one.
           if hang {
             let foundDown = found.map { lift($0.up) <= -0.5 } ?? false
-            if found == nil || (pointingDown && !foundDown) { found = (palm, up, depth) }
+            if found == nil || (pointingDown && !foundDown) { found = (palm, up, depth, seen) }
             continue
           }
           // The fireball takes any hand there is.
           guard !pointingDown || tray else { continue }
           // Of two raised hands, the higher one.
           func height(_ p: CGPoint) -> CGFloat { p.x * sky.x + p.y * sky.y }
-          if found == nil || height(palm) > height(found!.palm) { found = (palm, up, depth) }
+          if found == nil || height(palm) > height(found!.palm) { found = (palm, up, depth, seen) }
         }
       }
-      if let near, hang || tray || lift(near.up) > -0.5 { found = (near.palm, near.up, near.depth) }
+      if let near, hang || tray || lift(near.up) > -0.5 { found = (near.palm, near.up, near.depth, near.seen) }
       let ms = (CACurrentMediaTime() - t0) * 1000
       DispatchQueue.main.async {
         guard let self else { return }
         self.busy = false
         self.visionMs += ms
         if wantFace { self.rearMs += ms; self.rearPasses += 1 }
-        if let found { self.hands += 1; self.lastPalm = found.palm; self.place(found.palm, found.up, found.depth) }
+        if let found { self.hands += 1; self.lastPalm = found.palm; self.place(found.palm, found.up, found.depth, found.seen, sky) }
         if let rearFace { self.faces += 1; self.placeRearFace(rearFace.view, depths: rearFace.depths, mesh: rearFace.mesh) }
       }
     }
@@ -843,8 +863,15 @@ final class FaceHandFx {
     return length > 1 ? CGPoint(x: (b.x - a.x) / length, y: (b.y - a.y) / length) : CGPoint(x: 0, y: -1)
   }
 
-  private func place(_ palm: CGPoint, _ up: CGPoint, _ depth: Float) {
+  private func place(_ palm: CGPoint, _ up: CGPoint, _ depth: Float, _ seen: HandSeen, _ sky: CGPoint) {
     guard let arView else { return }
+    if let held {
+      if let at = held.update(seen, depth: depth, size: HeldProp.usual * handSize, sky: sky, in: arView) {
+        ballPosition = at
+        lastHandSeen = CACurrentMediaTime()
+      }
+      return
+    }
     // The fireball rests on the palm (raised below). The one made of particles: half a palm-length
     // from the palm centre toward the fingers, a little in front of the hand. A prop picture: in the
     // palm itself.
@@ -901,6 +928,7 @@ final class FaceHandFx {
     // made of particles waits by the face.)
     guard fire == nil, !holdingProp, let root = faceRoot, now - lastFaceSeen < 0.5 else {
       ball.isEnabled = false
+      held?.root.isEnabled = false
       fire?.lost()
       return
     }

@@ -29,7 +29,7 @@ import { Colors, DisplayFont, Spacing, TabBarSpace } from '@/constants/theme';
 import { fireColors } from '@/fx/fire-colors';
 import { useFxScene } from '@/fx/fx-scene';
 import { eachPlace, isAmong, PLACE_WORDS, placeLabel, type Place } from '@/fx/places';
-import { isKnownThing, sizeFor } from '@/fx/prop-size';
+import { holdFor, isKnownThing, sizeFor } from '@/fx/prop-size';
 import { namesOf, saveArt } from '@/fx/saved-art';
 import { carryUsed, findCommands, hasWake, isAsking, unfinished, waitFor, whyNothing, type Thing, type VoiceCommand } from '@/fx/voice-commands';
 import { MakeError, makeSpoken, meantBy, type MakeStep } from '@/props/make-spoken';
@@ -292,9 +292,14 @@ export default function CameraScreen() {
   // Words for speech recognition to expect, the props' names first.
   const voiceHints = useMemo(() => [...OFTEN_MADE, ...propNames.filter(Boolean).slice(-40).map((name) => `my ${name}`), ...PLACE_WORDS], [propNames]);
 
+  // How the phone should hold a prop: by its handle, its loops, its grip.
+  const heldBy = heldProp ? holdFor(propNames[props.indexOf(heldProp)] ?? '') : 'auto';
   const wornList = useMemo(
-    () => JSON.stringify(worn.map(({ id, place, thing, colors, size }) => ({ id, place, thing, colors, size }))),
-    [worn],
+    () =>
+      JSON.stringify(
+        worn.map(({ id, place, thing, colors, size, source }) => ({ id, place, thing, colors, size, hold: holdFor(propNames[props.indexOf(source)] ?? '') })),
+      ),
+    [worn, propNames, props],
   );
 
   // Remember that the first-time prompt is done.
@@ -359,7 +364,7 @@ export default function CameraScreen() {
     },
     face === 'prop' && faceProp ? faceProp.uri : fire?.face,
     fire?.fabric,
-    heldUri || undefined,
+    heldUri ? `${heldUri}#hold=${heldBy}` : undefined,
     camera,
     ballColors,
     wornList,

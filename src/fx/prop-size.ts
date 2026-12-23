@@ -27,6 +27,25 @@ export function isKnownThing(name: string): boolean {
   return !!restsOn(name) || SMALL.test(last) || BIG.test(last) || CREATURE.test(last);
 }
 
+// How a thing is held in the hand, from its last words: a `Hold` in HandGrip.swift, which looks at the
+// picture for the rest. 'auto': a long thing near its end, anything else round its middle.
+const HOLDS: [string, RegExp][] = [
+  ['handle', /\b(mug|cup|teacup|teapot|jug|pitcher|kettle|basket|bucket|lantern|purse|bag|handbag|briefcase|suitcase)s?$/],
+  ['loops', /\b(scissors?|shears|pliers)$/],
+  ['hilt', /\b(sword|saber|sabre|lightsaber|katana|knife|dagger|machete|screwdriver)s?$/],
+  [
+    'stem',
+    /\b(umbrella|axe|hammer|spear|staff|stick|wand|broom|mop|racket|bat|flower|rose|tulip|bouquet|lollipop|balloon|torch|microphone|mic|spoon|fork|spatula|pan|brush|paintbrush|pen|pencil|candle|sign|flag|fan|guitar|ukulele|violin|key|rod|pole|club|mace|cone|ice cream|magnifying glass|mirror)s?$/,
+  ],
+  ['tray', /\b(plate|bowl|salad|cake|cupcake|pizza|sandwich|burger|sushi|tray)s?$/],
+];
+export function holdFor(name: string): string {
+  const said = name.toLowerCase().trim();
+  const hold = HOLDS.find(([, words]) => words.test(said));
+  if (hold) return hold[0];
+  return CREATURE.test(said.split(/\s+/).at(-1) ?? '') ? 'tray' : 'auto';
+}
+
 export function sizeFor(name: string, place: Place): number {
   const last = name.toLowerCase().trim().split(/\s+/).at(-1) ?? '';
   // Worn where it belongs, on a small part of the face, or a picture of fire: as it is.

@@ -9,6 +9,8 @@ struct Pin: Decodable, Equatable {
   let thing: String  // "fire", or the picture's file:// URI
   let colors: String  // the fire's, "core,start,end" in hex; empty = natural
   let size: Float  // 1 = the usual size for that part of the body
+  var hold: String?  // how a picture is held in a hand: a `Hold` (HandGrip.swift)
+  var grip: Hold { hold.flatMap { Hold(rawValue: $0) } ?? .auto }
 }
 
 // Things on any part of the body, any number at once. Every part has a place in one table; what is
@@ -17,7 +19,7 @@ struct Pin: Decodable, Equatable {
 //   the face's distance; in a close selfie, where it finds no shoulders, they are worked out from the
 //   face (shoulders, neck, chest, stomach).
 // - Back camera: everything from Vision's body pose, the distance from the person's proportions.
-// - Hands: Vision's hand pose, left and right.
+// - Hands: Vision's hand pose, left and right. A picture there is held in the grip (HandGrip.swift).
 // Left and right: the front camera's picture is a mirror, so the person's left hand is on the left of
 // it, where a person facing the camera has their right one. In here everything goes by how it looks in
 // the picture; the names are changed over on the way in (`set`) and out (`state`).
@@ -71,6 +73,11 @@ final class BodyPins {
     var fire: Fireball?
     let anchor = AnchorEntity(world: .zero)
     let card = ModelEntity()
+    // In a hand: the same picture in the grip, and where the hand was when it was last placed.
+    let held = HeldProp()
+    var heldFrom: SIMD3<Float>?
+    var heldSeen: TimeInterval = 0
+    var inHand: Bool { fire == nil && (pin.place == "hand" || pin.place.hasSuffix("Hand")) }
     var aspect: Float = 0  // of the picture, 0 until it is ready
     var failed = false
     var at: SIMD3<Float>?
@@ -109,7 +116,8 @@ final class BodyPins {
       guard Self.fits[pin.place] != nil else { return nil }
       let old = items.first { $0.pin.id == pin.id && $0.pin.thing == pin.thing }
       let item = old ?? Item(pin)
-      if let old, old.pin.place != pin.place { old.at = nil }
+      if let old, old.pin.place != pin.place { old.at = nil; old.heldFrom = nil; old.held.forget() }
+      if let old, old.pin.hold != pin.hold { old.held.hold(as: pin.grip) }
       item.pin = pin
       if pin.thing == "fire" {
         if item.fire == nil { item.fire = Fireball(arView: arView) }
@@ -117,12 +125,14 @@ final class BodyPins {
       } else if old == nil {
         item.card.isEnabled = false
         item.anchor.addChild(item.card)
+        item.anchor.addChild(item.held.root)
         arView.scene.addAnchor(item.anchor)
         FaceHandFx.loadArtMaterial(pin.thing, eyeHoles: false, lift: true) { [weak item] result in
           guard let item else { return }
           guard case .success(let (art, material)) = result else { item.failed = true; return }
           item.aspect = Float(art.height) / Float(art.width)
           item.card.model = ModelComponent(mesh: .generatePlane(width: 1, height: 1), materials: [material])
+          item.held.load(art, material, hold: item.pin.grip)
         }
       }
       return item
@@ -264,7 +274,7 @@ final class BodyPins {
         if Self.spread(found) > Self.spread(body) { body = found }
       }
       // Hands: the palm, and how far away (a palm is about 8.5 cm long and its knuckles 6 cm wide).
-      var hands: [(palm: SIMD2<Float>, wrist: SIMD2<Float>, depth: Float, left: Bool)] = []
+      var hands: [(palm: SIMD2<Float>, wrist: SIMD2<Float>, depth: Float, left: Bool, seen: HandSeen)] = []
       for hand in wantHands ? (handRequest.results ?? []) : [] {
         guard let points = try? hand.recognizedPoints(.all) else { continue }
         func at(_ j: VNHumanHandPoseObservation.JointName) -> SIMD2<Float>? {
@@ -281,7 +291,13 @@ final class BodyPins {
         // Three knuckles in a row are two thirds of that at least.
         if perMetre == 0 { perMetre = simd_distance(knuckles[0], knuckles[knuckles.count - 1]) / 0.04 }
         let middleOfPalm = palm.reduce(.zero, +) / Float(palm.count)
-        hands.append((middleOfPalm, wrist ?? middleOfPalm, min(3, max(0.15, focal / max(perMetre, 1))), hand.chirality == .left))
+        let seen = HandSeen(points, looksRight: hand.chirality == .right, flipped: flipped) { p in
+          let q = FaceHandFx.unturn(p, turn)
+          let n = CGPoint(x: q.x, y: 1 - q.y).applying(display)
+          return CGPoint(x: n.x * size.width, y: n.y * size.height)
+        }
+        let depth = min(3, max(0.15, focal / max(perMetre, 1)))
+        hands.append((middleOfPalm, wrist ?? middleOfPalm, depth, hand.chirality == .left, seen))
       }
       // Which hand is which: the nearer wrist of the body when both are seen, or the one it is at, else
       // Vision's own guess.
@@ -331,7 +347,7 @@ final class BodyPins {
     return simd_distance(low, high)
   }
 
-  private func place(body: [String: SIMD2<Float>], hands: [(palm: SIMD2<Float>, wrist: SIMD2<Float>, depth: Float, left: Bool)],
+  private func place(body: [String: SIMD2<Float>], hands: [(palm: SIMD2<Float>, wrist: SIMD2<Float>, depth: Float, left: Bool, seen: HandSeen)],
                      focal: Float, faceDepth: Float?, toView: (SIMD2<Float>) -> CGPoint) {
     guard let arView else { return }
     let now = CACurrentMediaTime()
@@ -394,6 +410,20 @@ final class BodyPins {
       let side = isLeft ? "left" : "right"
       if let at = world(hand.palm, hand.depth - 0.03) { found(side + "Hand", at) }
       if let at = world(hand.wrist, hand.depth) { found(side + "Wrist", at) }
+    }
+    // Pictures in a hand sit in its grip.
+    for item in items where item.inHand && item.aspect > 0 {
+      guard let spot = spots[item.pin.place], spot.seen == now else { continue }
+      let nearest = item.pin.place == "hand"
+        ? palms.indices.filter { palms[$0] != nil }.min { simd_distance(palms[$0]!, spot.at) < simd_distance(palms[$1]!, spot.at) }
+        : used.firstIndex(of: item.pin.place == "leftHand")
+      guard let index = nearest else { continue }
+      let size = HeldProp.usual * item.pin.size
+      guard item.held.update(hands[index].seen, depth: hands[index].depth, size: size, sky: FaceHandFx.sky(in: arView), in: arView) != nil
+      else { continue }
+      item.held.root.position = .zero
+      item.heldFrom = spot.at
+      item.heldSeen = now
     }
     // A hand Vision misses for a moment (a fist, moving fast, seen from the side): the end of that arm,
     // unless the hand that is seen is there.
@@ -505,12 +535,21 @@ final class BodyPins {
           // Standing on it, or its middle there.
           let lift = fit.stands ? Fireball.radius * scale * 0.9 : 0
           fire.hold(at: spot.at + [0, lift, 0], scale: scale)
+        } else if item.inHand {
+          item.card.isEnabled = false
+          // While only the arm is seen, it goes along with that.
+          if let from = item.heldFrom {
+            if now - item.heldSeen > 0.12 { item.held.root.position = spot.at - from }
+            item.held.root.isEnabled = now - spot.seen < 0.5
+          } else { item.held.root.isEnabled = false }
         } else if item.aspect > 0 {
+          item.held.root.isEnabled = false
           show(item, fit, at: spot.at, arView)
         }
       } else {
         item.fire?.lost()
         item.card.isEnabled = false
+        item.held.root.isEnabled = false
       }
       item.fire?.tick(seconds)
     }
