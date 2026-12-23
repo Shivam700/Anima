@@ -50,6 +50,20 @@ public class ArCameraModule: Module {
       try CutOut.make(uri).absoluteString
     }
 
+    // Apple's language model on the phone, for requests the phrase list doesn't know (Understand.swift).
+    Function("understandState") { () -> String in
+      Understand.state
+    }
+
+    Function("understandWarmUp") { (instructions: String) in
+      Understand.warmUp(instructions)
+    }
+
+    // Fills in `form` (a JSON list of {name, about, choices?}) about `prompt`; resolves with JSON.
+    AsyncFunction("understand") { (instructions: String, prompt: String, form: String) async throws -> String in
+      try await Understand.ask(instructions, prompt, form)
+    }
+
     View(ArCameraView.self) {
       Events("onPlaced", "onTrackingChange", "onFxStats", "onSpeech", "onSpeechState")
 

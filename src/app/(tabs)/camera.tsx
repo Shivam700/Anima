@@ -27,10 +27,12 @@ import { ClearGlass } from '@/components/route-tab-bar';
 import { ThemedText } from '@/components/themed-text';
 import { Colors, DisplayFont, Spacing, TabBarSpace } from '@/constants/theme';
 import { fireColors } from '@/fx/fire-colors';
+import { modelState, warmUp } from '@/fx/apple-model';
 import { useFxScene } from '@/fx/fx-scene';
 import { eachPlace, isAmong, PLACE_WORDS, placeLabel, type Place } from '@/fx/places';
 import { holdFor, isKnownThing, sizeFor } from '@/fx/prop-size';
 import { namesOf, saveArt } from '@/fx/saved-art';
+import { INSTRUCTIONS, isSpokenTo, understand, unsure, worthAsking } from '@/fx/understand';
 import { carryUsed, findCommands, hasWake, isAsking, unfinished, waitFor, whyNothing, type Thing, type VoiceCommand } from '@/fx/voice-commands';
 import { MakeError, makeSpoken, meantBy, type MakeStep } from '@/props/make-spoken';
 import { makeId, newPanel, useStudio } from '@/state/studio';
@@ -103,11 +105,13 @@ function readOnboarded() {
   }
 }
 
-async function markOnboarded() {
+// Told once that Apple Intelligence is turned off.
+const toldFile = () => new File(new Directory(Paths.document, 'camera'), 'told-intelligence-off.json');
+
+async function markOnboarded(file = onboardingFile()) {
   try {
     const dir = new Directory(Paths.document, 'camera');
     if (!dir.exists) dir.create({ idempotent: true, intermediates: true });
-    const file = onboardingFile();
     if (!file.exists) file.create();
     await file.write(JSON.stringify({ at: Date.now() }));
   } catch {
@@ -126,7 +130,9 @@ type Make = Extract<VoiceCommand, { kind: 'make' }>;
 // How long the words must stay the same before something is made: it costs money.
 const SURE_MS = 1300;
 const MOST_AT_ONCE = 2;
-// How soon to say why nothing happened, and for how long after asking a thing's name alone will do.
+// How soon the phone's language model is asked what was meant by words the phrase list doesn't know, or
+// without it, why nothing happened is said; and for how long after asking a thing's name alone will do.
+const UNDERSTAND_MS = 700;
 const EXPLAIN_MS = 1800;
 const AGAIN_MS = 12_000;
 // Things often asked for, for speech recognition to expect.
@@ -182,6 +188,10 @@ export default function CameraScreen() {
   const lastAsk = useRef(0);
   const explain = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastCommand = useRef({ key: '', at: 0 });
+  // The phone's language model is working out what was meant (one question at a time), and when
+  // something was last done by voice.
+  const thinking = useRef(false);
+  const lastDone = useRef(0);
   const heard = useRef<HeardWordsRef>(null);
   // Words that may go on ("give me a fire…"), held back briefly for the rest.
   const waiting = useRef<{ text: string; timer: ReturnType<typeof setTimeout> } | null>(null);
@@ -345,6 +355,7 @@ export default function CameraScreen() {
         if (segment !== transcript.current.segment) {
           // A new stretch of speech: finish reading the last one first.
           if (waiting.current) readCommands(waiting.current.text, true);
+          if (explain.current && transcript.current.text) workOut();
           transcript.current = { segment, used: 0, text: '' };
         }
         // The recognizer may have rewritten the words already used ("Give me fire" becomes "Oh give
@@ -369,13 +380,9 @@ export default function CameraScreen() {
           waiting.current = { text, timer };
         }
         readCommands(text, !more);
-        // Asked for and nothing came of it: say why.
+        // Nothing came of it: see what was meant, or say why.
         if (explain.current) clearTimeout(explain.current);
-        explain.current = setTimeout(() => {
-          if (transcript.current.text !== text) return;
-          const why = whyNothing(text, transcript.current.used, thingNames, paintingNames);
-          if (why) setStatus(why);
-        }, EXPLAIN_MS);
+        explain.current = setTimeout(() => workOutLatest.current(), modelState() === 'ready' ? UNDERSTAND_MS : EXPLAIN_MS);
       },
     },
     face === 'prop' && faceProp ? faceProp.uri : fire?.face,
@@ -396,21 +403,32 @@ export default function CameraScreen() {
     if (__DEV__ && found.commands.length) {
       console.log(`[voice] "${text.slice(transcript.current.used)}" → ${JSON.stringify(found.commands)} props=${JSON.stringify(propNames)}`);
     }
+    const asked = text.slice(transcript.current.used, found.used);
     // What was heard, on screen, so a word heard wrong can be told from one not understood.
-    if (found.commands.length) heard.current?.show(text.slice(transcript.current.used, found.used), true);
+    if (found.commands.length) heard.current?.show(asked, true);
     else heard.current?.show(text.slice(found.used));
     transcript.current.used = found.used;
     if (found.commands.length) {
       glowFor(700);
       showCue(false);
     } else if (listening) glowFor(2500);
-    for (const command of found.commands) {
+    // Something came of it, but maybe not what was meant ("a crowd on my head"): ask first.
+    const doubt = found.commands.length && !thinking.current && modelState() === 'ready' ? unsure(found.commands, asked) : undefined;
+    if (doubt) {
+      void workOutWords(asked, () => doubt === 'list' && act(found.commands, text));
+      return;
+    }
+    act(found.commands, text);
+  }
+  function act(commands: VoiceCommand[], text: string) {
+    for (const command of commands) {
       // A rewritten transcript can bring back a command already done: once is enough.
       const key = JSON.stringify(command), now = Date.now();
       // ("Bigger, bigger" is meant.)
       const again = command.kind === 'size' ? 900 : 4000;
       if (key === lastCommand.current.key && now - lastCommand.current.at < again) continue;
       lastCommand.current = { key, at: now };
+      lastDone.current = now;
       void obey(command, text).catch(() => setStatus('That didn’t work. Try again.'));
     }
   }
@@ -418,6 +436,73 @@ export default function CameraScreen() {
   useEffect(() => {
     readLatest.current = readCommands;
   });
+
+  // What is on the person, as the language model is told it, the newest last.
+  function onNow() {
+    const list = worn.map((w) => `${w.source ? propLabel(w.source) : 'fire'} on ${placeLabel(w.place)}`);
+    const hand = heldProp ? `${propLabel(heldProp)} in the hand` : fireball ? 'fireball in the hand' : '';
+    if (plumOn) list.unshift('Plum the avatar on the head');
+    if (face === 'prop' && faceProp) list.unshift(`${propLabel(faceProp.source)} on the face`);
+    if (hand && latest.current.where === 'hand') list.push(hand);
+    else if (hand) list.unshift(hand);
+    return list;
+  }
+  // The speaker paused, and some of what was said led to nothing.
+  function workOut() {
+    explain.current = null;
+    // Understood, and only waiting for more words.
+    if (waiting.current) return;
+    if (thinking.current) {
+      explain.current = setTimeout(() => workOutLatest.current(), 300);
+      return;
+    }
+    const { text, used } = transcript.current;
+    const said = text.slice(used);
+    void workOutWords(said, () => {
+      const why = whyNothing(text, used, thingNames, paintingNames);
+      if (why && transcript.current.text === text) setStatus(why);
+    });
+  }
+  // Asks the phone's language model what was meant and does it. `otherwise`: when it can't tell.
+  async function workOutWords(said: string, otherwise: () => void) {
+    const state = modelState();
+    const scene = { names: thingNames, paintings: paintingNames, on: onNow() };
+    if (state !== 'ready' || !worthAsking(said, scene)) {
+      if (state === 'off' && isSpokenTo(said) && !toldFile().exists) {
+        void markOnboarded(toldFile());
+        setStatus('Turn on Apple Intelligence in the iPhone’s Settings and I’ll understand more ways of asking.');
+      } else otherwise();
+      return;
+    }
+    const at = Date.now(), { text, segment } = transcript.current;
+    thinking.current = true;
+    const understood = await understand(said, scene);
+    thinking.current = false;
+    if (__DEV__) console.log(`[understand] ${Date.now() - at} ms "${said}" → ${JSON.stringify(understood)}`);
+    // Something else was asked for and done meanwhile.
+    if (lastDone.current > at) return;
+    if (!understood) return otherwise();
+    if (understood.costs) return setStatus(`Say “Anima, ${understood.phrase}” and I’ll make one.`);
+    const now = transcript.current;
+    const same = now.segment === segment;
+    // Paid for, so only if nothing was added to what was said: the whole of it is asked about next.
+    if (same && now.text !== text && understood.commands.some((c) => c.kind === 'make')) return;
+    if (same) now.used = Math.max(now.used, carryUsed(text, text.length, now.text));
+    heard.current?.show(understood.phrase, true);
+    glowFor(700);
+    showCue(false);
+    actLatest.current(understood.commands, understood.phrase);
+  }
+  // Both run a moment after the words were said, with what is on by then.
+  const workOutLatest = useRef(workOut);
+  const actLatest = useRef(act);
+  useEffect(() => {
+    workOutLatest.current = workOut;
+    actLatest.current = act;
+  });
+  useEffect(() => {
+    if (isFocused) warmUp(INSTRUCTIONS);
+  }, [isFocused]);
   useEffect(
     () => () => {
       if (waiting.current) clearTimeout(waiting.current.timer);
