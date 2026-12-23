@@ -196,9 +196,11 @@ final class SpeechListener {
   // Not private for the tests, which have no microphone to ask for.
   func begin() {
     retry?.cancel()
-    guard wanted, let recognizer, recognizer.isAvailable else {
+    // Switched off while it waited to start again.
+    guard wanted else { return }
+    guard let recognizer, recognizer.isAvailable else {
       onState?("unavailable")
-      if wanted { tryAgain(after: 5) }
+      tryAgain(after: 5)
       return
     }
     end()

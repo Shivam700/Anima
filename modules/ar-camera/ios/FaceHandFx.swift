@@ -21,7 +21,7 @@ import Vision
 //   face and a little behind it; the art stays upright, faces the camera and follows the person.
 final class FaceHandFx {
   private weak var arView: ARView?
-  private let handSize: Float  // "bigger", "smaller": of what is in the hand
+  var handSize: Float  // "bigger", "smaller": of what is in the hand
   private let showMask: Bool
   private let showFire: Bool  // the fire mask's crown and head flames (Shiv's mask only)
   // The 3D fire character is on (front camera): its head sits just behind the worn face.

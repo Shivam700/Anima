@@ -124,8 +124,9 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   // How big what is in the hand is, 1 = as usual.
   var handSize: Float = 1 {
     didSet {
-      guard handSize != oldValue, running, effects.contains("fireball") || effects.contains("prop") else { return }
-      swapEffects()
+      // In place: making the effect again would take the prop out of the hand while its picture loads.
+      fx?.handSize = handSize
+      outgoing?.handSize = handSize
     }
   }
   // The fire is in the hand or on the head.

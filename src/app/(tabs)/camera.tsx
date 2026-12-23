@@ -257,11 +257,13 @@ export default function CameraScreen() {
 
   // The props' names ("red mug"), for voice: "Hey Anima, place the red mug in my hand".
   // Props added before they were named get a name once (asked of the image service, then kept).
-  const [propNames, setPropNames] = useState<string[]>([]);
+  // Kept by picture, not by number: props come and go while a name is still being found.
+  const [nameOf, setNameOf] = useState<Record<string, string>>({});
+  const propNames = useMemo(() => props.map((uri) => nameOf[uri] ?? ''), [props, nameOf]);
   // Everything that can be asked for by name: the app's own 3D props, the person's props, then the person's own paintings.
   const things = useMemo(() => [...MODELS.map((m) => `model:${m}`), ...props, ...artworks.map((a) => a.uri)], [props, artworks]);
   const paintingNames = useMemo(() => artworks.map((a) => a.name ?? ''), [artworks]);
-  const thingNames = useMemo(() => [...MODELS, ...props.map((_, i) => propNames[i] ?? ''), ...paintingNames], [props, propNames, paintingNames]);
+  const thingNames = useMemo(() => [...MODELS, ...propNames, ...paintingNames], [propNames, paintingNames]);
   // One request per prop at a time; a failed one is asked again next time.
   const naming = useRef(new Map<string, Promise<string>>());
   function nameOnce(uri: string) {
@@ -271,7 +273,7 @@ export default function CameraScreen() {
         .catch(() => '')
         .then((name) => {
           if (!name) naming.current.delete(uri);
-          else setPropNames((current) => props.map((p, j) => (p === uri ? name : (current[j] ?? ''))));
+          else setNameOf((current) => ({ ...current, [uri]: name }));
           return name;
         });
       naming.current.set(uri, pending);
@@ -283,7 +285,7 @@ export default function CameraScreen() {
     void (async () => {
       const names = await namesOf(props, 'fx-props').catch(() => props.map(() => ''));
       if (!alive) return;
-      setPropNames(names);
+      setNameOf((current) => ({ ...current, ...Object.fromEntries(props.flatMap((uri, i) => (names[i] ? [[uri, names[i]]] : []))) }));
       for (const [i, uri] of props.entries()) {
         if (!names[i]) await nameOnce(uri);
         if (!alive) return;
@@ -292,7 +294,7 @@ export default function CameraScreen() {
     return () => {
       alive = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- names are read again when the props change or the tab opens (the Collection names new props)
+    // Names are read again when the props change or the tab opens (the Collection names new props)
   }, [props, isFocused]);
 
   // "The mask" when no prop is known by that name yet: the props still unnamed are named now
@@ -561,7 +563,9 @@ export default function CameraScreen() {
   }, [face, fxArt, fxMask, fxAvatar]);
 
   // Holding a prop: ARKit is given a saved copy of the picture.
+  const holds = useRef(0);
   async function hold(uri: string | null) {
+    const ask = ++holds.current;
     setHeldProp(uri);
     if (!uri) {
       setHeldUri('');
@@ -574,7 +578,9 @@ export default function CameraScreen() {
     }
     setHandSize(sizeFor(thingNames[things.indexOf(uri)] ?? '', 'hand'));
     try {
-      setHeldUri(await (props.includes(uri) ? saveArt(uri, 'fx-props') : wholePicture(uri)));
+      const saved = await (props.includes(uri) ? saveArt(uri, 'fx-props') : wholePicture(uri));
+      // Unless something else went in the hand meanwhile.
+      if (ask === holds.current) setHeldUri(saved);
     } catch {
       setStatus('That prop could not be used. Try another.');
     }
@@ -1051,7 +1057,7 @@ export default function CameraScreen() {
       if (uri && isModel(uri)) return setStatus('That one keeps its name.');
       if (!uri) return setStatus(props.length ? 'No prop by that number.' : 'No props yet: add one on the Collection tab.');
       await saveArt(uri, 'fx-props', command.name);
-      setPropNames((current) => props.map((p, j) => (p === uri ? command.name : (current[j] ?? ''))));
+      setNameOf((current) => ({ ...current, [uri]: command.name }));
       setStatus(`Named “${command.name}”. Say “put my ${command.name} on my shoulder”.`);
       return;
     }
@@ -1202,15 +1208,21 @@ export default function CameraScreen() {
     }
   }
 
-  // Leaving the tab ends the take.
+  // Leaving the tab ends the take, also one that is only just starting.
+  const starting = useRef(false);
+  const onScreen = useRef(false);
   const stopRef = useRef(stop);
   useEffect(() => {
     stopRef.current = stop;
   });
   useFocusEffect(
     useCallback(
-      () => () => {
-        if (take.current.started && !take.current.stopping) void stopRef.current();
+      () => {
+        onScreen.current = true;
+        return () => {
+          onScreen.current = false;
+          if (take.current.started && !take.current.stopping) void stopRef.current();
+        };
       },
       [],
     ),
@@ -1226,6 +1238,9 @@ export default function CameraScreen() {
       await stop();
       return;
     }
+    // A second tap, or "action" said while tapping, must not start a second recording over the first.
+    if (starting.current || take.current.started) return;
+    starting.current = true;
     try {
       const sound = await startRecording();
       if (sound === false) setStatus('Recording without sound: the microphone isn’t available.');
@@ -1234,8 +1249,11 @@ export default function CameraScreen() {
       setElapsed(0);
       setRecording(true);
       showCue(true);
+      if (!onScreen.current) await stop();
     } catch {
       setStatus('Recording could not start. Try again.');
+    } finally {
+      starting.current = false;
     }
   }
 

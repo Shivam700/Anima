@@ -33,15 +33,7 @@ export async function makeSpoken(name: string, onStep: (step: MakeStep) => void)
   await file.write(bytesFromBase64(drawn.slice(drawn.indexOf(',') + 1)));
   // No object found: the camera takes the plain background away itself.
   const picture = (await cutOutOnPhone(file.uri)) ?? file.uri;
-  return { picture, saved: await saveInTurn(picture, name) };
-}
-
-// The list of saved props is one file: two props finished together are written one after the other.
-let saving: Promise<unknown> = Promise.resolve();
-function saveInTurn(picture: string, name: string) {
-  const turn = saving.catch(() => {}).then(() => saveArt(picture, 'fx-props', name));
-  saving = turn;
-  return turn;
+  return { picture, saved: await saveArt(picture, 'fx-props', name) };
 }
 
 // The Expo server prepares this route the first time it is asked, which takes a few seconds: done as the
