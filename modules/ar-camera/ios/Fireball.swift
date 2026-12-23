@@ -28,7 +28,7 @@ final class Fireball {
   private let ball = Entity()  // turned to the camera, its middle at the ball's middle
   private let card = ModelEntity()
   private let glow = ModelEntity()
-  private let lamp = PointLight()  // lights 3D things near it, the fire character when it is on
+  private let lamp = PointLight()  // lights 3D things near it
 
   private let book: Book
   private let pages: [MeshResource]

@@ -13,6 +13,11 @@ import { isOnlyPlace, PLACE_UNFINISHED, placeNext, placesIn, type Place, type Pl
 //   often drops "Anima", and these phrases are clear enough on their own.
 // What is put somewhere: fire, or one of the user's props. Neither: "it", the last thing asked for.
 export type Thing = { fire?: boolean; color?: string; name?: string; index?: number };
+// The suit, the shirt and the gold fire character are still understood, so asking for one is answered
+// and never taken for something else, but there is nothing to put on.
+type Gone = 'suit' | 'shirt' | 'avatar';
+export type VoiceEffect = FxEffect | Gone;
+export const isGone = (effect: VoiceEffect): effect is Gone => effect === 'suit' || effect === 'shirt' || effect === 'avatar';
 export type VoiceCommand =
   // `source`: for the shirt, which picture: the fire artwork or the user's art.
   // `camera`: who it is for, when the phrase says: "their face" (back camera), "my face" (front).
@@ -21,8 +26,8 @@ export type VoiceCommand =
   // `index`: which of the user's props, by its number on the Collection tab ("prop number 1"), from 1.
   // `color`: the fireball's colour, when said ("a blue fireball").
   // `unnamed`: something for the hand, but the phrase never says it is fire ("put it in my hand").
-  | { kind: 'on'; effect: FxEffect; color?: string; unnamed?: boolean; source?: 'fire' | 'art'; camera?: 'front' | 'back'; onFace?: boolean; name?: string; index?: number }
-  | { kind: 'off'; effect: FxEffect; name?: string; index?: number }
+  | { kind: 'on'; effect: VoiceEffect; color?: string; unnamed?: boolean; source?: 'fire' | 'art'; camera?: 'front' | 'back'; onFace?: boolean; name?: string; index?: number }
+  | { kind: 'off'; effect: VoiceEffect; name?: string; index?: number }
   | { kind: 'camera'; to: 'front' | 'back' | 'flip' }
   // "Throw it": the fireball in the hand flies off.
   | { kind: 'throw' }
@@ -86,7 +91,7 @@ const PLUM = /\b(plum|plums|plumb|plump|plume)\b|\bavatars?\b|\b(furry|fluffy|3 
 // Asked for without a verb the list above has: "I want an avatar", "can I be Plum", or just "Plum".
 const ASKS_PLUM = new RegExp(`^(?:(?:i want|i'd like|i would like|let me|can i|make|be|become)\\b.*?)?(?:an? |the )?(?:${PLUM.source})[.!?]?$`, 'i');
 
-export function effectIn(phrase: string): FxEffect | null {
+export function effectIn(phrase: string): VoiceEffect | null {
   const p = heard(phrase);
   if (CHARACTER.test(p)) return 'avatar';
   // "Put out Plum's fire": the fire is what is meant.
@@ -238,7 +243,7 @@ function named(name: string | undefined, phrase: string, index?: number, canMake
   return command;
 }
 
-function on(effect: FxEffect, phrase: string): VoiceCommand {
+function on(effect: VoiceEffect, phrase: string): VoiceCommand {
   const command: VoiceCommand = { kind: 'on', effect, camera: whoIn(phrase) };
   if (effect === 'shirt' || effect === 'suit') command.source = sourceIn(phrase);
   if (effect === 'fireball') {

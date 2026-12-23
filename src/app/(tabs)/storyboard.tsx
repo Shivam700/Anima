@@ -1,3 +1,4 @@
+import { Image, type ImageProps } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -33,7 +34,6 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { DropIn } from '@/components/drop-in';
 import { Icon } from '@/components/icon';
-import { EditedImage } from '@/components/scene-editor';
 import { ThemedText } from '@/components/themed-text';
 import { DisplayFont, FontFamily, Gutter, MaxContentWidth, Spacing, TabBarSpace } from '@/constants/theme';
 import {
@@ -89,6 +89,15 @@ const REEL_BG = '#111111';
 const TAKE_SHARE = 346 / 393;
 const TAKE_RATIO = 735 / 346;
 const TAKE_GAP = 9;
+
+// A shot's still, filling its card; taps go through to the card.
+function StillImage({ source }: { source: ImageProps['source'] }) {
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <Image source={source} contentFit="cover" style={StyleSheet.absoluteFill} />
+    </View>
+  );
+}
 
 // At a glance, the card in the middle of the reel plays its clip (silently, on a loop) from its
 // own moment; the still shows until the video's first frame is ready.
@@ -283,7 +292,7 @@ function Still({
               panel.note ? `, ${panel.note}` : ''
             }`}
             style={StyleSheet.absoluteFill}>
-            <EditedImage source={panel.source} edit={panel.edit} />
+            <StillImage source={panel.source} />
             {playing && panel.video ? <GlanceVideo uri={panel.video} time={panel.time} /> : null}
             {panel.takes.length > 1 && (
               <ThemedText style={styles.takesLabel}>{panel.takes.length} Takes</ThemedText>
@@ -684,7 +693,7 @@ export default function StoryboardScreen() {
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.growBackdrop, backdropStyle]} />
         {growingNow && !opened ? (
           <Animated.View pointerEvents="none" style={[styles.grow, growStyle]}>
-            <EditedImage source={growingNow.source} edit={growingNow.edit} />
+            <StillImage source={growingNow.source} />
           </Animated.View>
         ) : null}
         {opened && (
@@ -786,7 +795,7 @@ export default function StoryboardScreen() {
                           height: Math.round(takeWidth * TAKE_RATIO),
                         },
                       ]}>
-                      <EditedImage source={take.source} edit={opened.edit} />
+                      <StillImage source={take.source} />
                       {/* The take in view plays its clip, with sound. */}
                       {take.video && i === Math.min(takeView, opened.takes.length - 1) ? (
                         <GlanceVideo uri={take.video} time={take.time} muted={false} />

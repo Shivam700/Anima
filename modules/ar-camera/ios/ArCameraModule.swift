@@ -89,11 +89,6 @@ public class ArCameraModule: Module {
         view.art = art
       }
 
-      // The artwork (file:// or data: URI) the "shirt" effect wears; empty = the fire artwork.
-      Prop("shirtArt") { (view: ArCameraView, shirtArt: String) in
-        view.shirtArt = shirtArt
-      }
-
       // "front" or "back": which camera the effects use.
       Prop("camera") { (view: ArCameraView, camera: String) in
         view.camera = camera

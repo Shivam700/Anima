@@ -17,7 +17,6 @@ export function useFxScene(
   onStats?: (stats: FxStats) => void,
   voice?: { listening: boolean; onText: (text: string, segment: number) => void; onState: (state: string) => void },
   art?: string,
-  shirtArt?: string,
   prop?: string,
   camera: 'front' | 'back' = 'front',
   fireColors = '',
@@ -34,7 +33,6 @@ export function useFxScene(
       ref={ref}
       effects={effects}
       art={art ?? ''}
-      shirtArt={shirtArt ?? ''}
       prop={prop ?? ''}
       camera={camera}
       fireColors={fireColors}

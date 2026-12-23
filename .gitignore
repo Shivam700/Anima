@@ -42,8 +42,6 @@ example
 /ios
 /android
 modules/ar-camera/ios/assets/*.usdz
-# The fire character is part of the app (made by scripts/make-fire-model.mjs); its .glb is only a preview.
-!modules/ar-camera/ios/assets/fire-figure.usdz
 # Plum's head is part of the app too (made by scripts/plum/build.py).
 !modules/ar-camera/ios/assets/plum-head.usdz
 # Plum's body, made by scripts/plum/body.py.

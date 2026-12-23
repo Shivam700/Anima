@@ -17,7 +17,7 @@ The app has three tabs, with a custom glass tab bar (`src/components/route-tab-b
   Midianga painting with a drawer of props over it. "Add prop" cuts the object out
   of a photo, on the phone, and names it for voice. "Describe" makes a prop from words.
 - **Camera** (`src/app/(tabs)/camera.tsx`): the AR camera. It opens on the person as they
-  are; the avatar comes on only when asked for ("put on the fire character"). It has a voice-driven
+  are; the avatar comes on only when asked for ("give me an avatar"). It has a voice-driven
   shutter, a 15 s countdown, a props drawer, pinning, and the camera flip. The voice commands live
   in `src/fx/voice-commands.ts`.
 - **Shots** (`src/app/(tabs)/storyboard.tsx`): a looping reel of the recorded shots and their
@@ -38,11 +38,8 @@ the Camera tab's top left.
   Native `Animated` (spring entrances: `src/components/drop-in.tsx`), `@shopify/react-native-skia`,
   `expo-video`, and the Circular Std font (`assets/fonts`).
 - **Native AR module** (`modules/ar-camera`, a local Expo module in Swift, iOS only):
-  - **ARKit + RealityKit:** face tracking (`ARFaceTrackingConfiguration`); body tracking on the
-    back camera.
-  - **The avatar:** `FireAvatar.swift` drives the rigged USDZ (`assets/fire-figure.usdz`, Mixamo
-    skeleton) with the solver in `AvatarRig.swift`. Joints come from Vision body pose on the
-    front camera, and from ARKit body anchors on the back camera.
+  - **ARKit + RealityKit:** face tracking (`ARFaceTrackingConfiguration`) on the front camera, world
+    tracking on the back one.
   - **Plum's head:** `PlumHead.swift` wears `assets/plum-head.usdz` (made by `scripts/plum/build.py`)
     over the person's head and moves its mouth, eyes and ears with ARKit's face. Say "give me an
     avatar" or "Plum".
@@ -90,10 +87,8 @@ the Camera tab's top left.
   - **Replicate:** Google **Nano Banana** cuts a photographed prop out onto black
     (`/api/cutout`), only when the phone's own cut-out (`CutOut.swift`) finds no object.
     **Gemini 3 Flash** names it for voice. **FLUX Schnell** makes described images (`/api/generate`). **TRELLIS** turns a prop into a 3D Gaussian splat (`/api/splat`).
-    **Nano Banana Pro** redrew the character into an A-pose (`scripts/make-fire-pose.mjs`).
   - **fal:** FLUX Kontext for style-referenced images, and FLUX video edit for "make it real"
     (`/api/make-real`).
-  - **Tripo** (`scripts/make-fire-model.mjs`): image to rigged 3D model to USDZ for the avatar.
 - **Storage:** `expo-file-system`. The studio state (`src/state/studio.tsx`) keeps the artwork,
   props and shots on the device. `src/fx/saved-art.ts` keeps the prepared props and their voice
   names.
@@ -101,8 +96,7 @@ the Camera tab's top left.
 ## Running it
 
 - **Keys** go in `.env.local`, which is git-ignored; see `.env.example`. They are
-  `REPLICATE_API_TOKEN` (cut-outs, names, images, splats), the fal key (`FAL_KEY`), and
-  `TRIPO_API_KEY` (avatar model script only). Never commit them or print them.
+  `REPLICATE_API_TOKEN` (cut-outs, names, images, splats) and the fal key (`FAL_KEY`). Never commit them or print them.
 - **Dev server:** `npx expo start` serves both the app's JavaScript and the API routes.
 - **The camera needs a physical iPhone with Face ID.** The simulator has no ARKit face tracking.
   Build a development build with Xcode (`npx expo run:ios --device`). Swift changes in
