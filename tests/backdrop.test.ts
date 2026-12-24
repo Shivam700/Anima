@@ -279,3 +279,36 @@ test('what it says is a sentence, and does not claim the painting is there befor
     assert.match(phone.line, /^Putting .+ behind you\.$/, words);
   }
 });
+
+test('it says the painting is behind them once the camera has drawn it, and only once', async () => {
+  const phone = fakePhone({ paintings: PAINTINGS });
+  phone.scene.backdropState('on cut-out 60 looks');
+  assert.equal(phone.line, '');
+  await phone.hear('put my painting behind me');
+  phone.scene.backdropState('loading cut-out 0 looks');
+  assert.match(phone.line, /^Putting /);
+  phone.scene.backdropState('on cut-out 7 looks');
+  assert.equal(phone.line, 'Your painting is behind you.');
+  phone.line = '';
+  phone.scene.backdropState('on cut-out 60 looks');
+  assert.equal(phone.line, '');
+});
+
+test('taken off, or failed, before it was drawn: it never says the painting is there', async () => {
+  const phone = fakePhone({ paintings: PAINTINGS });
+  await phone.hear('put my painting behind me');
+  await phone.hear('remove the background');
+  const line = phone.line;
+  phone.scene.backdropState('on cut-out 3 looks');
+  assert.equal(phone.line, line);
+  await phone.hear('put my painting behind me');
+  phone.scene.backdropState('failed: no shader');
+  phone.scene.backdropState('on cut-out 3 looks');
+  assert.doesNotMatch(phone.line, /is behind you/);
+});
+
+test('one without a name of its own is "your painting"', async () => {
+  const phone = fakePhone({ paintings: [{ ...PAINTINGS[0], name: 'painting' }] });
+  await phone.hear('put the painting behind me');
+  assert.equal(phone.line, 'Putting your painting behind you.');
+});

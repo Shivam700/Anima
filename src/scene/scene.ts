@@ -434,6 +434,7 @@ export function createScene(parts: SceneParts) {
     showBehind,
     chooseBehind,
     backdropOff,
+    backdropState: backdrop.state,
     hold: async (uri: string | null) => {
       if (!uri || allowed('props')) await props.hold(uri);
     },

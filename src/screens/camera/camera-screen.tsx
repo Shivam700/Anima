@@ -249,6 +249,10 @@ export default function CameraScreen() {
     readyMaker();
   }, [isFocused]);
   useCameraLog(stats, on);
+  // The painting is drawn, or failed: a moment after it was asked for.
+  useEffect(() => {
+    if (stats?.backdrop) scene.backdropState(stats.backdrop);
+  }, [stats, scene]);
   const fxBall = stats?.fireball ?? '';
   // Lit: the hand is up, so the hint to raise it has done its job.
   useEffect(() => {

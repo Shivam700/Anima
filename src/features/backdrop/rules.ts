@@ -10,8 +10,11 @@ export function createBackdrop(host: Host) {
   const now = () => (host.things().paintings.some((p) => p.uri === on) ? on : '');
   // The person is choosing one of their pictures.
   let choosing = false;
+  // Asked for, and not seen drawn yet.
+  let coming = false;
   function set(uri: string) {
     on = uri;
+    coming = uri !== '';
     host.changed();
   }
 
@@ -23,7 +26,9 @@ export function createBackdrop(host: Host) {
       const { uri } = host.things().paintings[at];
       set(uri);
       // It takes a moment to come on.
-      host.say(`Putting ${labelOf(uri, host.things())} behind you.`);
+      // The app itself calls the first one "painting".
+      const name = labelOf(uri, host.things());
+      host.say(`Putting ${name === 'painting' ? 'your painting' : name} behind you.`);
     },
     // Any of their pictures, picked there and then, and behind them at once.
     async choose(pick: () => Promise<string | null>) {
@@ -38,6 +43,13 @@ export function createBackdrop(host: Host) {
       host.say('Putting your painting behind you.');
     },
     takeOff: () => set(''),
+    // How the camera is getting on with it, in its own words: "loading …", "on …" or "failed: …". It is only said
+    // to be there once it is.
+    state(is: string) {
+      if (!coming || !/^(?:on|failed)\b/.test(is)) return;
+      coming = false;
+      if (is.startsWith('on')) host.say('Your painting is behind you.');
+    },
     // For the camera.
     draw: () => ({ backdrop: now() }),
   };
