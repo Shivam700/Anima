@@ -38,10 +38,11 @@ struct PersonMask {
 
   // The same for a point of the screen.
   func onScreen(_ picture: Picture) -> (SIMD2<Float>) -> Float {
-    let back = picture.display.inverted()
+    // Not the picture itself: it would keep the camera's.
+    let back = picture.display.inverted(), view = picture.view, turn = picture.turn
     return { v in
-      let q = CGPoint(x: CGFloat(v.x) / picture.view.width, y: CGFloat(v.y) / picture.view.height).applying(back)
-      return self.at(Picture.turned(CGPoint(x: q.x, y: 1 - q.y), picture.turn))
+      let q = CGPoint(x: CGFloat(v.x) / view.width, y: CGFloat(v.y) / view.height).applying(back)
+      return self.at(Picture.turned(CGPoint(x: q.x, y: 1 - q.y), turn))
     }
   }
 }

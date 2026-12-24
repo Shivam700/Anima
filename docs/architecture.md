@@ -124,9 +124,10 @@ about effects become one: `scene`, a list with one entry per feature.
 
 ## 5. What they share, and how one can't break another
 
-- **The hands are found once.** `Seeing.swift` looks for them once for everything that asks, so two parts can't disagree
-  about where a hand is. The body and the person's outline are found beside that, for whoever needs them: fire in one hand
-  must not wait for what a prop in the other needs (measured on a Mac: a quarter to a third fewer looks). Still separate: `PersonEraser` cuts the person out again, and the avatar's body has its own tracker (MediaPipe).
+- **The hands are found once.** `Seeing.swift` looks for them once in a picture, for everything that needs them there. The body
+  and the person's outline are found beside that, for each that needs them: the fire in the raised hand must not wait for
+  what a prop on a named hand needs (measured on a Mac: a quarter to a third fewer looks). Still found twice: the outline,
+  with a prop both in the raised hand and on a named one. Still separate: `PersonEraser` cuts the person out again, and the avatar's body has its own tracker (MediaPipe).
 - **One order of drawing**, in one file: camera picture → sky → dreamy → cover the person → 3D things → lights.
   RealityKit draws the 3D things together with the camera picture, so the background steps really run after it. They
   leave 3D things alone by their depth, as `PersonEraser` does now.

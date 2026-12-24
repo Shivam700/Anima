@@ -268,6 +268,7 @@ final class BodyPins: Watcher {
 
   func reader(of picture: Picture, _ camera: ARCamera) -> Seeing.Reader? {
     let needs = self.needs, image = picture.size, focal = picture.focal, turn = picture.turn, flipped = picture.flipped
+    let display = picture.display, view = picture.view
     let faceDepth = face.flatMap { CACurrentMediaTime() - $0.seen < 1 ? Self.depth(of: Self.position($0.transform), from: camera) : nil }
 
     return { [weak self] found in
@@ -332,8 +333,8 @@ final class BodyPins: Watcher {
       return {
         guard let self else { return }
         self.place(body: seen, hands: seenHands, focal: focal, faceDepth: faceDepth) { p in
-          let n = CGPoint(x: CGFloat(p.x) / image.width, y: 1 - CGFloat(p.y) / image.height).applying(picture.display)
-          return CGPoint(x: n.x * picture.view.width, y: n.y * picture.view.height)
+          let n = CGPoint(x: CGFloat(p.x) / image.width, y: 1 - CGFloat(p.y) / image.height).applying(display)
+          return CGPoint(x: n.x * view.width, y: n.y * view.height)
         }
       }
     }

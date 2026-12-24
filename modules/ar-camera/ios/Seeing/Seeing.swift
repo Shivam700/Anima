@@ -3,10 +3,10 @@ import RealityKit
 import Vision
 
 // Finds what is in the camera's picture: the hands, the body and the person's outline.
-// - The hands are looked for once for everything that needs them, so two that look for the same hand get the
-//   same answer.
-// - What else a watcher needs is found beside that, on a lane of its own: fire in one hand never waits for the
-//   body and the outline that a prop in the other hand needs.
+// - The hands are looked for once in a picture, for everything that needs them there.
+// - What else a watcher needs is found beside that, on a lane of its own: the fire in the raised hand never
+//   waits for the body and the outline that a prop on a named hand needs. (Two things on named hands are one
+//   watcher, BodyPins, and wait for each other.)
 // - On every other camera frame, off the main thread, and a watcher is left out while its last look is still
 //   running, so the picture never waits. Only what somebody needs is looked for.
 final class Seeing {
@@ -59,7 +59,7 @@ final class Seeing {
     let asking = zip(lanes, watchers).compactMap { lane, watcher -> (lane: Lane, watcher: Watcher, needs: Set<Need>)? in
       guard !lane.busy, let watcher else { return nil }
       let needs = watcher.needs
-      return needs.isEmpty || (needs.contains(.hands) && lookingForHands) ? nil : (lane, watcher, needs)
+      return needs.isEmpty || (needs.contains(.hands) && lookingForHands) ? nil : (lane: lane, watcher: watcher, needs: needs)
     }
     guard !asking.isEmpty else { return }
     let picture = Picture(frame, in: arView), started = CACurrentMediaTime()
