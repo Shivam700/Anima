@@ -271,8 +271,8 @@ final class Backdrop {
     let w = Int(view.width * Self.sharpness * CGFloat(Self.margin)), h = Int(view.height * Self.sharpness * CGFloat(Self.margin))
     if let made = hole as? LowLevelTexture, made.descriptor.width == w, made.descriptor.height == h { return made }
     let descriptor = LowLevelTexture.Descriptor(
-      pixelFormat: .r8Unorm, width: w, height: h, textureUsage: [.shaderRead, .shaderWrite],
-      swizzle: MTLTextureSwizzleChannels(red: .red, green: .red, blue: .red, alpha: .red))
+      // The same in all four channels. One channel read as four crashes: Metal can't write to such a texture.
+      pixelFormat: .rgba8Unorm, width: w, height: h, textureUsage: [.shaderRead, .shaderWrite])
     guard let made = try? LowLevelTexture(descriptor: descriptor), let resource = try? TextureResource(from: made) else {
       problem = "could not make the hole's picture"
       return nil
