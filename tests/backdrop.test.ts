@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 
 import { createListener } from '../src/voice/listener';
 import { findCommands } from '../src/voice/voice-commands';
@@ -156,4 +156,85 @@ test('a long way of asking is not taken for chat', async () => {
   await new Promise((resolve) => setTimeout(resolve, 900));
   listener.quiet();
   assert.deepEqual(done, ['backdrop']);
+});
+
+// One word after another, as recognition writes them down, then a pause.
+async function speak(words: string, on = '') {
+  const phone = fakePhone({ paintings: PAINTINGS });
+  if (on) await phone.hear(on);
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const listener = createListener({
+    known: () => ({ names: phone.scene.snapshot().names, paintings: phone.scene.snapshot().paintings, on: [] }),
+    obey: phone.scene.obey,
+    say: (text) => (phone.line = text),
+    heard: () => {},
+    glow: () => {},
+    gotIt: () => {},
+    modelState: () => 'missing',
+    understand: async () => null,
+    tellModelOff: () => false,
+    log: () => {},
+  });
+  const all = words.split(' ');
+  for (let i = 1; i <= all.length; i++) {
+    listener.hear(all.slice(0, i).join(' '), 1);
+    mock.timers.tick(250);
+  }
+  mock.timers.tick(3000);
+  mock.timers.reset();
+  await settled();
+  return { ...phone.look(), line: phone.line };
+}
+
+for (const [words, behind] of [
+  ['change the background to starry night', 'a.jpg'],
+  ['switch the background to yellow giant', 'b.jpg'],
+  ['change the background to painting 1', 'a.jpg'],
+  ['change the background to my painting', 'b.jpg'],
+  ['change the background', 'a.jpg'],
+  ['use starry night as my background', 'a.jpg'],
+  ['put my painting behind me', 'b.jpg'],
+  ['can you put my painting behind me', 'b.jpg'],
+  ['show me my painting in the background', 'b.jpg'],
+  ['give me a background', 'a.jpg'],
+])
+  test(`"${words}", said word by word, puts that one behind and nothing on the face`, async () => {
+    const look = await speak(words);
+    assert.deepEqual([look.behind, look.effects], [behind, []]);
+  });
+
+for (const words of [
+  'my mom put a painting behind me',
+  'who put that painting behind me',
+  'change the background color',
+])
+  test(`"${words}" puts nothing behind the person`, async () => {
+    assert.equal((await speak(words)).behind, '');
+  });
+
+for (const words of [
+  'stop the music in the background',
+  'turn off the music in the background',
+  'remove the guy behind me',
+  'remove the car behind me',
+  'take off the avatar',
+])
+  test(`"${words}" leaves the painting where it is`, async () => {
+    assert.equal((await speak(words, 'put my painting behind me')).behind, 'b.jpg');
+  });
+
+test('"my painting" is the newest, also with the names the app gives them', async () => {
+  const phone = fakePhone({ paintings: PAINTINGS.map((p, i) => ({ ...p, name: ['painting', 'painting 2'][i] })) });
+  assert.equal((await phone.hear('put my painting behind me')).behind, 'b.jpg');
+  assert.equal((await phone.hear('put painting one behind me')).behind, 'a.jpg');
+});
+
+test('a painting that was deleted is no longer behind the person', async () => {
+  const things = { paintings: [...PAINTINGS] };
+  const phone = fakePhone({}, { things: () => ({ props: [], names: [], ...things }) });
+  await phone.hear('put my painting behind me');
+  things.paintings.pop();
+  phone.scene.changed();
+  await settled();
+  assert.equal(phone.look().behind, '');
 });

@@ -12,7 +12,7 @@ const NUMBERS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight',
 const LEAD =
   /^(?:(?:hey|anima|ok|okay|please|now|and|then|so|actually|yes)\s+)*(?:(?:can|could|would|will) (?:you|i|we)\s+)?(?:please\s+)?/;
 const ASK =
-  "(?:put|place|stick|set|show|use|add|give me|make|have|get me|bring|try|turn on|switch to|change to|go to|i want|i'd like|i would like|let me have|can i have|i need)";
+  "(?:put|place|stick|set|show me|show|use|add|give me|make|have|get me|bring|try|turn on|switch to|change to|go to|i want|i'd like|i would like|let me have|can i have|i need)";
 const MY = '(?:(?:my|the|a|an|this|that|some) )?';
 
 // Where the painting stands in what is said: `(.+)` is which one.
@@ -30,19 +30,20 @@ const ON = [
   `(?:${ASK} )?${MY}(.+?) ${GROUND}`,
 ].map((p) => new RegExp(`^${p}$`));
 
+// Here `(.+)` must be a painting: not "stop the music in the background", "remove the car behind me".
 const OFF = [
   new RegExp(
-    `^(?:remove|take off|take away|turn off|switch off|hide|get rid of|clear|no more|no|stop) ${MY}(?:.+ )?${GROUND}(?: off)?$`,
+    `^(?:remove|take off|take away|turn off|switch off|hide|get rid of|clear|no more|no|stop) ${MY}(?:(.+) )?${GROUND}(?: off)?$`,
   ),
-  new RegExp(`^(?:take|turn|switch) ${MY}(?:.+ )?${GROUND} (?:off|away)$`),
+  new RegExp(`^(?:take|turn|switch) ${MY}(?:(.+) )?${GROUND} (?:off|away)$`),
   new RegExp(`^${GROUND} off$`),
   new RegExp(
     `^(?:(?:${ASK}|go back to|back to|bring back|show me) )?${MY}(?:real|normal|original|actual) ${GROUND}(?: back)?$`,
   ),
-  new RegExp(`^(?:remove|take|take off|get rid of|hide) ${MY}(?:.+ )?(?:from )?behind (?:me|us)(?: off| away)?$`),
+  new RegExp(`^(?:remove|take|take off|get rid of|hide) ${MY}(?:(.+?) )?(?:from )?behind (?:me|us)(?: off| away)?$`),
 ];
 const NEXT = new RegExp(
-  `^(?:(?:give me|show me|show|try|use|go to|switch to|change to) )?${MY}(?:next|another|different|other|new) ${GROUND}$|^(?:change|switch|swap) ${MY}${GROUND}$`,
+  `^(?:(?:give me|show me|show|try|use|go to|switch to|change to) )?${MY}(?:next|another|different|other|new) ${GROUND}$|^(?:change|switch|swap|give me|turn on|add|i want) ${MY}(?:(?:different|new) )?${GROUND}$`,
 );
 const BEFORE = new RegExp(`^(?:(?:give me|show me|show|try|go to|switch to) )?${MY}(?:previous|last) ${GROUND}$`);
 // A sentence about something else: "there is a car behind me".
@@ -60,25 +61,28 @@ const plain = (t: string) =>
 // Which painting those words name. -1: a painting, but there is none. undefined: something else.
 function whichOne(words: string, paintings: string[]): number | undefined {
   const name = words.replace(new RegExp(` (?:${PAINTING})$`), '');
+  // "My painting": the newest. Before the names, since the app itself calls the first one "painting".
+  if (new RegExp(`^(?:(?:own|new|newest|latest|last) )?(?:${PAINTING})$`).test(words)) return paintings.length - 1;
   const named = paintings.findLastIndex((own) => own && [words, name].includes(plain(own)));
   if (named >= 0) return named;
   const numbered = words.match(new RegExp(`^(?:${PAINTING}) (?:number )?(\\d+|${NUMBERS.join('|')})$`));
-  if (numbered) {
-    const at = (/^\d/.test(numbered[1]) ? Number(numbered[1]) : NUMBERS.indexOf(numbered[1]) + 1) - 1;
-    return at >= 0 && at < paintings.length ? at : undefined;
-  }
-  // "My painting": the newest.
-  return new RegExp(`^(?:(?:own|new|newest|latest|last) )?(?:${PAINTING})$`).test(words)
-    ? paintings.length - 1
-    : undefined;
+  if (!numbered) return undefined;
+  const at = (/^\d/.test(numbered[1]) ? Number(numbered[1]) : NUMBERS.indexOf(numbered[1]) + 1) - 1;
+  return at >= 0 && at < paintings.length ? at : undefined;
 }
+
+// Someone else did it: "my mom" put a painting behind me, "who" put that there. Not "can you" put one there.
+const SOMEONE =
+  /(?:^|\s)(?:i|he|she|they|we|who|it|that|someone|somebody|(?<!\b(?:can|could|would|will) )you|(?:my|the|a|his|her|your|our|their) \w+)(?: (?:just|has|have|had|already|always))?\s*$/i;
+export const didBySomeone = (before: string) => SOMEONE.test(before);
 
 export function backdropIn(phrase: string, paintings: string[]): BackdropCommand | undefined {
   const p = plain(phrase)
     .replace(LEAD, '')
     .replace(/(?: (?:please|now|again|instead|and|then|for me))+$/, '');
   if (!new RegExp(`\\bbehind (?:me|us)\\b|\\b${GROUND}\\b|\\bme in`).test(p)) return undefined;
-  if (OFF.some((off) => off.test(p))) return { kind: 'backdrop', off: true };
+  const off = OFF.map((o) => p.match(o)).find((m) => m && (!m[1] || whichOne(m[1], paintings) !== undefined));
+  if (off) return { kind: 'backdrop', off: true };
   if (NEXT.test(p)) return { kind: 'backdrop', step: 1 };
   if (BEFORE.test(p)) return { kind: 'backdrop', step: -1 };
   let other: string | undefined;

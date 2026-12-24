@@ -110,6 +110,7 @@ final class Backdrop {
       painted = nil
       drawing = nil
       cut.forget()
+      if let cameraTextures { CVMetalTextureCacheFlush(cameraTextures, 0) }
     }
     card.isEnabled = strength > 0 && card.model != nil
     guard card.isEnabled, let arView else { return }
@@ -204,8 +205,8 @@ final class Backdrop {
     }
   }
 
-  // The painting filling the card, `turn` quarter turns round. What doesn't fit is cut off, less of it at the
-  // top, where a painting's figure has its head.
+  // The painting filling the card, `turn` quarter turns round. What doesn't fit is cut off at the sides or
+  // the bottom, never at the top: that is where a painting's figure has its head.
   nonisolated private static func draw(_ address: String, turn: Int, view: CGSize) -> CGImage? {
     let url = address.hasPrefix("/") ? URL(fileURLWithPath: address) : URL(string: address)
     let options: [CFString: Any] = [
@@ -224,7 +225,7 @@ final class Backdrop {
     let room = turn % 2 == 0 ? CGSize(width: w, height: h) : CGSize(width: h, height: w)
     let scale = max(room.width / CGFloat(image.width), room.height / CGFloat(image.height))
     let size = CGSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
-    let lower = (size.height - room.height) * 0.2
+    let lower = (size.height - room.height) / 2
     context.draw(image, in: CGRect(x: -size.width / 2, y: -size.height / 2 - lower, width: size.width, height: size.height))
     return context.makeImage()
   }

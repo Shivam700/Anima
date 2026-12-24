@@ -1,6 +1,6 @@
 import type { FxEffect } from '../../modules/ar-camera';
 import { avatarIn, type AvatarCommand } from '@/features/avatar/avatar-words';
-import { backdropIn, type BackdropCommand } from '@/features/backdrop/backdrop-words';
+import { backdropIn, didBySomeone, type BackdropCommand } from '@/features/backdrop/backdrop-words';
 import type { MakeCommand, PropCommand, Thing } from '@/features/props/commands';
 import { isKnownThing, restsOn } from '@/features/props/prop-size';
 import { isOnlyPlace, PLACE_UNFINISHED, placeNext, placesIn, type Place } from '@/shared/places';
@@ -812,6 +812,11 @@ export function findCommands(
       : parseVerb(words, names, canMake, end < text.length, saysAgain, paintings);
     // "…as a face" may have "mask" to come.
     if (early && command?.kind === 'avatar') return;
+    if (command?.kind === 'backdrop') {
+      // "Change the background…" may go on "…to starry night". "…behind me" is the end of it.
+      if (early && !COMPLETE.test(words)) return;
+      if (!start.wake && didBySomeone(text.slice(used - from, start.at))) return;
+    }
     // Paid for, so only once the speaker has paused; what comes after it waits its turn.
     if (command?.kind === 'make' && !settled) {
       held = true;
@@ -850,6 +855,7 @@ export function waitFor(
   // "Give me my painting…" (of a cat), "switch avatar…" (to Plum).
   // "Avatar…" (number two).
   if (paintings?.length && /(?:^|\b(?:anima|to|wear|use|be)\W+)avatar\W*$/i.test(transcript.slice(from))) return 'more';
+  if (last?.kind === 'backdrop') return COMPLETE.test(transcript) ? undefined : 'more';
   if (last?.kind === 'avatar') return /\bmasks?\W*$/i.test(transcript) ? undefined : 'more';
   if (!last || !('name' in last) || !last.name || last.kind === 'name' || COMPLETE.test(transcript)) return undefined;
   const ends = (t: string) => PLAIN(wordsOf(t).at(-1) ?? '');

@@ -171,8 +171,6 @@ export function createScene(parts: SceneParts) {
     wearables.wearPainting(at - 1);
   }
   function avatarOff() {
-    // "Take off my painting", which is behind the person and not on the face.
-    if (!avatar.isOn() && !wearables.picture() && !avatar.designing() && backdrop.isOn()) return backdropOff();
     avatar.forget();
     avatar.takeOff();
     if (wearables.picture()?.painting) wearables.bare();
@@ -180,6 +178,7 @@ export function createScene(parts: SceneParts) {
   }
 
   function backdropOff() {
+    if (!backdrop.isOn()) return;
     backdrop.takeOff();
     say('Your real background is back.');
   }
@@ -272,7 +271,11 @@ export function createScene(parts: SceneParts) {
   }
 
   async function changeAvatar(command: Avatar) {
-    if (command.off) return avatarOff();
+    if (command.off) {
+      // "Take off my painting", which is behind the person and not on the face.
+      const onlyBehind = !avatar.isOn() && !wearables.picture() && !avatar.designing() && backdrop.isOn();
+      return onlyBehind ? backdropOff() : avatarOff();
+    }
     if (command.body !== undefined) {
       avatar.withBody(command.body);
       if (command.character) return avatar.describe(command.character);

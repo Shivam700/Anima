@@ -6,13 +6,15 @@ import { labelOf } from '@/shared/things';
 export function createBackdrop(host: Host) {
   // The painting's picture; '': the real background.
   let on = '';
+  // One deleted since is no longer there.
+  const now = () => (host.things().paintings.some((p) => p.uri === on) ? on : '');
   function set(uri: string) {
     on = uri;
     host.changed();
   }
 
   return {
-    isOn: () => on !== '',
+    isOn: () => now() !== '',
     // Which painting is on, by its place among them; -1: none.
     paintingOn: () => host.things().paintings.findIndex((p) => p.uri === on),
     show(at: number) {
@@ -22,6 +24,6 @@ export function createBackdrop(host: Host) {
     },
     takeOff: () => set(''),
     // For the camera.
-    draw: () => ({ backdrop: on }),
+    draw: () => ({ backdrop: now() }),
   };
 }
