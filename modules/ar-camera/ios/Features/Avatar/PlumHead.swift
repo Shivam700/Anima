@@ -35,6 +35,11 @@ final class PlumHead {
   private var seenAt: TimeInterval = 0
   private var mood: [ARFaceAnchor.BlendShapeLocation: Float] = [:]
   private var last: (turn: simd_quatf, place: SIMD3<Float>, time: TimeInterval)?
+  // While ARKit has no face (`follow`): when it last had one, the head and the body's idea of it at that
+  // moment, and what is left of the jump back once the face is found again.
+  private var faceAt: TimeInterval = 0
+  private var lost: (turn: simd_quatf, place: SIMD3<Float>, bodyTurn: simd_quatf, bodyPlace: SIMD3<Float>)?
+  private var jump: (turn: simd_quatf, place: SIMD3<Float>, since: TimeInterval)?
   private var ears = (left: Spring(stiffness: 170, damping: 11), right: Spring(stiffness: 150, damping: 10))
 
   // For the dev stats.
@@ -109,7 +114,7 @@ final class PlumHead {
     guard shown != on else { return }
     shown = on
     shownAt = CACurrentMediaTime()
-    last = nil
+    (last, lost, jump) = (nil, nil, nil)
     if !on { root.isEnabled = false }
   }
 
@@ -312,7 +317,9 @@ final class PlumHead {
     let spot = anchor.transform * SIMD4<Float>(eyes + Self.fromEyes, 1)
     let place = SIMD3(spot.x, spot.y, spot.z)
     head.transform = Transform(rotation: turn, translation: place)
+    settle(from: last.map { ($0.turn, $0.place) }, now)
     seenAt = now
+    faceAt = now
 
     swingEars(turn, place, now)
     last = (turn, place, now)
@@ -323,6 +330,45 @@ final class PlumHead {
     pose()
     shine(light)
     root.isEnabled = true
+  }
+
+  // ARKit has no face, as when the person looks far aside or has their hands over it.
+  var isBlind: Bool { shown && CACurrentMediaTime() - faceAt > 0.1 }
+
+  // Then the head goes along with the body's own tracking (PlumBody), or the person's face would be there to
+  // see. That is rougher, so only its movement since the face was lost counts. Every rendered frame.
+  func follow(turn: simd_quatf, place: SIMD3<Float>) {
+    guard isBlind, model != nil else { return }
+    let now = CACurrentMediaTime()
+    if lost == nil {
+      let on = root.isEnabled
+      lost = on ? (head.orientation, head.position, turn, place) : (turn, place, turn, place)
+      if !on { head.transform = Transform(rotation: turn, translation: place) }
+    }
+    guard let lost else { return }
+    head.orientation = simd_slerp(head.orientation, simd_normalize(turn * lost.bodyTurn.inverse * lost.turn), 0.2)
+    head.position += (lost.place + place - lost.bodyPlace - head.position) * 0.35
+    last = (head.orientation, head.position, now)
+    seenAt = now
+    // The face goes slack rather than stay as it was.
+    for (name, value) in mood { mood[name] = value * 0.94 }
+    pose()
+    root.isEnabled = true
+  }
+
+  // Back on the face after that: over a moment, not in one jump.
+  private func settle(from old: (turn: simd_quatf, place: SIMD3<Float>)?, _ now: TimeInterval) {
+    let turn = head.orientation, place = head.position
+    if lost != nil, let old { jump = (old.turn * turn.inverse, old.place - place, now) }
+    lost = nil
+    guard let jump else { return }
+    let left = 1 - Float((now - jump.since) / 0.2)
+    guard left > 0 else {
+      self.jump = nil
+      return
+    }
+    head.orientation = simd_slerp(simd_quatf(ix: 0, iy: 0, iz: 0, r: 1), jump.turn, left) * turn
+    head.position = place + jump.place * left
   }
 
   // A face lost for a moment keeps the head on; after that it goes, rather than hang in the air.
