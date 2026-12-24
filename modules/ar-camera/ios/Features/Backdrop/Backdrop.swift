@@ -16,6 +16,8 @@ final class Backdrop {
   private static let distance: Float = 20  // metres: behind any prop, and further than PersonEraser looks
   // The card is this much larger than the view, for when the camera turns between two pictures.
   private static let margin: Float = 1.1
+  // How far round a spot its colour is looked for, as a part of the view's longer side.
+  private static let reach: CGFloat = 0.08
   // The hole is worked out at this many pixels a point.
   private static let sharpness: CGFloat = 1.5
 
@@ -23,7 +25,7 @@ final class Backdrop {
   private struct Inputs {
     var toMaskX: SIMD4<Float> = .zero, toMaskY: SIMD4<Float> = .zero  // view 0-1 from the top left -> mask 0-1
     var toCameraX: SIMD4<Float> = .zero, toCameraY: SIMD4<Float> = .zero  // -> the camera's own picture 0-1
-    var step: SIMD4<Float> = .zero  // a little over one spot of the mask, in the view (0-1); margin; how strong
+    var reach: SIMD4<Float> = .zero  // how far a hand gets while the mask is made, in the view (0-1); margin; how strong
     var kind: SIMD4<Float> = .zero  // 1: brightness and colour apart, as an iPhone's camera gives them
   }
 
@@ -50,7 +52,7 @@ final class Backdrop {
 
   private var strength: Float = 0
   private var covered = false  // the hole has been worked out at least once since it came on
-  private var frames = 0, working = 0, covers = 0
+  private var frames = 0, working = 0, covers = 0, coverMs = 0.0
   private var problem = ""
 
   // Nil before iOS 18, which can't draw the hole.
@@ -89,11 +91,12 @@ final class Backdrop {
   var state: String {
     if !problem.isEmpty { return "failed: \(problem)" }
     if wanted.isEmpty { return "" }
-    return "\(card.isEnabled ? "on" : "loading") cut-out \(cut.looks) looks \(cut.averageMs) ms, \(covers) holes"
+    return "\(card.isEnabled ? "on" : "loading") cut-out \(cut.looks) looks \(cut.averageMs) ms, \(covers) holes \(String(format: "%.1f", covers > 0 ? coverMs / Double(covers) : 0)) ms"
   }
   func resetCounts() {
     cut.resetCounts()
     covers = 0
+    coverMs = 0
   }
 
   // MARK: - Every frame
@@ -106,6 +109,7 @@ final class Backdrop {
       covered = false
       painted = nil
       drawing = nil
+      cut.forget()
     }
     card.isEnabled = strength > 0 && card.model != nil
     guard card.isEnabled, let arView else { return }
@@ -231,7 +235,7 @@ final class Backdrop {
   private func cutHole(_ mask: PersonCut.Found, _ picture: Picture) {
     // The graphics chip is behind: the last hole stays for one more picture.
     guard working < 2, let pipeline, let hole = holeTexture(picture.view), let buffer = commands.makeCommandBuffer(),
-          let camera = cameraTexture(picture.buffer) else { return }
+          let camera = cameraTexture(picture.buffer), let before = cameraTexture(mask.picture.buffer) else { return }
     var inputs = Inputs()
     let toMask = mask.fromView, toCamera = picture.display.inverted()
     func row(_ x: CGFloat, _ y: CGFloat, _ t: CGFloat) -> SIMD4<Float> { [Float(x), Float(y), Float(t), 0] }
@@ -239,10 +243,8 @@ final class Backdrop {
     inputs.toMaskY = row(toMask.b, toMask.d, toMask.ty)
     inputs.toCameraX = row(toCamera.a, toCamera.c, toCamera.tx)
     inputs.toCameraY = row(toCamera.b, toCamera.d, toCamera.ty)
-    // How many spots of the mask the view is wide and high.
-    let across = hypot(toMask.a * CGFloat(mask.texture.width), toMask.b * CGFloat(mask.texture.height))
-    let along = hypot(toMask.c * CGFloat(mask.texture.width), toMask.d * CGFloat(mask.texture.height))
-    inputs.step = [1.25 / Float(max(across, 1)), 1.25 / Float(max(along, 1)), Self.margin, strength]
+    let far = Self.reach * max(picture.view.width, picture.view.height)
+    inputs.reach = [Float(far / picture.view.width), Float(far / picture.view.height), Self.margin, strength]
     inputs.kind = [camera.colour == nil ? 0 : 1, 0, 0, 0]
 
     let target = hole.replace(using: buffer)
@@ -251,15 +253,21 @@ final class Backdrop {
     encoder.setTexture(mask.texture, index: 0)
     encoder.setTexture(camera.picture, index: 1)
     encoder.setTexture(camera.colour ?? camera.picture, index: 2)
-    encoder.setTexture(target, index: 3)
+    encoder.setTexture(before.picture, index: 3)
+    encoder.setTexture(before.colour ?? before.picture, index: 4)
+    encoder.setTexture(target, index: 5)
     encoder.setBytes(&inputs, length: MemoryLayout<Inputs>.stride, index: 0)
     encoder.dispatchThreads(MTLSize(width: target.width, height: target.height, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
     encoder.endEncoding()
     working += 1
-    let keep = camera.keep
-    buffer.addCompletedHandler { @Sendable [weak self] _ in
-      _ = keep  // the camera's picture, until it has been read
-      DispatchQueue.main.async { self?.working -= 1 }
+    nonisolated(unsafe) let keep = camera.keep + before.keep
+    buffer.addCompletedHandler { @Sendable [weak self] done in
+      _ = keep  // the camera's pictures, until they have been read
+      let took = (done.gpuEndTime - done.gpuStartTime) * 1000
+      DispatchQueue.main.async {
+        self?.working -= 1
+        self?.coverMs += took
+      }
     }
     buffer.commit()
     covers += 1
@@ -304,50 +312,63 @@ final class Backdrop {
 #include <metal_stdlib>
 using namespace metal;
 
-struct Inputs { float4 toMaskX; float4 toMaskY; float4 toCameraX; float4 toCameraY; float4 step; float4 kind; };
+struct Inputs { float4 toMaskX; float4 toMaskY; float4 toCameraX; float4 toCameraY; float4 reach; float4 kind; };
 
 constexpr sampler soft(filter::linear, address::clamp_to_edge);
 
 static float2 through(float4 x, float4 y, float2 v) { return float2(dot(x.xyz, float3(v, 1)), dot(y.xyz, float3(v, 1))); }
 
+// A picture's colour at a spot of the view. Brightness counts for less than colour: skin in shadow is still skin.
 static float3 seen(texture2d<float> picture, texture2d<float> colour, float2 v, constant Inputs &in) {
   float2 at = through(in.toCameraX, in.toCameraY, v);
-  if (in.kind.x > 0.5) return float3(picture.sample(soft, at).r, colour.sample(soft, at).rg * 1.5);
-  return picture.sample(soft, at).rgb;
+  if (in.kind.x > 0.5) return float3(picture.sample(soft, at).r * 0.7, colour.sample(soft, at).rg * 3);
+  float3 c = picture.sample(soft, at).rgb;
+  float y = dot(c, float3(0.299, 0.587, 0.114));
+  return float3(y * 0.7, (c.b - y) * 0.564 * 3, (c.r - y) * 0.713 * 3);
 }
 
-// How much of the painting shows at each spot: all of it, none on the person. At the person's edge the mask is
-// coarse and a moment old: there each spot goes with those around it that have its colour in the newest picture.
-kernel void cutHole(texture2d<float> mask [[texture(0)]], texture2d<float> picture [[texture(1)]],
-                    texture2d<float> colour [[texture(2)]], texture2d<float, access::write> hole [[texture(3)]],
+// How much of the painting shows at each spot: all of it, none on the person.
+// The mask is coarse and a moment old: a waving hand has moved on since. But the picture it was made from is
+// known (`before`). So near the person's edge each spot of the newest picture (`now`) looks for its own colour
+// round about in the picture before, and goes with what the mask said there.
+kernel void cutHole(texture2d<float> mask [[texture(0)]], texture2d<float> now [[texture(1)]],
+                    texture2d<float> nowColour [[texture(2)]], texture2d<float> before [[texture(3)]],
+                    texture2d<float> beforeColour [[texture(4)]], texture2d<float, access::write> hole [[texture(5)]],
                     constant Inputs &in [[buffer(0)]], uint2 at [[thread_position_in_grid]]) {
   float2 uv = (float2(at) + 0.5) / float2(hole.get_width(), hole.get_height());
-  float2 v = 0.5 + (uv - 0.5) * in.step.z;
+  float2 v = 0.5 + (uv - 0.5) * in.reach.z;
   float person = mask.sample(soft, through(in.toMaskX, in.toMaskY, v)).r;
+  // Spots on a spiral, evenly spread: every fourth one tells whether there is an edge near.
+  constexpr int spots = 64;
   float low = person, high = person;
-  for (int i = 0; i < 8; i++) {
-    float a = 0.7853982 * float(i);
-    float m = mask.sample(soft, through(in.toMaskX, in.toMaskY, v + float2(cos(a), sin(a)) * in.step.xy * 3)).r;
+  for (int i = 3; i < spots; i += 4) {
+    float r = (float(i) + 0.5) / float(spots), a = float(i) * 2.39996;
+    float m = mask.sample(soft, through(in.toMaskX, in.toMaskY, v + float2(cos(a), sin(a)) * r * in.reach.xy)).r;
     low = min(low, m);
     high = max(high, m);
   }
   if (high - low > 0.04) {
-    float3 here = seen(picture, colour, v, in);
-    float sum = 0, all = 0;
-    for (int y = -3; y <= 3; y++) {
-      for (int x = -3; x <= 3; x++) {
-        float2 p = v + float2(x, y) * in.step.xy;
-        float3 off = seen(picture, colour, p, in) - here;
-        float w = exp(-float(x * x + y * y) / 9.0 - dot(off, off) / 0.012);
-        sum += w * mask.sample(soft, through(in.toMaskX, in.toMaskY, p)).r;
-        all += w;
-      }
+    // Four spots close together, against the camera's grain.
+    float2 e = in.reach.xy * 0.02;
+    float3 here = (seen(now, nowColour, v + e, in) + seen(now, nowColour, v - e, in) +
+                   seen(now, nowColour, v + float2(e.x, -e.y), in) + seen(now, nowColour, v + float2(-e.x, e.y), in)) / 4;
+    float3 off = seen(before, beforeColour, v, in) - here;
+    // A colour that is nowhere near: what the mask says, by the little that is added here.
+    float w = exp(-dot(off, off) / 0.008) + 0.001;
+    float sum = w * person, all = w;
+    for (int i = 0; i < spots; i++) {
+      float r = (float(i) + 0.5) / float(spots), a = float(i) * 2.39996;
+      float2 p = v + float2(cos(a), sin(a)) * r * in.reach.xy;
+      off = seen(before, beforeColour, p, in) - here;
+      w = exp(-r * r * 2 - dot(off, off) / 0.008);
+      sum += w * mask.sample(soft, through(in.toMaskX, in.toMaskY, p)).r;
+      all += w;
     }
     person = sum / all;
   }
   // A little tight, so that no rim of the real background is left round the person.
   person = smoothstep(0.3, 0.85, person);
-  hole.write(float4((1 - person) * in.step.w), at);
+  hole.write(float4((1 - person) * in.reach.w), at);
 }
 """#
 }

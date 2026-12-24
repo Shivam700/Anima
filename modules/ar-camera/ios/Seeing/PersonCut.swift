@@ -7,7 +7,9 @@ import Vision
 final class PersonCut {
   struct Found {
     let texture: MTLTexture
-    let fromView: CGAffineTransform  // the view, 0-1 from the top left -> the texture, 0-1
+    let picture: Picture  // the one looked at, already a moment old
+    // The view, 0-1 from the top left -> the texture, 0-1.
+    var fromView: CGAffineTransform { picture.uprightFromView }
   }
   // Main thread only.
   private(set) var latest: Found?
@@ -29,6 +31,11 @@ final class PersonCut {
     totalMs = 0
   }
 
+  // The camera has few pictures to give: none is held on to while nothing is shown.
+  func forget() {
+    latest = nil
+  }
+
   // Skipped while the last look is running.
   func look(at picture: Picture) {
     guard !busy else { return }
@@ -42,7 +49,7 @@ final class PersonCut {
         self.busy = false
         self.looks += 1
         self.totalMs += took
-        if let texture { self.latest = Found(texture: texture, fromView: picture.uprightFromView) }
+        if let texture { self.latest = Found(texture: texture, picture: picture) }
       }
     }
   }
