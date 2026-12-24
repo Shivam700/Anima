@@ -57,6 +57,7 @@ export function fakePhone(has: Partial<Things> = {}, parts: Partial<SceneParts> 
           (pin) => `${pin.thing} on ${pin.place}`,
         ),
         camera,
+        behind: drawn.backdrop,
       };
     },
   };

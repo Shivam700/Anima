@@ -26,6 +26,7 @@ const ICONS = {
   later: ['chevron.right', 'chevron_right'],
   remove: ['trash', 'delete'],
   avatar: ['person.crop.circle', 'account_circle'],
+  standing: ['person.fill', 'person'],
   artwork: ['paintpalette', 'palette'],
   board: ['rectangle.stack', 'view_carousel'],
   style: ['slider.horizontal.3', 'tune'],

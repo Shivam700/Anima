@@ -139,6 +139,11 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   var look = "" {
     didSet { if look != oldValue, running { plum?.wear(look); plumBody?.wear(look) } }
   }
+  // The painting behind the person: a picture's address, empty for none.
+  var backdrop = "" {
+    didSet { if backdrop != oldValue, running { updateBackdrop() } }
+  }
+  private var behind: Backdrop?
   // Which AR configuration is running, so a change of effects that needs another one restarts it.
   private var configKind = ""
   private func configName(_ config: ARConfiguration) -> String { String(describing: type(of: config)) }
@@ -197,6 +202,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       self?.body?.tick(event.deltaTime)
       self?.plum?.tick()
       self?.plumBody?.tick(event.deltaTime)
+      self?.behind?.tick(event.deltaTime)
     }
 
     // Every frame: show it as usual, and hand it to the recorder while one is running.
@@ -335,6 +341,13 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     body?.set(pins)
   }
 
+  // Not made until a painting is asked for. The world AR camera has none.
+  private func updateBackdrop() {
+    guard activeCamera != "world" else { return }
+    if behind == nil, !backdrop.isEmpty { behind = Backdrop(arView: arView) }
+    behind?.show(backdrop)
+  }
+
   // The one in the hand, else the fire put on last.
   func throwFireball() {
     if !burning, body?.throwLast() == true { return }
@@ -409,6 +422,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       arView.session.run(config, options: [.resetTracking, .removeExistingAnchors])
       running = true
       updatePins()
+      updateBackdrop()
       startStats()
       return
     }
@@ -435,6 +449,8 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     fire = nil
     body?.remove()
     body = nil
+    behind?.remove()
+    behind = nil
     removePlum()
     configKind = ""
     statsTimer?.invalidate()
@@ -469,12 +485,14 @@ class ArCameraView: ExpoView, ARSessionDelegate {
         "recorder": self.recorderProblem,
         "plum": self.plum?.status ?? "",
         "plumBody": self.plumBody?.state ?? "",
+        "backdrop": self.behind?.state ?? (self.backdrop.isEmpty ? "" : "failed: needs iOS 18"),
       ])
       hand.resetCounts()
       worn.resetCounts()
       self.longestFrame = 0
       self.body?.clearHandLog()
       self.plumBody?.resetCounts()
+      self.behind?.resetCounts()
     }
   }
 
@@ -599,6 +617,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     outgoing?.update(frame: frame)
     seeing.update(frame, in: arView, for: [hand, body])
     plumBody?.update(frame: frame)
+    behind?.update(frame: frame)
   }
 
   func session(_ session: ARSession, didAdd anchors: [ARAnchor]) {

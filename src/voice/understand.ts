@@ -157,6 +157,8 @@ export function worthAsking(text: string, { names, on }: Scene) {
 // answer, the list's stands. 'drop': nothing does. Everything else is done at once.
 export function unsure(commands: VoiceCommand[], said: string): 'list' | 'drop' | undefined {
   // Long, and not said to the app: "my mom has a red mug just like it".
+  // Only ever found in words that say nothing else.
+  if (commands.every((c) => c.kind === 'backdrop') && commands.length) return undefined;
   if (!isSpokenTo(said) && said.trim().split(/\s+/).length > 5) return 'drop';
   if (commands.length !== 1) return undefined;
   const [command] = commands;

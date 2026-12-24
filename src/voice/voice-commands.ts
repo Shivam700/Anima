@@ -1,5 +1,6 @@
 import type { FxEffect } from '../../modules/ar-camera';
 import { avatarIn, type AvatarCommand } from '@/features/avatar/avatar-words';
+import { backdropIn, type BackdropCommand } from '@/features/backdrop/backdrop-words';
 import type { MakeCommand, PropCommand, Thing } from '@/features/props/commands';
 import { isKnownThing, restsOn } from '@/features/props/prop-size';
 import { isOnlyPlace, PLACE_UNFINISHED, placeNext, placesIn, type Place } from '@/shared/places';
@@ -49,6 +50,8 @@ export type VoiceCommand =
   | MakeCommand
   // One of the person's paintings on the face, or the next avatar.
   | AvatarCommand
+  // A painting behind the person, or the real background again.
+  | BackdropCommand
   // "Never mind": what is being made isn't wanted.
   | { kind: 'cancel' }
   | { kind: 'action' }
@@ -305,7 +308,7 @@ function on(effect: VoiceEffect, phrase: string): VoiceCommand {
 // The phrase says where the effect goes ("…on my face", "…on their T-shirt", "…in my hand"), so it
 // is finished: act on it straight away instead of waiting for a pause.
 const COMPLETE =
-  /\b(face|head|hair|forehead|t-?shirts?|t shirts?|shirts?|chest|tee|hands?|camera|body|suits?|outfits?|clothes|costumes?|(?:throw|launch|hurl|toss) it|bigger|smaller|eyes?|nose|mouth|chin|cheeks?|ears?|neck|shoulders?|stomach|belly|elbows?|arms?|wrists?|hips?|knees?|legs?|foot|feet)\s*[.!?]?\s*$/i;
+  /\b(face|head|hair|forehead|t-?shirts?|t shirts?|shirts?|chest|tee|hands?|camera|body|suits?|outfits?|clothes|costumes?|(?:throw|launch|hurl|toss) it|bigger|smaller|eyes?|nose|mouth|chin|cheeks?|ears?|neck|shoulders?|stomach|belly|elbows?|arms?|wrists?|hips?|knees?|legs?|foot|feet|behind (?:me|us))\s*[.!?]?\s*$/i;
 
 // "Throw it", "launch the fireball". "Throw me a fireball" asks for one instead. null: some other
 // throwing, which is no command. undefined: nothing about throwing.
@@ -613,8 +616,8 @@ function parseWake(
   paintings?: string[],
 ): VoiceCommand | null {
   const p = phrase.toLowerCase();
-  const avatar = paintings && avatarIn(phrase, paintings, names);
-  if (avatar) return avatar;
+  const own = paintings && (backdropIn(phrase, paintings) ?? avatarIn(phrase, paintings, names));
+  if (own) return own;
   const making = canMake ? (cancelIn(phrase) ?? makeIn(phrase, names, true, goesOn)) : undefined;
   if (making) return making;
   if (EVERYTHING.test(p) && OFF_VERB.test(p)) return { kind: 'clear' };
@@ -650,8 +653,8 @@ function parseVerb(
   paintings?: string[],
 ): VoiceCommand | null {
   const p = phrase.toLowerCase();
-  const avatar = paintings && avatarIn(phrase, paintings, names);
-  if (avatar) return avatar;
+  const own = paintings && (backdropIn(phrase, paintings) ?? avatarIn(phrase, paintings, names));
+  if (own) return own;
   const making = canMake ? (cancelIn(phrase) ?? makeIn(phrase, names, false, goesOn, again)) : undefined;
   if (making) return making;
   if (EVERYTHING.test(p) && OFF_VERB.test(p)) return { kind: 'clear' };
@@ -790,7 +793,7 @@ export function findCommands(
       (propNameIn(words, names, false) !== undefined ||
         describedFireProp(words, names) ||
         ASKS_PLUM.test(words) ||
-        !!(paintings && avatarIn(words, paintings, names)) ||
+        !!(paintings && (backdropIn(words, paintings) || avatarIn(words, paintings, names))) ||
         (canMake &&
           (!!cancelIn(words) ||
             !!wantedIn(

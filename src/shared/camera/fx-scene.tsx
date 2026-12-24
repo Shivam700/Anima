@@ -13,6 +13,7 @@ export function useFxScene(
   _handSize?: number,
   _voiceHints?: string[],
   _look?: string,
+  _backdrop?: string,
 ) {
   return {
     scene: null,

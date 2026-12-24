@@ -167,6 +167,8 @@ export default function CameraScreen() {
       'turn me into a dragon',
       'give me my painting as a face mask',
       'next avatar',
+      'put my painting behind me',
+      'change the background',
       'full body avatar',
       'just the head',
       ...paintingNames.filter(Boolean).slice(-20),
@@ -227,6 +229,7 @@ export default function CameraScreen() {
     drawn.handSize,
     voiceHints,
     drawn.look,
+    drawn.backdrop,
   );
 
   useEffect(() => {
@@ -244,8 +247,11 @@ export default function CameraScreen() {
   }, [fxBall]);
   // Which one to bring into the picture, when nothing else is being said.
   const unseen = stats?.pins?.match(/(\w+):unseen/)?.[1];
-  const hint =
-    unseen && worn.some((w) => w.place === unseen) ? `Move back a little: I can’t see your ${placeLabel(unseen)}.` : '';
+  const hint = stats?.backdrop?.startsWith('failed')
+    ? 'Your painting couldn’t be put behind you.'
+    : unseen && worn.some((w) => w.place === unseen)
+      ? `Move back a little: I can’t see your ${placeLabel(unseen)}.`
+      : '';
 
   const { recording, elapsed, shoot, stop } = useRecording(
     { supported, startRecording, stopRecording },

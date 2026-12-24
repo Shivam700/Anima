@@ -114,6 +114,11 @@ public class ArCameraModule: Module {
         view.look = look
       }
 
+      // The painting behind the person (file:// URI), in place of the real background; empty = none.
+      Prop("backdrop") { (view: ArCameraView, backdrop: String) in
+        view.backdrop = backdrop
+      }
+
       // How big what is in the hand is, 1 = as usual.
       Prop("handSize") { (view: ArCameraView, handSize: Double) in
         view.handSize = Float(handSize)

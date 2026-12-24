@@ -56,6 +56,19 @@ drawing, never before it.
 **How:** one bag modelled in Blender, like the mug, with the painting printed on it on the phone. It is exactly their
 painting, at once, free, and needs no server. **Prove first:** how the strap sits on a real shoulder.
 
+## My painting behind me
+
+**Now:** built, not yet run on the owner's iPhone. "Put my painting behind me", or the painting marked "Behind you" in
+the camera's drawer. It is instant, free, on the phone and works on both cameras.
+
+- [ ] The painting is recognizable, not mirrored, upright however the phone is held, and its colors are not changed.
+- [ ] No rim of the real background round hair, hands and shoulders, and no flicker at the edge while holding still.
+- [ ] A moving hand keeps its shape: the painting is never seen through it, nor the real background beside it.
+- [ ] Props, fire and characters are in front of the painting.
+
+**Known limits:** real things in the hand (a cup, a bag) may be painted over, since only people are cut out. Everyone
+in the picture stays, strangers too. **Prove first:** frames per second on the phone, alone and with a prop in the hand.
+
 ## Sky
 
 **Now:** not started.

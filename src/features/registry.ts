@@ -9,6 +9,8 @@ export const FEATURES = {
   avatar: { on: true, called: 'Characters are' },
   // On the face: paintings, props as masks, the fire face, Shiv's mask.
   wearables: { on: true, called: 'Masks are' },
+  // A painting behind the person, in place of the real background.
+  backdrop: { on: true, called: 'Backgrounds are' },
 };
 export type Feature = keyof typeof FEATURES;
 

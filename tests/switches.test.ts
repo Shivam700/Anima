@@ -31,6 +31,7 @@ const DRAWN: Record<Feature, (look: Look) => boolean> = {
   props: ({ effects, body }) => effects.includes('prop') || effects.includes('fireball') || body.length > 0,
   avatar: ({ effects }) => effects.includes('plum'),
   wearables: ({ effects }) => effects.includes('art') || effects.includes('mask'),
+  backdrop: ({ behind }) => behind !== '',
 };
 const PHRASES = [
   ...CASES.map((c) => c.said),
@@ -45,6 +46,7 @@ const PHRASES = [
   ],
   ...['starry night face mask', 'put on the mask', 'put fire on my face', "put on shiv's mask"],
   ...['put a cowboy hat on my face', 'put the red mug on my face', 'put a crown on my face', 'avatar number 2'],
+  ...['put my painting behind me', 'next background', 'starry night background'],
 ];
 
 test('every feature is switched on in the app', () => {
@@ -58,7 +60,7 @@ for (const off of Object.keys(FEATURES) as Feature[]) {
       const phone = without(off);
       const look = await phone.hear(words);
       assert.equal(DRAWN[off](look), false, words);
-      const costs = { props: /^paid for/, avatar: /^designed/, wearables: undefined }[off];
+      const costs = { props: /^paid for/, avatar: /^designed/, wearables: undefined, backdrop: undefined }[off];
       assert.ok(!costs || !phone.did.some((did) => costs.test(did)), words);
       for (const other of Object.keys(FEATURES) as Feature[]) if (DRAWN[other](look)) others.add(other);
     }
@@ -70,6 +72,7 @@ for (const off of Object.keys(FEATURES) as Feature[]) {
     const taps = [
       () => phone.scene.wearAvatar(0),
       () => phone.scene.wearAvatar(1),
+      () => phone.scene.showBehind(0),
       () => phone.scene.pick('mug', false),
       () => phone.scene.hold('mug.png'),
     ];

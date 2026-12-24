@@ -32,6 +32,8 @@ export type ArCameraViewProps = ViewProps & {
   fireColors?: string;
   // Things worn on parts of the body: a JSON list of BodyPin.
   pins?: string;
+  // The painting behind the person (file:// URI), in place of the real background; empty = none.
+  backdrop?: string;
   // How big what is in the hand is, 1 = as usual.
   handSize?: number;
   // Which character the 'plum' effect is: JSON of a Look (src/features/avatar/characters.ts); empty = Plum.
@@ -84,6 +86,8 @@ export type FxStats = {
   plum?: string;
   // Plum's body: its model, whether it is on, looks since the last stats, which tracker and how long each takes.
   plumBody?: string;
+  // The painting behind the person: '' (none), 'loading …', 'on …' or 'failed: …', with how often the person is cut out.
+  backdrop?: string;
 };
 
 // iOS only. Import this file from `.ios.tsx` code so other platforms never load it.
