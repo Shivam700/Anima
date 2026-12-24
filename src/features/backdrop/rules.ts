@@ -22,7 +22,8 @@ export function createBackdrop(host: Host) {
     show(at: number) {
       const { uri } = host.things().paintings[at];
       set(uri);
-      host.say(`${labelOf(uri, host.things())} behind you.`);
+      // It takes a moment to come on.
+      host.say(`Putting ${labelOf(uri, host.things())} behind you.`);
     },
     // Any of their pictures, picked there and then, and behind them at once.
     async choose(pick: () => Promise<string | null>) {
@@ -34,7 +35,7 @@ export function createBackdrop(host: Host) {
         .finally(() => (choosing = false));
       if (!uri) return host.say('No painting picked.');
       set(uri);
-      host.say('Your painting is behind you.');
+      host.say('Putting your painting behind you.');
     },
     takeOff: () => set(''),
     // For the camera.

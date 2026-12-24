@@ -21,7 +21,7 @@ import { warmUp } from '@/voice/apple-model';
 import { INSTRUCTIONS } from '@/voice/understand';
 import type { Scene } from '@/scene/scene';
 import { findCommands } from '@/voice/voice-commands';
-import { AlongBottom, Captions, type CaptionsRef } from './captions';
+import { ClearOfFace, Captions, type CaptionsRef } from './captions';
 import { Controls, ShinyGlass } from './controls';
 import { DrawerRow } from './drawer-row';
 import { markTold, wasTold } from './first-time';
@@ -494,13 +494,13 @@ export default function CameraScreen() {
       )}
 
       {/* What is being made, the words being heard and what came of them. Not in the video. */}
-      <AlongBottom turn={turn} top={insets.top + 48} bottom={controlsTop + drawerBase - 14}>
+      <ClearOfFace turn={turn} top={insets.top + (voiceDown ? 100 : 48)} bottom={controlsTop + drawerBase - 14}>
         {designing !== '' && <MakingBar name={`${designing} avatar`} step="designing" />}
         {making.map((m) => (
           <MakingBar key={m.name} name={m.name} step={m.step} />
         ))}
         <Captions ref={heard} answer={status || hint} />
-      </AlongBottom>
+      </ClearOfFace>
 
       {/* The pin, shutter and flip buttons ride on top of the drawer: they go down with it. */}
       <Animated.View

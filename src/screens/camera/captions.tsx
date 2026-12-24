@@ -48,10 +48,10 @@ export function Captions({ ref, answer }: { ref: Ref<CaptionsRef>; answer: strin
   );
 }
 
-// Along the bottom of the picture as the person sees it. The app stays upright, but is mostly filmed with the
-// phone on its side: then this runs up the side that is the bottom. Kept between `top` and `bottom`, both
-// measured from the top of the screen.
-export function AlongBottom({
+// Clear of the person's face. Upright: at the top, above the head. The app stays upright, but is mostly filmed
+// with the phone on its side: then this runs up the side that is the bottom, over the chest. Kept between `top`
+// and `bottom`, both measured from the top of the screen.
+export function ClearOfFace({
   turn,
   top,
   bottom,
@@ -62,13 +62,10 @@ export function AlongBottom({
   bottom: number;
   children: ReactNode;
 }) {
-  const { width, height } = useWindowDimensions();
+  const { width } = useWindowDimensions();
   if (turn === 0)
     return (
-      <View
-        pointerEvents="none"
-        style={[styles.stack, { left: EDGE, right: EDGE, bottom: height - bottom, minHeight: DEEP }]}
-      >
+      <View pointerEvents="none" style={[styles.stack, { left: EDGE, right: EDGE, top, justifyContent: 'flex-start' }]}>
         {children}
       </View>
     );

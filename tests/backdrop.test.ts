@@ -271,3 +271,11 @@ test('nothing opens over the camera while filming, and closing the photos change
   await phone.hear('put my painting behind me');
   assert.deepEqual([opened, phone.look().behind, phone.line], [1, '', 'No painting picked.']);
 });
+
+test('what it says is a sentence, and does not claim the painting is there before it is drawn', async () => {
+  for (const words of ['put my painting behind me', 'put starry night behind me']) {
+    const phone = fakePhone({ paintings: PAINTINGS });
+    await phone.hear(words);
+    assert.match(phone.line, /^Putting .+ behind you\.$/, words);
+  }
+});
