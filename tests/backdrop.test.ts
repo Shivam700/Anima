@@ -77,11 +77,11 @@ test('"next background" goes round the paintings', async () => {
   assert.deepEqual(seen, ['a.jpg', 'b.jpg', 'a.jpg', 'b.jpg']);
 });
 
-test('without a painting it says so', async () => {
+test('without a painting, and none picked, nothing is behind them', async () => {
   for (const words of ['put my painting behind me', 'next background']) {
     const phone = fakePhone();
     assert.equal((await phone.hear(words)).behind, '');
-    assert.match(phone.line, /^No painting yet/);
+    assert.match(phone.line, /^No painting picked/);
   }
 });
 
@@ -237,4 +237,37 @@ test('a painting that was deleted is no longer behind the person', async () => {
   phone.scene.changed();
   await settled();
   assert.equal(phone.look().behind, '');
+});
+
+// Shiv's first try on the iPhone: four requests, no painting in the app yet, and nothing ever came.
+for (const words of [
+  'I need to put the painting in my background',
+  'Anima put the painting in my background',
+  'Give me put the painting in my background',
+  'Put the painting behind me',
+])
+  test(`"${words}" with no painting yet lets them pick one, and puts it behind them`, async () => {
+    const things = { paintings: [] as typeof PAINTINGS };
+    const phone = fakePhone(
+      {},
+      {
+        things: () => ({ props: [], names: [], ...things }),
+        pickPainting: async () => {
+          things.paintings = [PAINTINGS[0]];
+          return 'a.jpg';
+        },
+      },
+    );
+    assert.equal((await phone.hear(words)).behind, 'a.jpg');
+  });
+
+test('nothing opens over the camera while filming, and closing the photos changes nothing', async () => {
+  let opened = 0;
+  let recording = true;
+  const phone = fakePhone({}, { isRecording: () => recording, pickPainting: async () => (opened++, null) });
+  await phone.hear('put my painting behind me');
+  assert.equal(opened, 0);
+  recording = false;
+  await phone.hear('put my painting behind me');
+  assert.deepEqual([opened, phone.look().behind, phone.line], [1, '', 'No painting picked.']);
 });

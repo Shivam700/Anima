@@ -103,6 +103,19 @@ export function DrawerRow({
             </Pressable>
           );
         })}
+      {on.backdrops && (
+        <Pressable
+          onPress={() => void scene.chooseBehind()}
+          accessibilityRole="button"
+          accessibilityLabel="Pick a painting to put behind you"
+          style={styles.slot}
+        >
+          <View style={[styles.dropZone, styles.pick]}>
+            <Icon name="artwork" size={26} color={ON_DARK} />
+            <ThemedText style={styles.pickText}>Put a painting behind you</ThemedText>
+          </View>
+        </Pressable>
+      )}
       {on.props && (
         <ModelTiles
           inUse={[heldProp ?? '', ...worn.map((w) => w.source)]}
@@ -197,6 +210,16 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.3)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  pick: {
+    gap: 8,
+    paddingHorizontal: 6,
+  },
+  pickText: {
+    fontSize: 12,
+    lineHeight: 15,
+    textAlign: 'center',
+    color: ON_DARK,
   },
   slotText: {
     fontSize: 15,

@@ -56,3 +56,11 @@ test('a character designed too late is dropped', async () => {
   assert.equal(phone.line, 'You’re Plum.');
   assert.equal(phone.scene.snapshot().avatar, 'plum');
 });
+
+test('"put avatar on me" is Plum, not a character called "put"', async () => {
+  for (const words of ['Put avatar on me', 'put an avatar on me', 'put the avatar on me']) {
+    const phone = fakePhone({}, { design: async (asked) => (phone.did.push(`designed ${asked}`), null) });
+    const look = await phone.hear(words);
+    assert.deepEqual([phone.did, look.effects.includes('plum')], [[], true], words);
+  }
+});

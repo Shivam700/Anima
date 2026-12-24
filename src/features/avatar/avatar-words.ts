@@ -92,7 +92,7 @@ function describedIn(phrase: string): AvatarCommand | undefined {
     if (!named) return undefined;
     p = named[1];
     // "A mug and a fox avatar": the last thing said.
-    said = p.replace(WANTS, '').replace(/^.* and (?=an? )/, '');
+    said = `${p} `.replace(WANTS, '').replace(/^.* and (?=an? )/, '');
   }
   // "A full body fox avatar", "a fox with a body".
   const WHOLE =

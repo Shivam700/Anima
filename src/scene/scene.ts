@@ -33,6 +33,8 @@ export type SceneParts = Pick<Host, 'things' | 'say' | 'saved' | 'log'> &
     fireFace: () => string;
     // The fireball flies off.
     throwFire: () => Promise<void>;
+    // Lets the person add a painting from their photos: its address, or null.
+    pickPainting: () => Promise<string | null>;
     record: () => void;
     stop: () => void;
     isRecording: () => boolean;
@@ -185,8 +187,14 @@ export function createScene(parts: SceneParts) {
   // The painting at that place behind the person.
   function showBehind(at: number) {
     if (!allowed('backdrop')) return;
-    if (!things().paintings[at]) return say(NO_PAINTING);
+    if (!things().paintings[at]) return void chooseBehind();
     backdrop.show(at);
+  }
+  // One picked from their photos, there and then. Not while filming: the photos would cover the camera.
+  async function chooseBehind() {
+    if (!allowed('backdrop')) return;
+    if (parts.isRecording()) return say('Stop recording first, then pick your painting.');
+    await backdrop.choose(parts.pickPainting);
   }
   function changeBackdrop(command: Behind) {
     if (command.off) return backdropOff();
@@ -424,6 +432,7 @@ export function createScene(parts: SceneParts) {
     wearAvatar,
     avatarOff,
     showBehind,
+    chooseBehind,
     backdropOff,
     hold: async (uri: string | null) => {
       if (!uri || allowed('props')) await props.hold(uri);

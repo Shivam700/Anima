@@ -42,6 +42,8 @@ export type ArCameraViewProps = ViewProps & {
   camera?: 'front' | 'back';
   // Every 2 s while effects are on.
   onFxStats?: (event: { nativeEvent: FxStats }) => void;
+  // The phone is held another way now.
+  onTurn?: (event: { nativeEvent: { turn: Turn } }) => void;
   // Voice commands: listen on the microphone (on-device speech recognition).
   listening?: boolean;
   // Words to expect: the parts of the body, the names of the props.
@@ -58,6 +60,8 @@ export type FxEffect = 'plum' | 'plumbody' | 'mask' | 'fireball' | 'headfire' | 
 // `thing`: 'fire', or a picture's file:// URI. `colors`: the fire's, like `fireColors`. `size`: 1 = the
 // usual size for that part of the body.
 export type BodyPin = { id: string; place: string; thing: string; colors: string; size: number; hold?: string };
+// Which side of the screen is up in the real world: 0 its top, 1 its left, 2 its bottom, 3 its right.
+export type Turn = 0 | 1 | 2 | 3;
 export type FxStats = {
   fps: number;
   // The longest wait between two frames, milliseconds.

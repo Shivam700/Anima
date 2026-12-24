@@ -696,7 +696,7 @@ export function unfinished(text: string) {
     /\b(set|light)\b.*\bon fire\s*$/i.test(text) &&
     !!placesIn(text.slice(text.search(/\b(set|light)\b(?!.*\b(set|light)\b)/i)));
   if (alight) return false;
-  if (/\b(fire|make it|turn it|a|the|and)\s*$/i.test(text) || PLACE_UNFINISHED.test(text)) return true;
+  if (/\b(fire|make it|turn it|a|the|and|behind)\s*$/i.test(text) || PLACE_UNFINISHED.test(text)) return true;
   const last = [...text.matchAll(/\b(put|place|stick|set|add|move|swap|replace|call|name|rename|take|remove)\b/gi)].at(
     -1,
   );

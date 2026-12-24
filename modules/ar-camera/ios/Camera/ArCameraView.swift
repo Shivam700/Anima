@@ -11,6 +11,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   let onPlaced = EventDispatcher()
   let onTrackingChange = EventDispatcher()
   let onFxStats = EventDispatcher()
+  let onTurn = EventDispatcher()
   let onSpeech = EventDispatcher()
   let onSpeechState = EventDispatcher()
 
@@ -148,6 +149,8 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   private var configKind = ""
   private func configName(_ config: ARConfiguration) -> String { String(describing: type(of: config)) }
   private var statsTimer: Timer?
+  // Which side of the screen is up, last told and last seen, and for how many looks.
+  private var turnTold = 0, turnSeen = 0, turnLooks = 0, turnFrames = 0
   private var longestFrame = 0.0  // seconds, since the last stats: a stutter the average hides
 
   private let arView = ARView(frame: .zero, cameraMode: .ar, automaticallyConfigureSession: false)
@@ -618,6 +621,22 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     seeing.update(frame, in: arView, for: [hand, body])
     plumBody?.update(frame: frame)
     behind?.update(frame: frame)
+    tellTurn()
+  }
+
+  // Tells the app when the phone is held another way, so that what is written on the screen can turn with it.
+  // Six times a second is enough, and it has to last, so that nothing flips with the phone held slanted.
+  private func tellTurn() {
+    turnFrames += 1
+    guard turnFrames % 10 == 0 else { return }
+    let sky = Picture.sky(in: arView)
+    guard max(abs(sky.x), abs(sky.y)) > 0.8 else { return }
+    let now = abs(sky.x) > abs(sky.y) ? (sky.x < 0 ? 1 : 3) : (sky.y < 0 ? 0 : 2)
+    turnLooks = now == turnSeen ? turnLooks + 1 : 0
+    turnSeen = now
+    guard now != turnTold, turnLooks >= 2 else { return }
+    turnTold = now
+    onTurn(["turn": now])
   }
 
   func session(_ session: ARSession, didAdd anchors: [ARAnchor]) {

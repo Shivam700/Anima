@@ -38,6 +38,8 @@ This is an Expo/React Native mobile application. Prioritize mobile-first pattern
 - **General, not one-off.** Any prop on any part of the body, any character: never a feature for one of them.
 - **Paid pictures** are made only once the speaker has paused, and never retried by themselves.
 - **Original characters only.** Never copy a famous one.
+- **Nothing asked for is a dead end.** When something is missing (no painting yet), get it right there in the camera.
+- **Messages turn with the phone** and show one at a time: filmed sideways, small upright text goes unread.
 
 ### Tried and dropped: don't suggest again as new
 

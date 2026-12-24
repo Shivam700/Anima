@@ -65,7 +65,7 @@ public class ArCameraModule: Module {
     }
 
     View(ArCameraView.self) {
-      Events("onPlaced", "onTrackingChange", "onFxStats", "onSpeech", "onSpeechState")
+      Events("onPlaced", "onTrackingChange", "onFxStats", "onTurn", "onSpeech", "onSpeechState")
 
       // Voice commands: listen on the microphone (on-device speech recognition) and report
       // the running transcript in onSpeech.

@@ -8,6 +8,8 @@ export function createBackdrop(host: Host) {
   let on = '';
   // One deleted since is no longer there.
   const now = () => (host.things().paintings.some((p) => p.uri === on) ? on : '');
+  // The person is choosing one of their pictures.
+  let choosing = false;
   function set(uri: string) {
     on = uri;
     host.changed();
@@ -21,6 +23,18 @@ export function createBackdrop(host: Host) {
       const { uri } = host.things().paintings[at];
       set(uri);
       host.say(`${labelOf(uri, host.things())} behind you.`);
+    },
+    // Any of their pictures, picked there and then, and behind them at once.
+    async choose(pick: () => Promise<string | null>) {
+      if (choosing) return;
+      choosing = true;
+      host.say('Pick the painting to put behind you.');
+      const uri = await pick()
+        .catch(() => null)
+        .finally(() => (choosing = false));
+      if (!uri) return host.say('No painting picked.');
+      set(uri);
+      host.say('Your painting is behind you.');
     },
     takeOff: () => set(''),
     // For the camera.

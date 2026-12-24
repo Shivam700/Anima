@@ -58,7 +58,8 @@ painting, at once, free, and needs no server. **Prove first:** how the strap sit
 
 ## My painting behind me
 
-**Now:** built, not yet run on the owner's iPhone. "Put my painting behind me", or the painting marked "Behind you" in
+**Now:** on the owner's iPhone, not yet seen working there: the first try had no painting in the app. Asked for without one,
+the photos open to pick one. "Put my painting behind me", or the painting marked "Behind you" in
 the camera's drawer. It is instant, free, on the phone and works on both cameras.
 
 - [ ] The painting is recognizable, not mirrored, upright however the phone is held, and its colors are not changed.
