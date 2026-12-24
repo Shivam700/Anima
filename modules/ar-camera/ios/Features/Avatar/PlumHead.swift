@@ -375,7 +375,7 @@ final class PlumHead {
   func tick() {
     if root.isEnabled, CACurrentMediaTime() - seenAt > 0.5 {
       root.isEnabled = false
-      last = nil
+      (last, lost) = (nil, nil)
     }
   }
 
