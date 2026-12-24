@@ -304,7 +304,20 @@ test('taken off, or failed, before it was drawn: it never says the painting is t
   await phone.hear('put my painting behind me');
   phone.scene.backdropState('failed: no shader');
   phone.scene.backdropState('on cut-out 3 looks');
-  assert.doesNotMatch(phone.line, /is behind you/);
+  assert.match(phone.line, /^That painting couldn't be shown/);
+  await settled();
+  assert.equal(phone.look().behind, '');
+});
+
+test('one painting in place of another: the old one still showing is not taken for the new one', async () => {
+  const phone = fakePhone({ paintings: PAINTINGS });
+  await phone.hear('put my painting behind me');
+  phone.scene.backdropState('on cut-out 7 looks');
+  await phone.hear('next background');
+  phone.scene.backdropState('on cut-out 9 looks');
+  assert.match(phone.line, /^Putting /);
+  phone.scene.backdropState('failed: could not read the painting');
+  assert.match(phone.line, /^That painting couldn't be shown/);
 });
 
 test('one without a name of its own is "your painting"', async () => {

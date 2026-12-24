@@ -12,7 +12,10 @@ export function createBackdrop(host: Host) {
   let choosing = false;
   // Asked for, and not seen drawn yet.
   let coming = false;
+  // In place of another one: the camera says "on" for either, so it can't tell when the new one is there.
+  let instead = false;
   function set(uri: string) {
+    instead = now() !== '';
     on = uri;
     coming = uri !== '';
     host.changed();
@@ -25,9 +28,9 @@ export function createBackdrop(host: Host) {
     show(at: number) {
       const { uri } = host.things().paintings[at];
       set(uri);
-      // It takes a moment to come on.
       // The app itself calls the first one "painting".
       const name = labelOf(uri, host.things());
+      // It takes a moment to come on.
       host.say(`Putting ${name === 'painting' ? 'your painting' : name} behind you.`);
     },
     // Any of their pictures, picked there and then, and behind them at once.
@@ -46,9 +49,15 @@ export function createBackdrop(host: Host) {
     // How the camera is getting on with it, in its own words: "loading …", "on …" or "failed: …". It is only said
     // to be there once it is.
     state(is: string) {
-      if (!coming || !/^(?:on|failed)\b/.test(is)) return;
-      coming = false;
-      if (is.startsWith('on')) host.say('Your painting is behind you.');
+      if (!coming) return;
+      if (is.startsWith('failed')) {
+        // Off again, so that asking once more tries once more.
+        set('');
+        host.say("That painting couldn't be shown. Try another one.");
+      } else if (is.startsWith('on') && !instead) {
+        coming = false;
+        host.say('Your painting is behind you.');
+      }
     },
     // For the camera.
     draw: () => ({ backdrop: now() }),
