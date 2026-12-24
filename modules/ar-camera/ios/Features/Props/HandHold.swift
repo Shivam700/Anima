@@ -173,7 +173,7 @@ final class HandHold: Watcher {
       var found: (palm: CGPoint, up: CGPoint, depth: Float, seen: HandSeen)?
       var near: (palm: CGPoint, up: CGPoint, depth: Float, seen: HandSeen, distance: CGFloat)?
       for hand in seen.hands {
-        guard let joints = try? hand.recognizedPoints(.all) else { continue }
+        let joints = hand.joints
         let points = joints.mapValues { (location: Picture.unturn($0.location, picture.turn), confidence: $0.confidence) }
         guard let wrist = points[.wrist], let middle = points[.middleMCP],
               wrist.confidence > 0.3, middle.confidence > 0.3 else { continue }

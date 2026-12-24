@@ -288,7 +288,7 @@ final class BodyPins: Watcher {
       // Hands: the palm, and how far away (a palm is about 8.5 cm long and its knuckles 6 cm wide).
       var hands: [(palm: SIMD2<Float>, wrist: SIMD2<Float>, depth: Float, left: Bool, seen: HandSeen)] = []
       for hand in needs.contains(.hands) ? found.hands : [] {
-        guard let points = try? hand.recognizedPoints(.all) else { continue }
+        let points = hand.joints
         func at(_ j: VNHumanHandPoseObservation.JointName) -> SIMD2<Float>? {
           points[j].flatMap { $0.confidence > 0.3 ? pixels($0.location) : nil }
         }
