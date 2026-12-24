@@ -8,6 +8,8 @@ import Vision
 // recordings have it too.
 // - Where the person is: Apple's person cut-out (Vision), on its own queue. It is a moment old, and a waving
 //   hand has moved on since: `findPerson` finds that hand again by its colours in the newest picture.
+//   Now and then it also misses a piece for one look (a leg at the picture's edge): what was the person a moment
+//   ago and still has the same colour stays the person for a moment.
 // - Where the character is: the depth of what RealityKit drew. Whatever has a depth is never touched.
 // - All of the person goes, also a hand far from the character. The cut-out doesn't tell people apart, so where
 //   somebody else stands only what is near the character is painted out.
@@ -16,7 +18,7 @@ final class PersonEraser {
   private struct Inputs {
     var toMaskX: SIMD4<Float> = .zero, toMaskY: SIMD4<Float> = .zero  // view 0-1 from the top left -> mask 0-1
     var depth: SIMD4<Float> = .zero  // projection's [2][2] and [3][2], how far things count (m), how strong
-    var reach: SIMD4<Float> = .zero  // how far a hand gets while the mask is made, in the view (0-1); 1: `now` is there
+    var reach: SIMD4<Float> = .zero  // how far a hand gets while the mask is made, in the view (0-1); 1: `now` is there; how much of `held` goes this time
     // Other people: left, top, right and bottom in the view (0-1). All 0 for nobody.
     var others: (SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>) = (.zero, .zero, .zero, .zero)
   }
@@ -65,7 +67,8 @@ final class PersonEraser {
 
   // Render step only.
   private var finish: MTLRenderPipelineState?, finishFormat: MTLPixelFormat = .invalid
-  private var who: MTLTexture?, small: MTLTexture?, holes: MTLTexture?, filled: MTLTexture?, output: MTLTexture?
+  private var who: MTLTexture?, held: [MTLTexture] = [], heldAt: TimeInterval = 0
+  private var small: MTLTexture?, holes: MTLTexture?, filled: MTLTexture?, output: MTLTexture?
   private var levels: [MTLTexture] = []  // of `small`, each half the size of the one before
 
   // Nil before iOS 18: fur leaves no depth there, and would be painted out itself.
@@ -255,12 +258,17 @@ final class PersonEraser {
     guard depth.textureType == .type2D, source.textureType == .type2D, make(source, library),
       let who, let small, let holes, let filled, let output, let finish else { return nil }
 
+    // Gone after 0.2 s, and at once when nothing was drawn for a while.
+    let time = CACurrentMediaTime(), fades = Float(min(1, (time - heldAt) * 5))
+    heldAt = time
+    held.swapAt(0, 1)
+
     var inputs = Inputs()
     inputs.toMaskX = look.toX
     inputs.toMaskY = look.toY
     inputs.depth = [frame.projection.columns.2.z, frame.projection.columns.3.z, 8, strength]
     let wide = Float(source.width), tall = Float(source.height), far = Float(Self.reach) * max(wide, tall)
-    inputs.reach = [far / wide, far / tall, look.before != nil && now != nil ? 1 : 0, 0]
+    inputs.reach = [far / wide, far / tall, look.before != nil && now != nil ? 1 : 0, fades]
     let others = look.others.map { SIMD4(Float($0.minX), Float($0.minY), Float($0.maxX), Float($0.maxY)) } + Array(repeating: .zero, count: 4)
     inputs.others = (others[0], others[1], others[2], others[3])
     let length = MemoryLayout<Inputs>.stride
@@ -272,6 +280,8 @@ final class PersonEraser {
     first.setTexture(now ?? look.mask, index: 1)
     first.setTexture(look.before ?? look.mask, index: 2)
     first.setTexture(who, index: 3)
+    first.setTexture(held[0], index: 4)
+    first.setTexture(held[1], index: 5)
     first.setBytes(&inputs, length: length, index: 0)
     first.dispatchThreads(size, threadsPerThreadgroup: group)
     first.setComputePipelineState(shrink)
@@ -335,13 +345,15 @@ final class PersonEraser {
         return device.makeTexture(descriptor: d)
       }
       who = texture(.r16Float, w, h, levels: false, [.shaderRead, .shaderWrite])
+      held = (0..<2).compactMap { _ in texture(.rgba16Float, w, h, levels: false, [.shaderRead, .shaderWrite]) }
+      heldAt = 0
       small = texture(.rgba16Float, w, h, levels: true, [.shaderRead, .shaderWrite])
       levels = (0..<(small?.mipmapLevelCount ?? 0)).compactMap { small?.makeTextureView(pixelFormat: .rgba16Float, textureType: .type2D, levels: $0..<($0 + 1), slices: 0..<1) }
       holes = texture(.rg16Float, w, h, levels: true, [.shaderRead, .shaderWrite])
       filled = texture(.rgba16Float, w, h, levels: false, [.shaderRead, .shaderWrite])
       output = texture(source.pixelFormat, source.width, source.height, levels: false, [.shaderRead, .renderTarget])
     }
-    return output != nil && levels.count > 1 && who != nil && small != nil && holes != nil && filled != nil
+    return output != nil && levels.count > 1 && who != nil && held.count == 2 && small != nil && holes != nil && filled != nil
   }
 
   static let source = #"""
@@ -390,6 +402,7 @@ static float maskAt(texture2d<float> mask, float2 v, constant Inputs &in) {
 // said there. Where the mask has the person already they stay: a smudge is better than skin.
 kernel void findPerson(texture2d<float> mask [[texture(0)]], texture2d<float> now [[texture(1)]],
                        texture2d<float> before [[texture(2)]], texture2d<float, access::write> who [[texture(3)]],
+                       texture2d<float> held [[texture(4)]], texture2d<float, access::write> hold [[texture(5)]],
                        constant Inputs &in [[buffer(0)]], uint2 at [[thread_position_in_grid]]) {
   float2 v = (float2(at) + 0.5) / float2(who.get_width(), who.get_height());
   float person = maskAt(mask, v, in);
@@ -400,9 +413,9 @@ kernel void findPerson(texture2d<float> mask [[texture(0)]], texture2d<float> no
     float r = (float(i) + 0.5) / float(spots), a = float(i) * 2.39996;
     high = max(high, maskAt(mask, v + float2(cos(a), sin(a)) * r * in.reach.xy, in));
   }
+  // Brightness counts for less than colour: skin in shadow is still skin.
+  float3 weigh = float3(0.7, 3, 3), here = now.sample(soft, v, level(0)).rgb;
   if (in.reach.z > 0.5 && person < 0.5 && high > 0.1) {
-    // Brightness counts for less than colour: skin in shadow is still skin.
-    float3 weigh = float3(0.7, 3, 3), here = now.sample(soft, v, level(0)).rgb;
     float3 off = (before.sample(soft, v, level(0)).rgb - here) * weigh;
     // A colour that is nowhere near: what the mask says, by the little that is added here.
     float w = exp(-dot(off, off) / 0.008) + 0.001, sum = w * person, all = w;
@@ -414,8 +427,15 @@ kernel void findPerson(texture2d<float> mask [[texture(0)]], texture2d<float> no
       sum += w * maskAt(mask, p, in);
       all += w;
     }
-    person = max(person, smoothstep(0.3, 0.7, sum / all));
+    // Less than half is enough: fingers blurred by a wave are half background themselves.
+    person = max(person, smoothstep(0.15, 0.45, sum / all));
   }
+  if (in.reach.z > 0.5 && in.reach.w < 1) {
+    float4 was = held.read(at);
+    float3 off = (was.yzw - here) * weigh;
+    person = max(person, was.x * exp(-dot(off, off) / 0.004) - in.reach.w);
+  }
+  hold.write(float4(person, here), at);
   who.write(float4(person), at);
 }
 
