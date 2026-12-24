@@ -194,7 +194,7 @@ final class PlumBody {
   private func upright(_ camera: ARCamera) -> CGImagePropertyOrientation {
     let x = abs(camera.transform.columns.0.y), y = abs(camera.transform.columns.1.y)
     if let turn, max(x, y) < 1.3 * min(x, y) || max(x, y) < 0.3 { return turn }
-    let now = FaceHandFx.turn(for: camera)
+    let now = Picture.turn(for: camera)
     turn = now
     return now
   }
@@ -204,7 +204,7 @@ final class PlumBody {
     let ahead = camera.rotation.act([0, 0, -1])
     // A point of the upright picture, from its top left, on the plane 1 m from the camera.
     func onPlane(_ x: CGFloat, _ y: CGFloat) -> SIMD3<Float>? {
-      let q = FaceHandFx.unturn(CGPoint(x: mirrored ? 1 - x : x, y: 1 - y), turn)
+      let q = Picture.unturn(CGPoint(x: mirrored ? 1 - x : x, y: 1 - y), turn)
       let n = CGPoint(x: q.x, y: 1 - q.y).applying(display)
       guard let way = arView.ray(through: CGPoint(x: n.x * bounds.width, y: n.y * bounds.height))?.direction else { return nil }
       let straight = simd_dot(way, ahead)

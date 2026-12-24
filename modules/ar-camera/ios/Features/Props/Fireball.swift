@@ -10,7 +10,7 @@ import UIKit
 // be any colour at once.
 //
 // ArCameraView owns it and it outlives a change of effects, so changing the mask neither restarts
-// the fire nor cuts a throw short. FaceHandFx finds the hand and says where the fire goes.
+// the fire nor cuts a throw short. HandHold.swift finds the hand and says where the fire goes.
 final class Fireball {
   private struct Clip: Decodable {
     let first: Int, count: Int
@@ -126,7 +126,7 @@ final class Fireball {
     guard stage != .idle || (wanted && material != nil), let start = arView.project(from) else { return }
     wanted = false
     let size = arView.bounds.size, eye = arView.cameraTransform
-    let sky = FaceHandFx.sky(in: arView), side = CGPoint(x: -sky.y, y: sky.x)
+    let sky = Picture.sky(in: arView), side = CGPoint(x: -sky.y, y: sky.x)
     // Screen points are measured from the picture's middle, along `side` and `sky`.
     func along(_ d: CGPoint, _ p: CGPoint) -> CGFloat { (p.x - size.width / 2) * d.x + (p.y - size.height / 2) * d.y }
     // How far the picture reaches along a direction.

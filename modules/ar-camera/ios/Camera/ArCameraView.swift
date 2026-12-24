@@ -107,21 +107,23 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     didSet { if pins != oldValue, running { updatePins() } }
   }
   private var body: BodyPins?
+  // Finds the hands, the body and the person's outline, once for everything that needs them.
+  private let seeing = Seeing()
   // How big what is in the hand is, 1 = as usual.
   var handSize: Float = 1 {
     didSet {
       // In place: making the effect again would take the prop out of the hand while its picture loads.
-      fx?.handSize = handSize
-      outgoing?.handSize = handSize
+      hand?.handSize = handSize
     }
   }
   // The fire is in the hand or on the head.
   private var burning: Bool { effects.contains("fireball") || effects.contains("headfire") }
-  private var fx: FaceHandFx?
+  private var hand: HandHold?
   private var fire: Fireball?
-  // The face effect being replaced: kept on (and moving) until the new one has its face drawn, so
+  private var worn: FaceMask?  // not `mask`, which every UIView has
+  // The mask being replaced: kept on (and moving) until the new one has its face drawn, so
   // a new mask goes straight on over the old face with nothing showing in between.
-  private var outgoing: FaceHandFx?
+  private var outgoing: FaceMask?
   // The "plum" effect: Plum's furry head worn over the person's.
   private var plum: PlumHead?
   // The "plumbody" effect, with "plum": Plum's body over the person's.
@@ -188,7 +190,8 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     updates = arView.scene.subscribe(to: SceneEvents.Update.self) { [weak self] event in
       self?.longestFrame = max(self?.longestFrame ?? 0, event.deltaTime)
       self?.fly(by: Float(event.deltaTime))
-      self?.fx?.tick()
+      self?.hand?.tick()
+      self?.worn?.tick()
       self?.outgoing?.tick()
       self?.fire?.tick(event.deltaTime)
       self?.body?.tick(event.deltaTime)
@@ -335,22 +338,51 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   // The one in the hand, else the fire put on last.
   func throwFireball() {
     if !burning, body?.throwLast() == true { return }
-    fire?.launch(clearOf: fx?.face ?? outgoing?.face)
+    fire?.launch(clearOf: face)
   }
 
   private func swapEffects() {
     updateFire()
     updatePlum()
-    let old = fx
-    let next = FaceHandFx(arView: arView, effects: effects, art: art, prop: prop, fireColors: fireColors, fire: fire, rear: rear, handSize: handSize)
-    fx = next
-    if let old { next.takeFire(from: old) }
+    updateHand()
+    updateMask()
+    // The other camera needs another session: switch over when it changes.
+    let config = effectsConfig()
+    if configName(config) != configKind {
+      configKind = configName(config)
+      arView.session.run(config, options: [.resetTracking, .removeExistingAnchors])
+    }
+  }
+
+  // Where the person's face is, while it is seen.
+  private var face: SIMD3<Float>? { worn?.face ?? outgoing?.face }
+
+  private func updateHand() {
+    let wanted = HandHold.Wanted(effects: effects, prop: prop, rear: rear)
+    if hand?.wanted != wanted {
+      let next = HandHold(arView: arView, wanted, fire: fire, handSize: handSize)
+      next.face = { [weak self] in self?.face }
+      if let old = hand {
+        next.takeFire(from: old)
+        old.remove()
+      }
+      hand = next
+    }
+    hand?.wearsPlum = effects.contains("plum")
+  }
+
+  private func updateMask() {
+    let wanted = FaceMask.Wanted(effects: effects, art: art, rear: rear)
+    guard worn?.wanted != wanted else { return }
+    let old = worn
+    let next = FaceMask(arView: arView, wanted)
+    worn = next
     outgoing?.remove()
     outgoing = nil
     if let old, next.preparing {
       outgoing = old
       let handOver = { [weak self, weak next] in
-        guard let self, let next, self.fx === next else { return }
+        guard let self, let next, self.worn === next else { return }
         self.outgoing?.remove()
         self.outgoing = nil
       }
@@ -359,12 +391,6 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: handOver)
     } else {
       old?.remove()
-    }
-    // The other camera needs another session: switch over when it changes.
-    let config = effectsConfig()
-    if configName(config) != configKind {
-      configKind = configName(config)
-      arView.session.run(config, options: [.resetTracking, .removeExistingAnchors])
     }
   }
 
@@ -376,7 +402,8 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       let config = effectsConfig()
       updateFire()
       updatePlum()
-      fx = FaceHandFx(arView: arView, effects: effects, art: art, prop: prop, fireColors: fireColors, fire: fire, rear: rear, handSize: handSize)
+      updateHand()
+      updateMask()
       activeCamera = rear ? "back" : "front"
       configKind = configName(config)
       arView.session.run(config, options: [.resetTracking, .removeExistingAnchors])
@@ -398,8 +425,10 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   private func stop() {
     guard running else { return }
     arView.session.pause()
-    fx?.remove()
-    fx = nil
+    hand?.remove()
+    hand = nil
+    worn?.remove()
+    worn = nil
     outgoing?.remove()
     outgoing = nil
     fire?.remove()
@@ -420,28 +449,29 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     let started = CACurrentMediaTime()
     var last = started
     statsTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-      guard let self, let fx = self.fx else { return }
+      guard let self, let hand = self.hand, let worn = self.worn else { return }
       let now = CACurrentMediaTime(), span = now - last
       last = now
       self.onFxStats([
-        "fps": Double(fx.frames) / span,
+        "fps": Double(worn.frames) / span,
         "longestMs": self.longestFrame * 1000,
-        "handsPerSecond": Double(fx.hands) / span,
-        "art": fx.artStatus,
-        "prop": fx.propStatus,
+        "handsPerSecond": Double(hand.hands) / span,
+        "art": worn.artStatus,
+        "prop": hand.propStatus,
         "fireball": self.fire?.state ?? "",
         "pins": self.body?.state ?? "",
         "handLog": self.body?.handLog ?? "",
-        "maskState": fx.maskState,
-        "faceFrames": fx.faces,
-        "visionMs": fx.hands > 0 ? fx.visionMs / Double(fx.hands) : 0,
+        "maskState": worn.maskState,
+        "faceFrames": worn.faces,
+        "visionMs": hand.hands > 0 ? hand.visionMs / Double(hand.hands) : 0,
         "seconds": now - started,
         "camera": self.activeCamera,
         "recorder": self.recorderProblem,
         "plum": self.plum?.status ?? "",
         "plumBody": self.plumBody?.state ?? "",
       ])
-      fx.resetCounts()
+      hand.resetCounts()
+      worn.resetCounts()
       self.longestFrame = 0
       self.body?.clearHandLog()
       self.plumBody?.resetCounts()
@@ -560,15 +590,14 @@ class ArCameraView: ExpoView, ARSessionDelegate {
 
   func session(_ session: ARSession, didUpdate frame: ARFrame) {
     HeldProp.isLit = plum?.isOn == true
-    fx?.takenHands = body?.takenHands ?? []
-    body?.handHolds = fx?.isHolding ?? false
-    let worn = plumBody?.isOn == true ? plumBody : nil
-    fx?.overBody = worn
-    outgoing?.overBody = worn
-    body?.overBody = worn
-    fx?.update(frame: frame)
+    hand?.takenHands = body?.takenHands ?? []
+    body?.handHolds = hand?.isHolding ?? false
+    let overBody = plumBody?.isOn == true ? plumBody : nil
+    hand?.overBody = overBody
+    body?.overBody = overBody
+    worn?.update(frame: frame)
     outgoing?.update(frame: frame)
-    body?.update(frame: frame)
+    seeing.update(frame, in: arView, for: [hand, body])
     plumBody?.update(frame: frame)
   }
 
@@ -583,7 +612,8 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   private func track(_ anchors: [ARAnchor]) {
     for anchor in anchors {
       if let face = anchor as? ARFaceAnchor {
-        fx?.update(face: face)
+        hand?.update(face: face)
+        worn?.update(face: face)
         outgoing?.update(face: face)
         plum?.update(face: face, light: arView.session.currentFrame?.lightEstimate)
         body?.update(face: face, plum: plum)  // after Plum: things on the head sit on it

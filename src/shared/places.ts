@@ -1,5 +1,5 @@
 // The parts of the body things can be put on, by voice. One list for everything: fire and every prop
-// go wherever a part here is named. The camera side is `fits` in modules/ar-camera/ios/BodyPins.swift.
+// go wherever a part here is named. The camera side is `fits` in modules/ar-camera/ios/Features/Props/BodyPins.swift.
 export type Place = string; // 'head', 'leftShoulder', …; 'hand' is whichever hand is raised
 
 // `sided`: there is a left and a right one.

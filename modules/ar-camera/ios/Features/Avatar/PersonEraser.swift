@@ -116,7 +116,7 @@ final class PersonEraser {
 
     // Upright picture (0-1, from the top left) -> the camera's own -> view, and back.
     func toView(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-      let q = FaceHandFx.unturn(CGPoint(x: x, y: 1 - y), turn)
+      let q = Picture.unturn(CGPoint(x: x, y: 1 - y), turn)
       return CGPoint(x: q.x, y: 1 - q.y).applying(display)
     }
     let o = toView(0, 0), x = toView(1, 0), y = toView(0, 1)
