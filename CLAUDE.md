@@ -112,6 +112,5 @@ and no camera there, so `tests/` says a phrase and checks what the camera would 
   Build a development build with Xcode (`npx expo run:ios --device`). Swift changes in
   `modules/ar-camera` need a rebuild; new Swift files also need `pod install` in `ios/`.
 - **Checks:** `npm test`, `npx tsc --noEmit` and `npx expo lint` must pass before a change is done. GitHub runs
-  them on every pull request (`.github/workflows/checks.yml`), and compiles the camera's Swift when it changed
-  (`iphone.yml` there). The tests are in `tests/`: one for each bug
+  them on every pull request (`.github/workflows/checks.yml`). The tests are in `tests/`: one for each bug
   found on the phone, and every phrase of `scripts/voice-test/cases.ts`.
