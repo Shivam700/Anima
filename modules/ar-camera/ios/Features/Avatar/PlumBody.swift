@@ -148,15 +148,16 @@ final class PlumBody {
   }
 
   func update(frame: ARFrame) {
-    guard shown, model != nil, let arView else { return }
+    guard shown, let arView else { return }
     let turn = upright(frame.camera)
     let orientation = arView.window?.windowScene?.interfaceOrientation ?? .portrait
     let display = frame.displayTransform(for: orientation, viewportSize: arView.bounds.size)
-    if isOn {
+    // From the moment it is asked for: the first looks are slow, and the person shows until there is one.
+    if let eraser {
       let bounds = arView.bounds.size, person = plum.middle.flatMap { arView.project($0) }.map { CGPoint(x: $0.x / bounds.width, y: $0.y / bounds.height) }
-      eraser?.update(frame: frame, turn: turn, display: display, view: bounds, person: person)
+      eraser.update(frame: frame, turn: turn, display: display, view: bounds, person: person)
     }
-    guard !busy else { return }
+    guard model != nil, !busy else { return }
     let mirrored = display.a * display.d - display.b * display.c < 0
     guard let sight = sight(turn: turn, display: display, mirrored: mirrored, in: arView) else { return }
     busy = true

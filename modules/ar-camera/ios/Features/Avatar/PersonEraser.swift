@@ -39,7 +39,12 @@ final class PersonEraser {
   private let person = VNGeneratePersonSegmentationRequest()
   private var masks: [MTLTexture] = []  // queue only
   private var next = 0  // queue only
-  private let people = VNDetectHumanRectanglesRequest()
+  // Whole people, and those of whom only the upper half is in the picture.
+  private let people = [false, true].map { half in
+    let request = VNDetectHumanRectanglesRequest()
+    request.upperBodyOnly = half
+    return request
+  }
   private var others: [CGRect] = [], untilPeople = 0  // queue only
   private var busy = false
   private var looks = 0, totalMs = 0.0
@@ -54,13 +59,14 @@ final class PersonEraser {
   private var now: MTLTexture?  // the newest of those copies
   private var strength: Float = 0
   private var library: MTLLibrary?
-  private var copy: MTLComputePipelineState?, match: MTLComputePipelineState?
+  private var copy: MTLComputePipelineState?, match: MTLComputePipelineState?, halve: MTLComputePipelineState?
   private var shrink: MTLComputePipelineState?, spread: MTLComputePipelineState?
   private var problem = ""
 
   // Render step only.
   private var finish: MTLRenderPipelineState?, finishFormat: MTLPixelFormat = .invalid
   private var who: MTLTexture?, small: MTLTexture?, holes: MTLTexture?, filled: MTLTexture?, output: MTLTexture?
+  private var levels: [MTLTexture] = []  // of `small`, each half the size of the one before
 
   // Nil before iOS 18: fur leaves no depth there, and would be painted out itself.
   init?() {
@@ -73,7 +79,7 @@ final class PersonEraser {
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       let made = Result { () throws -> (MTLLibrary, [MTLComputePipelineState]) in
         let library = try device.makeLibrary(source: Self.source, options: nil)
-        return (library, try ["copyCamera", "findPerson", "shrinkPicture", "spreadColours"].map {
+        return (library, try ["copyCamera", "findPerson", "shrinkPicture", "halvePicture", "spreadColours"].map {
           guard let function = library.makeFunction(name: $0) else { throw CocoaError(.featureUnsupported) }
           return try device.makeComputePipelineState(function: function)
         })
@@ -83,7 +89,7 @@ final class PersonEraser {
       switch made {
       case .success(let (library, steps)):
         self.library = library
-        (self.copy, self.match, self.shrink, self.spread) = (steps[0], steps[1], steps[2], steps[3])
+        (self.copy, self.match, self.shrink, self.halve, self.spread) = (steps[0], steps[1], steps[2], steps[3], steps[4])
       case .failure(let error): self.problem = error.localizedDescription
       }
       self.lock.unlock()
@@ -176,7 +182,7 @@ final class PersonEraser {
 
   // Who else is in the picture. A few times a second is enough.
   private func findOthers(_ toView: (CGFloat, CGFloat) -> CGPoint, _ head: CGPoint?) {
-    let found = (people.results ?? []).filter { $0.confidence > 0.5 }.map { person -> CGRect in
+    let found = people.flatMap { $0.results ?? [] }.filter { $0.confidence > 0.5 }.map { person -> CGRect in
       let box = person.boundingBox
       let a = toView(box.minX, 1 - box.minY), b = toView(box.maxX, 1 - box.maxY)
       return CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
@@ -190,18 +196,24 @@ final class PersonEraser {
       others = []
       return
     }
-    others = Array(found.filter { box in
-      // The same person found twice, or only an arm of theirs.
-      let both = box.intersection(mine)
-      return box != mine && (both.isNull || both.width * both.height < 0.6 * box.width * box.height)
-    }.map { $0.insetBy(dx: -0.1 * $0.width, dy: -0.1 * $0.height) }.prefix(4))
+    // The same person found twice, or only an arm of theirs.
+    func isPart(_ box: CGRect, of whole: CGRect) -> Bool {
+      let both = box.intersection(whole)
+      return !both.isNull && both.width * both.height > 0.6 * box.width * box.height
+    }
+    others = []
+    for box in found.sorted(by: { $0.width * $0.height > $1.width * $1.height }) where !isPart(box, of: mine) {
+      guard others.count < 4, !others.contains(where: { isPart(box, of: $0) }) else { continue }
+      // Boxes are drawn tight, and an arm held out reaches past them.
+      others.append(box.insetBy(dx: -0.3 * box.width, dy: -0.1 * box.height))
+    }
   }
 
   private func find(_ picture: CVPixelBuffer, _ turn: CGImagePropertyOrientation, _ display: CGAffineTransform, _ shot: MTLTexture?, _ head: CGPoint?) -> Look? {
     untilPeople -= 1
     let countPeople = untilPeople <= 0
     if countPeople { untilPeople = 8 }
-    try? VNImageRequestHandler(cvPixelBuffer: picture, orientation: turn).perform(countPeople ? [person, people] : [person])
+    try? VNImageRequestHandler(cvPixelBuffer: picture, orientation: turn).perform([person] + (countPeople ? people : []))
     guard let mask = person.results?.first?.pixelBuffer else { return nil }
     CVPixelBufferLockBaseAddress(mask, .readOnly)
     defer { CVPixelBufferUnlockBaseAddress(mask, .readOnly) }
@@ -236,9 +248,9 @@ final class PersonEraser {
   func render(_ frame: ARView.PostProcessContext) -> MTLTexture? {
     lock.lock()
     let look = self.look, strength = self.strength, library = self.library, now = self.now
-    let match = self.match, shrink = self.shrink, spread = self.spread
+    let match = self.match, halve = self.halve, shrink = self.shrink, spread = self.spread
     lock.unlock()
-    guard let look, strength > 0.01, CACurrentMediaTime() - look.at < 0.5, let library, let match, let shrink, let spread else { return nil }
+    guard let look, strength > 0.01, CACurrentMediaTime() - look.at < 0.5, let library, let match, let halve, let shrink, let spread else { return nil }
     let source = frame.sourceColorTexture, depth = frame.sourceDepthTexture
     guard depth.textureType == .type2D, source.textureType == .type2D, make(source, library),
       let who, let small, let holes, let filled, let output, let finish else { return nil }
@@ -270,9 +282,14 @@ final class PersonEraser {
     first.setTexture(holes, index: 4)
     first.setBytes(&inputs, length: length, index: 0)
     first.dispatchThreads(size, threadsPerThreadgroup: group)
+    first.setComputePipelineState(halve)
+    for (from, to) in zip(levels, levels.dropFirst()) {
+      first.setTexture(from, index: 0)
+      first.setTexture(to, index: 1)
+      first.dispatchThreads(MTLSize(width: to.width, height: to.height, depth: 1), threadsPerThreadgroup: group)
+    }
     first.endEncoding()
     guard let blit = frame.commandBuffer.makeBlitCommandEncoder() else { return nil }
-    blit.generateMipmaps(for: small)
     blit.generateMipmaps(for: holes)
     blit.endEncoding()
     guard let second = frame.commandBuffer.makeComputeCommandEncoder() else { return nil }
@@ -319,11 +336,12 @@ final class PersonEraser {
       }
       who = texture(.r16Float, w, h, levels: false, [.shaderRead, .shaderWrite])
       small = texture(.rgba16Float, w, h, levels: true, [.shaderRead, .shaderWrite])
+      levels = (0..<(small?.mipmapLevelCount ?? 0)).compactMap { small?.makeTextureView(pixelFormat: .rgba16Float, textureType: .type2D, levels: $0..<($0 + 1), slices: 0..<1) }
       holes = texture(.rg16Float, w, h, levels: true, [.shaderRead, .shaderWrite])
       filled = texture(.rgba16Float, w, h, levels: false, [.shaderRead, .shaderWrite])
       output = texture(source.pixelFormat, source.width, source.height, levels: false, [.shaderRead, .renderTarget])
     }
-    return output != nil && who != nil && small != nil && holes != nil && filled != nil
+    return output != nil && levels.count > 1 && who != nil && small != nil && holes != nil && filled != nil
   }
 
   static let source = #"""
@@ -427,6 +445,16 @@ kernel void shrinkPicture(texture2d<float> picture [[texture(0)]], depth2d<float
   float3 colour = picture.sample(soft, uv, level(0)).rgb;
   small.write(float4(colour * around, around), at);
   holes.write(float4(person, body ? 1.0 : 0.0, 0, 0), at);
+}
+
+// One level of `small` from the one before. Not left to Metal's own mipmaps: a gap shut in by the character has
+// only the coarsest levels to go by, and with those it was filled with black or not at all.
+kernel void halvePicture(texture2d<float> from [[texture(0)]], texture2d<float, access::write> to [[texture(1)]],
+                         uint2 at [[thread_position_in_grid]]) {
+  float2 size = float2(to.get_width(), to.get_height());
+  float4 sum = 0;
+  for (int i = 0; i < 4; i++) sum += from.sample(soft, (float2(at) + float2(i & 1 ? 0.75 : 0.25, i & 2 ? 0.75 : 0.25)) / size, level(0));
+  to.write(sum / 4, at);
 }
 
 // The surroundings spread into the hole: from wide averages to finer ones, as far as those reach.
