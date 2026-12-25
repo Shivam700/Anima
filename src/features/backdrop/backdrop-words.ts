@@ -23,7 +23,11 @@ const ON = [
   `(?:${ASK} )?${MY}(.+?) (?:as|in|on|for|into|to be) ${MY}${GROUND}`,
   `make ${MY}(.+?) (?:my|the) ${GROUND}`,
   // "Change the background to my painting".
-  `(?:${ASK}|change|switch|turn|swap|replace) ${MY}(?:real )?${GROUND} (?:to|into|for|with|as|be) ${MY}(.+?)`,
+  `(?:${ASK}|change|switch|turn|swap|replace) ${MY}(?:real )?${GROUND} (?:to|into|for|with|as|be|like) ${MY}(.+?)`,
+  // "Background painting".
+  `(?:${ASK} )?${MY}${GROUND} (${PAINTING})`,
+  // "Make the background my painting".
+  `(?:make|have) ${MY}${GROUND} (?:be )?${MY}(.+?)`,
   // "Put me in my painting", "put me in front of starry night".
   `(?:put|place|show|stick) me (?:in front of|inside|inside of|into|in) ${MY}(.+?)`,
   // "Give me a starry night background", "painting background".
@@ -46,6 +50,8 @@ const NEXT = new RegExp(
   `^(?:(?:give me|show me|show|try|use|go to|switch to|change to) )?${MY}(?:next|another|different|other|new) ${GROUND}$|^(?:change|switch|swap|give me|turn on|add|i want) ${MY}(?:(?:different|new) )?${GROUND}$`,
 );
 const BEFORE = new RegExp(`^(?:(?:give me|show me|show|try|go to|switch to) )?${MY}(?:previous|last) ${GROUND}$`);
+// "Make the background…" (as my painting): which one is still to come.
+const GOES_ON = new RegExp(`^(?:make|set|turn|have) ${MY}${GROUND}(?: (?:as|into|to|be|like|with|the|my|a))*$`);
 // A sentence about something else: "there is a car behind me".
 const TALK =
   /\b(?:i|i'm|he|she|we|they|it|its|it's|is|are|was|were|be|there|there's|here|here's|what|who|look|someone|somebody|people|because|if|but|so|not|don't)\b/;
@@ -83,6 +89,7 @@ export function backdropIn(phrase: string, paintings: string[]): BackdropCommand
   if (!new RegExp(`\\bbehind (?:me|us)\\b|\\b${GROUND}\\b|\\bme in`).test(p)) return undefined;
   const off = OFF.map((o) => p.match(o)).find((m) => m && (!m[1] || whichOne(m[1], paintings) !== undefined));
   if (off) return { kind: 'backdrop', off: true };
+  if (GOES_ON.test(p)) return undefined;
   if (NEXT.test(p)) return { kind: 'backdrop', step: 1 };
   if (BEFORE.test(p)) return { kind: 'backdrop', step: -1 };
   let other: string | undefined;

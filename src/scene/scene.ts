@@ -190,6 +190,16 @@ export function createScene(parts: SceneParts) {
     if (!things().paintings[at]) return void chooseBehind();
     backdrop.show(at);
   }
+  // The same for one to wear on the face.
+  async function choosePainting() {
+    if (!allowed('wearables')) return;
+    if (parts.isRecording()) return say('Stop recording first, then pick your painting.');
+    say('Pick the painting to wear.');
+    const uri = await parts.pickPainting().catch(() => null);
+    if (!uri) return say('No painting picked.');
+    avatar.forget();
+    wearables.wearPicked(uri);
+  }
   // One picked from their photos, there and then. Not while filming: the photos would cover the camera.
   async function chooseBehind() {
     if (!allowed('backdrop')) return;
@@ -292,7 +302,7 @@ export function createScene(parts: SceneParts) {
       return say(command.body ? 'With the whole body.' : 'Just the head.');
     }
     if (command.character) return avatar.describe(command.character);
-    if (command.painting === -1) return say(NO_PAINTING);
+    if (command.painting === -1) return choosePainting();
     if (command.step) {
       const count = 1 + things().paintings.length + parts.characters().length,
         at = avatarOn();

@@ -64,3 +64,16 @@ test('"put avatar on me" is Plum, not a character called "put"', async () => {
     assert.deepEqual([phone.did, look.effects.includes('plum')], [[], true], words);
   }
 });
+
+// Shiv, on the iPhone: this put the avatar on.
+for (const words of ['Anima take the avatar out', 'take the avatar out', 'take out the avatar', 'take the avatar away'])
+  test(`"${words}" takes the avatar off`, async () => {
+    const phone = fakePhone();
+    await phone.hear('give me an avatar');
+    assert.deepEqual((await phone.hear(words)).effects, []);
+  });
+
+test('a painting asked for on the face, with none yet, is picked there and then', async () => {
+  const phone = fakePhone({}, { pickPainting: async () => 'a.jpg' });
+  assert.match((await phone.hear('give me my painting as a face mask')).face, /a\.jpg/);
+});

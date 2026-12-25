@@ -12,10 +12,10 @@ test('a painting is worn whole, and "take off" shows the face again', async () =
   assert.deepEqual((await phone.hear('take off my painting')).effects, []);
 });
 
-test('without a painting it says so', async () => {
+test('without a painting, and none picked, it says so', async () => {
   const phone = fakePhone();
   await phone.hear('give me my painting as a face mask');
-  assert.match(phone.line, /^No painting yet/);
+  assert.match(phone.line, /^No painting picked/);
 });
 
 test('"the mask" is a mask among the props, and Shiv’s only when he is named', async () => {

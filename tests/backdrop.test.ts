@@ -159,6 +159,7 @@ test('a long way of asking is not taken for chat', async () => {
 });
 
 // One word after another, as recognition writes them down, then a pause.
+// `,` in it: the speaker stops there for longer.
 async function speak(words: string, on = '') {
   const phone = fakePhone({ paintings: PAINTINGS });
   if (on) await phone.hear(on);
@@ -177,8 +178,8 @@ async function speak(words: string, on = '') {
   });
   const all = words.split(' ');
   for (let i = 1; i <= all.length; i++) {
-    listener.hear(all.slice(0, i).join(' '), 1);
-    mock.timers.tick(250);
+    listener.hear(all.slice(0, i).join(' ').replaceAll(',', ''), 1);
+    mock.timers.tick(all[i - 1].endsWith(',') ? 2500 : 250);
   }
   mock.timers.tick(3000);
   mock.timers.reset();
@@ -197,6 +198,11 @@ for (const [words, behind] of [
   ['can you put my painting behind me', 'b.jpg'],
   ['show me my painting in the background', 'b.jpg'],
   ['give me a background', 'a.jpg'],
+  // Shiv, on the iPhone: the first half was refused, and the second made no sense alone.
+  ['make the background as the painting', 'b.jpg'],
+  ['make the background, as the painting', 'b.jpg'],
+  ['make the background as, my painting', 'b.jpg'],
+  ['make the background my painting', 'b.jpg'],
 ])
   test(`"${words}", said word by word, puts that one behind and nothing on the face`, async () => {
     const look = await speak(words);

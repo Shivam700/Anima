@@ -68,7 +68,7 @@ const VERB =
   /\b(put|set|place|stick(?= (?:an?|the|my|it|that|this|some|fire|flames?|on (?:an?|the|my|some))\b)|add|give|get(?= me\b)|bring(?= me\b)|wear|show|make|take|hold|grab|switch|flip|use|turn on|switch on|remove|take off|turn off|switch off|hide|get rid of|turn|change|dress|paint|cover|throw|launch|hurl|toss|clear|extinguish|blow out|stop(?= (?:the |that |this |my )?(?:fire|flame))|move|swap|replace|light(?= (?:my|it|the|his|her|their|an?|up)\b)|shrink|grow|call|name|rename)\b/gi;
 // ("Take of the fire" is how "off" is often written down.)
 const OFF_VERB =
-  /\btake of (?:the|my|this|that|it)\b|\b(remove|take off|turn off|switch off|hide|get rid of|clear|extinguish|blow out|stop the)\b|\btake\b.*\boff\b|\bput\b.*\bout\b/;
+  /\btake of (?:the|my|this|that|it)\b|\b(remove|take off|turn off|switch off|hide|get rid of|clear|extinguish|blow out|stop the)\b|\btake\b.*\b(?:off|away)\b|\bput\b.*\bout\b|\btake (?:the |my |this )?avatar out\b|\btake out (?:the |my |this )?avatar\b/;
 const EVERYTHING = /\b(everything|it all|all of (it|them|this|that))\b/;
 
 // A verb's word that names a thing instead: "a red light", "the cover", "a hockey stick".
@@ -697,6 +697,9 @@ export function unfinished(text: string) {
     !!placesIn(text.slice(text.search(/\b(set|light)\b(?!.*\b(set|light)\b)/i)));
   if (alight) return false;
   if (/\b(fire|make it|turn it|a|the|and|behind)\s*$/i.test(text) || PLACE_UNFINISHED.test(text)) return true;
+  // "Make the background…" (as my painting).
+  if (/\b(?:make|set|turn|have) (?:the |my )?back ?ground(?: (?:as|into|to|be|with|the|my))*\s*$/i.test(text))
+    return true;
   const last = [...text.matchAll(/\b(put|place|stick|set|add|move|swap|replace|call|name|rename|take|remove)\b/gi)].at(
     -1,
   );
