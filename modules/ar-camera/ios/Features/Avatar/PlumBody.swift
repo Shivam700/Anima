@@ -47,6 +47,7 @@ final class PlumBody {
   private var goalHead: SIMD3<Float>?
   private var headSeen = false
   private var size: Float = 1, paws: [Float] = [1, 1], tail: Float = 0
+  private var hands: [BodyBones.Bone] = []  // the paws, as last drawn
   private var plain: [any RealityKit.Material] = []  // as Plum wears them
 
   init(arView: ARView, plum: PlumHead) {
@@ -301,6 +302,7 @@ final class PlumBody {
     }
     guard let set = bones?.pose(at, size: size, paws: paws, tail: tail, seconds: dt), let hips = set["hips"] else { return }
     // Kept about where the character is, for what decides if it is in the picture.
+    hands = ["handL", "handR"].compactMap { set[$0] }
     let origin = hips.at - (bones?.rest["hips"]?.at ?? .zero)
     var pose = rest
     for (name, bone) in set {
@@ -342,18 +344,24 @@ final class PlumBody {
     return p
   }
 
-  // How far away something held has to be to touch the front of the paw there; `far` when no paw is.
+  // How far away something held has to be to touch the front of the paw there; `far` when no paw is. A paw seen
+  // from its end reaches much further toward the camera than one seen flat.
   func front(of palm: SIMD3<Float>, _ far: Float) -> Float {
-    guard isOn, at.count == Mark.count, let arView else { return far }
+    guard isOn, let arView else { return far }
     let camera = arView.cameraTransform, ahead = camera.rotation.act([0, 0, -1])
     let way = BodySolver.unit(palm - camera.translation, ahead)
-    var best: (apart: Float, far: Float, paw: Float)?
-    for (arm, size) in zip(Mark.arms, paws.map { $0 * size }) {
-      let paw = at[arm.wrist] + (at[arm.index] + at[arm.little] - 2 * at[arm.wrist]) * 0.4 - camera.translation
+    var best: (apart: Float, far: Float)?
+    for hand in hands {
+      // The paw as an egg round its middle, in the hand bone's own space (sculpted in scripts/plum/body.py).
+      let grown = hand.scale.x, half: SIMD3<Float> = [0.057, 0.088, 0.08]
+      let middle = hand.at + hand.turn.act([0, 0.095, 0]) * grown - camera.translation
       // How far the paw is from the line of sight to the palm.
-      let apart = simd_length(paw - way * simd_dot(paw, way))
-      if apart < 0.2 * size, apart < (best?.apart ?? 1) { best = (apart, simd_dot(paw, ahead), size) }
+      let apart = simd_length(middle - way * simd_dot(middle, way))
+      guard apart < 0.16 * grown, apart < (best?.apart ?? 1) else { continue }
+      let reach = simd_length(hand.turn.inverse.act(ahead) * half) * grown
+      // The rest is for the thing itself, which is as thick as a mug.
+      best = (apart, simd_dot(middle, ahead) - reach - 0.028 * grown)
     }
-    return best.map { max(0.12, $0.far - 0.11 * $0.paw) } ?? far
+    return best.map { max(0.12, $0.far) } ?? far
   }
 }
