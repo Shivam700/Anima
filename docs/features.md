@@ -32,8 +32,9 @@ built. If it fails, the plan changes, not the list.
 
 ## Avatar
 
-**Now:** head and body exist and passed on test clips. Known faults: real fingers show when a hand leaves the picture,
-and a mug near the head looks too big. The full body has never run on an iPhone.
+**Now:** head and body exist. Whatever still shows of the person is painted out, also a hand away from the body, and the
+head stays on when the face is turned away or covered. Known faults: a very fast hand can show for a frame or two, and a
+mug near the head looks too big. The full body has never run on an iPhone.
 
 - [ ] No skin, hair or sleeve of the person shows, in any frame. The worst frame counts, not the average.
 - [ ] Edges are steady: no flicker or shimmer when the person holds still.
