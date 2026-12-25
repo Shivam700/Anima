@@ -198,13 +198,14 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     updates = arView.scene.subscribe(to: SceneEvents.Update.self) { [weak self] event in
       self?.longestFrame = max(self?.longestFrame ?? 0, event.deltaTime)
       self?.fly(by: Float(event.deltaTime))
+      // The body first: what its paws hold goes where they are now.
+      self?.plum?.tick()
+      self?.plumBody?.tick(event.deltaTime)
       self?.hand?.tick()
       self?.worn?.tick()
       self?.outgoing?.tick()
       self?.fire?.tick(event.deltaTime)
       self?.body?.tick(event.deltaTime)
-      self?.plum?.tick()
-      self?.plumBody?.tick(event.deltaTime)
       self?.behind?.wornOver = self?.plumBody?.covers ?? false
       self?.behind?.tick(event.deltaTime)
       self?.plumBody?.personHidden = self?.behind?.hidesPerson ?? false

@@ -31,6 +31,7 @@ final class PlumBody {
   private let marks = PoseMarks()
   private var solver = BodySolver()  // queue only
   private var solvedAt: TimeInterval = 0  // queue only
+  private var solvedTurn: CGImagePropertyOrientation?  // queue only
   private var busy = false
   // 30 looks a second. As many as the phone could do (60) made it warm within a quarter of a minute, and a warm
   // phone did 10.
@@ -47,7 +48,10 @@ final class PlumBody {
   private var goalHead: SIMD3<Float>?
   private var headSeen = false
   private var size: Float = 1, paws: [Float] = [1, 1], tail: Float = 0
-  private var hands: [BodyBones.Bone] = []  // the paws, as last drawn
+  private var hands: [BodyBones.Bone] = []  // the paws, left and right, as last drawn
+  // A body no longer found stays a moment, going along with the head, then fades: it never stops dead and vanishes.
+  private var there: Float = 0  // 0 to 1: how much of it is drawn
+  private static let stays: TimeInterval = 0.8
   private var plain: [any RealityKit.Material] = []  // as Plum wears them
 
   init(arView: ARView, plum: PlumHead) {
@@ -75,7 +79,8 @@ final class PlumBody {
   private func hide() {
     root.isEnabled = false
     round += 1
-    (goal, pace, at) = ([], [], [])
+    there = 0
+    (goal, pace, at, hands) = ([], [], [], [])
     bones?.reset()
     plum.wearsBody = false
   }
@@ -83,8 +88,9 @@ final class PlumBody {
   // On the person now, not only asked for.
   var isOn: Bool { shown && root.isEnabled }
 
-  // Asked for, and on the person or only just lost: what is behind it needs nothing of the person.
-  var covers: Bool { isOn || (shown && CACurrentMediaTime() - lastOn < 1.5) }
+  // Asked for, and on the person or only just lost: what is behind it needs nothing of the person. Once it fades
+  // they have to show again.
+  var covers: Bool { shown && CACurrentMediaTime() - lastOn < 0.2 }
   private var lastOn: TimeInterval = -9
   // Something else hides the person already (a painting behind the character): nothing to paint out.
   var personHidden = false
@@ -192,7 +198,8 @@ final class PlumBody {
         let ears = (look.sight[Mark.leftEar] + look.sight[Mark.rightEar]) / 2
         let other = face.map { simd_distance($0, ears) * (far ?? 1) > 0.3 } ?? false
         if !other {
-          if time - self.solvedAt > 0.6 { self.solver.forget() }
+          if time - self.solvedAt > 0.6 { self.solver.forget() } else if self.solvedTurn != turn { self.solver.turned() }
+          self.solvedTurn = turn
           points = self.solver.points(look, face: far.flatMap { $0 > 0.1 ? $0 : nil }, seconds: Float(time - self.solvedAt))
           if points != nil { self.solvedAt = time }
         }
@@ -276,10 +283,11 @@ final class PlumBody {
   func tick(_ seconds: TimeInterval) {
     let now = CACurrentMediaTime()
     if shown, model != nil, bones != nil, !goal.isEmpty, plum.isBlind, now - foundAt < 0.3, plum.isOn || headSeen { leadHead() }
-    let on = shown && model != nil && plum.isOn && !goal.isEmpty && now - foundAt < 0.6
+    let on = shown && model != nil && plum.isOn && !goal.isEmpty && now - foundAt < Self.stays
     if on { lastOn = now }
+    if !shown || !plum.isOn || goal.isEmpty { there = 0 } else { there = max(0, min(1, there + Float(seconds) * (on ? 8 : -5))) }
     eraser?.fade(on: on && !personHidden, seconds)
-    guard on, let model, bones != nil else {
+    guard there > 0, let model, bones != nil else {
       if root.isEnabled { hide() }
       return
     }
@@ -292,9 +300,11 @@ final class PlumBody {
       if long > 0.25 { shift *= 0.25 / long }
     }
     if at.count != goal.count { at = goal }
+    // Not found for a moment: all of it goes with the head.
+    let lost = Float(max(0, min(1, (now - foundAt - 0.15) / 0.2)))
     let near = 1 - exp(-dt * 30)
     for i in goal.indices {
-      let with = Self.withHead[i], speed = simd_length(pace[i])
+      let with = max(Self.withHead[i], lost), speed = simd_length(pace[i])
       // Fast arms are shown a little further on, where they are by now. Slow ones only shake: not those.
       let ahead = max(0, min(1, (speed - 0.2) / 0.5)) * 0.6 * late * min(1, 3 / max(speed, 0.01))
       let target = goal[i] + shift * with + pace[i] * ahead * (1 - with)
@@ -312,6 +322,13 @@ final class PlumBody {
     model.jointTransforms = pose
     plum.wearsBody = true
     root.isEnabled = true
+    fade(model)
+  }
+
+  private func fade(_ model: ModelEntity) {
+    guard #available(iOS 18.0, *) else { return }
+    if there < 1 { model.components.set(OpacityComponent(opacity: there)) }
+    else if model.components.has(OpacityComponent.self) { model.components.remove(OpacityComponent.self) }
   }
 
   // MARK: - Things worn on it
@@ -344,24 +361,38 @@ final class PlumBody {
     return p
   }
 
-  // How far away something held has to be to touch the front of the paw there; `far` when no paw is. A paw seen
-  // from its end reaches much further toward the camera than one seen flat.
-  func front(of palm: SIMD3<Float>, _ far: Float) -> Float {
-    guard isOn, let arView else { return far }
-    let camera = arView.cameraTransform, ahead = camera.rotation.act([0, 0, -1])
-    let way = BodySolver.unit(palm - camera.translation, ahead)
-    var best: (apart: Float, far: Float)?
-    for hand in hands {
-      // The paw as an egg round its middle, in the hand bone's own space (sculpted in scripts/plum/body.py).
-      let grown = hand.scale.x, half: SIMD3<Float> = [0.057, 0.088, 0.08]
-      let middle = hand.at + hand.turn.act([0, 0.095, 0]) * grown - camera.translation
-      // How far the paw is from the line of sight to the palm.
-      let apart = simd_length(middle - way * simd_dot(middle, way))
-      guard apart < 0.16 * grown, apart < (best?.apart ?? 1) else { continue }
-      let reach = simd_length(hand.turn.inverse.act(ahead) * half) * grown
-      // The rest is for the thing itself, which is as thick as a mug.
-      best = (apart, simd_dot(middle, ahead) - reach - 0.028 * grown)
+  // The paw in front of a hand seen at `palm`: 0 the left one, 1 the right, nil when neither is near the line of
+  // sight to it.
+  func paw(at palm: SIMD3<Float>) -> Int? {
+    guard isOn, let arView else { return nil }
+    let camera = arView.cameraTransform, way = BodySolver.unit(palm - camera.translation, camera.rotation.act([0, 0, -1]))
+    var best: (side: Int, apart: Float)?
+    for (side, hand) in hands.enumerated() {
+      let middle = Self.middle(of: hand) - camera.translation, apart = simd_length(middle - way * simd_dot(middle, way))
+      if apart < 0.16 * hand.scale.x, apart < (best?.apart ?? 1) { best = (side, apart) }
     }
-    return best.map { max(0.12, $0.far) } ?? far
+    return best?.side
+  }
+
+  // Where something held by a paw is: right in front of its middle, as it is drawn now. A paw seen from its end
+  // reaches much further toward the camera than one seen flat.
+  func grip(_ side: Int) -> SIMD3<Float>? {
+    guard isOn, hands.indices.contains(side), let arView else { return nil }
+    let hand = hands[side], grown = hand.scale.x, eye = arView.cameraTransform.translation
+    let middle = Self.middle(of: hand), way = BodySolver.unit(middle - eye, [0, 0, -1])
+    // The paw as an egg round its middle, in the hand bone's own space (sculpted in scripts/plum/body.py).
+    let half: SIMD3<Float> = [0.057, 0.088, 0.08]
+    let reach = simd_length(hand.turn.inverse.act(way) * half) * grown
+    // The rest is for the thing itself.
+    return eye + way * max(0.12, simd_distance(middle, eye) - reach - 0.028 * grown)
+  }
+
+  private static func middle(of hand: BodyBones.Bone) -> SIMD3<Float> { hand.at + hand.turn.act([0, 0.095, 0]) * hand.scale.x }
+
+  // How far away a thing at `palm` has to be to touch the front of the paw there; `far` when no paw is.
+  func front(of palm: SIMD3<Float>, _ far: Float) -> Float {
+    guard let arView, let side = paw(at: palm), let at = grip(side) else { return far }
+    let camera = arView.cameraTransform
+    return simd_dot(at - camera.translation, camera.rotation.act([0, 0, -1]))
   }
 }

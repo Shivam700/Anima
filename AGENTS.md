@@ -41,6 +41,8 @@ This is an Expo/React Native mobile application. Prioritize mobile-first pattern
 - **Nothing asked for is a dead end.** When something is missing (no painting yet), get it right there in the camera.
 - **The phone gets warm.** What looks as often as it can makes the phone hot, and then looks 6 times less. Look 30
   times a second at most, and don't look for what isn't used.
+- **One tracker for what touches.** A held prop goes where the paw is drawn, never where a second tracker sees the hand:
+  the two come apart.
 - **Messages turn with the phone** and show one at a time: filmed sideways, small upright text goes unread.
 
 ### Tried and dropped: don't suggest again as new

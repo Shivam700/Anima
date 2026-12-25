@@ -415,7 +415,6 @@ final class BodyPins: Watcher {
       for i in hands.indices { if let at = world(hands[i].palm, hands[i].depth) { hands[i].depth = overBody.front(of: at, hands[i].depth) } }
     }
     for item in items where item.fire == nil {
-      if item.inHand { item.held.overPaw = overBody != nil }
       if item.solid != (overBody != nil), item.card.model != nil {
         item.solid = overBody != nil
         HeldProp.solid(item.card, item.solid)
@@ -449,12 +448,15 @@ final class BodyPins: Watcher {
       if overBody == nil, let at = world(hand.wrist, hand.depth) { found(side + "Wrist", at) }
     }
     // Pictures in a hand sit in its grip.
+    let paws = hands.map { hand in overBody.flatMap { body in world(hand.palm, hand.depth).flatMap(body.paw(at:)) } }
     for item in items where item.inHand && item.aspect > 0 {
-      guard let spot = spots[item.pin.place], spot.seen == now else { continue }
-      let nearest = item.pin.place == "hand"
+      // With paws over the hands: the hand under the paw that holds it.
+      let held = item.held.side.flatMap { side in paws.firstIndex { $0 == side } }
+      guard let spot = spots[item.pin.place], spot.seen == now || held != nil else { continue }
+      let nearest = item.held.side != nil ? held : item.pin.place == "hand"
         ? palms.indices.filter { palms[$0] != nil }.min { simd_distance(palms[$0]!, spot.at) < simd_distance(palms[$1]!, spot.at) }
         : used.firstIndex(of: item.pin.place == "leftHand")
-      guard let index = nearest else { continue }
+      guard let index = nearest, item.held.takes(paws[index]) else { continue }
       let size = HeldProp.usual * item.pin.size
       guard item.held.update(hands[index].seen, depth: hands[index].depth, size: size, sky: Picture.sky(in: arView),
                              face: face.flatMap { now - $0.seen < 1 ? Self.position($0.transform) : nil }, in: arView) != nil
@@ -560,6 +562,9 @@ final class BodyPins: Watcher {
     return guessed
   }
 
+  // Which of the character's paws a hand named so is under (PlumBody).
+  private static func paw(of place: String) -> Int? { place == "leftHand" ? 0 : place == "rightHand" ? 1 : nil }
+
   // MARK: - Every rendered frame
 
   func tick(_ seconds: Double) {
@@ -567,6 +572,17 @@ final class BodyPins: Watcher {
     let now = CACurrentMediaTime()
     for item in items {
       guard var fit = Self.fits[item.pin.place] else { continue }
+      if item.inHand, let at = item.held.follow(overBody, named: Self.paw(of: item.pin.place), in: arView), item.held.root.isEnabled {
+        // It is where the paw is, whether Vision sees the hand or not.
+        spots[item.pin.place] = (at, now)
+        (item.at, item.heldFrom, item.heldSeen) = (at, at, now)
+        item.held.root.position = .zero
+        item.held.tick(gone: 0)
+        item.card.isEnabled = false
+        item.model?.entity.isEnabled = false
+        item.head.isEnabled = false
+        continue
+      }
       if onPlum, let part = PlumHead.parts[item.pin.place] {
         fit.fire = part.fire
         fit.card = part.card

@@ -53,6 +53,8 @@ struct BodySolver {
   private(set) var tail: Float = 0
 
   mutating func forget() { self = BodySolver() }
+  // The phone is held another way: where things were in the picture means nothing now, how big the person is does.
+  mutating func turned() { sight = [] }
 
   // The points in the camera's own space: x right, y up, z back toward the viewer.
   // face: how far away the middle of the head is, when ARKit knows. seconds: since the last look.
@@ -255,7 +257,8 @@ struct BodyBones {
     let neck = (p[ls] + p[rs]) / 2, pelvis = (p[lh] + p[rh]) / 2
     let across = p[ls] - p[rs]
     var up = neck - pelvis
-    if simd_length(up) < 0.3 * size { up = BodySolver.unit(up, [0, 1, 0]) * 0.5 * size }
+    // Never flatter than `tall` lets it be, so that it doesn't jump there.
+    up = BodySolver.unit(up, [0, 1, 0]) * max(simd_length(up), 0.375 * size)
     let hipTurn = Self.axes(up, (p[lh] - p[rh]) * 0.5 + across * 0.5), chestTurn = Self.axes(up, across)
     let tall = max(0.75, min(1.25, simd_length(up) / 0.5 / size))
     let hips = pelvis + BodySolver.unit(up, [0, 1, 0]) * 0.02 * size
