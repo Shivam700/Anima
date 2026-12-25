@@ -640,6 +640,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     let overBody = plumBody?.isOn == true ? plumBody : nil
     hand?.overBody = overBody
     body?.overBody = overBody
+    body?.bodyWorn = !rear && effects.contains("plumbody")
     worn?.update(frame: frame)
     outgoing?.update(frame: frame)
     seeing.update(frame, in: arView, for: [hand, body])

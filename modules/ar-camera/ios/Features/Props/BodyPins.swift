@@ -96,6 +96,8 @@ final class BodyPins: Watcher {
   private var onPlum = false  // Plum's head is on: things sit on it, not on the face inside it
   // Plum's body, while it is worn: things sit on its fur, not on the person inside.
   weak var overBody: PlumBody?
+  // A character's body is asked for, also while it isn't there yet or is lost for a moment.
+  var bodyWorn = false
   private var items: [Item] = []
   private var leaving: [Fireball] = []  // taken off or thrown: they die down on their own
   private var spots: [String: (at: SIMD3<Float>, seen: TimeInterval)] = [:]
@@ -260,7 +262,7 @@ final class BodyPins: Watcher {
   // The body also says which hand is the left one. Not with a character's body on, which has joints and paws of its
   // own: looking for a second one only warms the phone, and its first look can hold up all the others for seconds.
   private var wantBody: Bool {
-    overBody == nil && items.contains { $0.pin.place != "hand" && (rear || Self.fits[$0.pin.place]?.ofFace == false) }
+    !bodyWorn && items.contains { $0.pin.place != "hand" && (rear || Self.fits[$0.pin.place]?.ofFace == false) }
   }
   var needs: Set<Seeing.Need> {
     var needs: Set<Seeing.Need> = []
