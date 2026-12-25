@@ -262,7 +262,8 @@ final class BodyPins: Watcher {
     var needs: Set<Seeing.Need> = []
     if wantHands { needs.insert(.hands) }
     if wantBody { needs.insert(.body) }
-    if items.contains(where: { $0.inHand }) { needs.insert(.person) }
+    // To trim the fingers in front of it. Over a paw there are none.
+    if overBody == nil, items.contains(where: { $0.inHand }) { needs.insert(.person) }
     return needs
   }
 

@@ -149,7 +149,8 @@ final class HandHold: Watcher {
 
   // MARK: - The hands (found by Seeing.swift)
 
-  var needs: Set<Seeing.Need> { !inHand ? [] : held == nil ? [.hands] : [.hands, .person] }
+  // The person's outline trims the fingers in front of a prop. Over a paw there are none.
+  var needs: Set<Seeing.Need> { !inHand ? [] : held == nil || overBody != nil ? [.hands] : [.hands, .person] }
 
   func reader(of picture: Picture, _ camera: ARCamera) -> Seeing.Reader? {
     guard let arView else { return nil }

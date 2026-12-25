@@ -205,7 +205,9 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       self?.body?.tick(event.deltaTime)
       self?.plum?.tick()
       self?.plumBody?.tick(event.deltaTime)
+      self?.behind?.wornOver = self?.plumBody?.covers ?? false
       self?.behind?.tick(event.deltaTime)
+      self?.plumBody?.personHidden = self?.behind?.hidesPerson ?? false
     }
 
     // Every frame: show it as usual, and hand it to the recorder while one is running.
@@ -486,6 +488,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
         "seconds": now - started,
         "camera": self.activeCamera,
         "recorder": self.recorderProblem,
+        "phone": Self.phoneState,
         "plum": self.plum?.status ?? "",
         "plumBody": self.plumBody?.state ?? "",
         "backdrop": self.behind?.state ?? (self.backdrop.isEmpty ? "" : "failed: needs iOS 18"),
@@ -497,6 +500,24 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       self.plumBody?.resetCounts()
       self.behind?.resetCounts()
     }
+  }
+
+  // How warm the phone is, and how much memory the app has taken.
+  private static var phoneState: String {
+    let heat: String
+    switch ProcessInfo.processInfo.thermalState {
+    case .nominal: heat = "cool"
+    case .fair: heat = "warm"
+    case .serious: heat = "hot"
+    case .critical: heat = "too hot"
+    @unknown default: heat = "?"
+    }
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+    let got = withUnsafeMutablePointer(to: &info) {
+      $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+    }
+    return got == KERN_SUCCESS ? "\(heat), \(info.phys_footprint / 1_048_576) MB" : heat
   }
 
   func clear() {

@@ -39,6 +39,8 @@ This is an Expo/React Native mobile application. Prioritize mobile-first pattern
 - **Paid pictures** are made only once the speaker has paused, and never retried by themselves.
 - **Original characters only.** Never copy a famous one.
 - **Nothing asked for is a dead end.** When something is missing (no painting yet), get it right there in the camera.
+- **The phone gets warm.** What looks as often as it can makes the phone hot, and then looks 6 times less. Look 30
+  times a second at most, and don't look for what isn't used.
 - **Messages turn with the phone** and show one at a time: filmed sideways, small upright text goes unread.
 
 ### Tried and dropped: don't suggest again as new

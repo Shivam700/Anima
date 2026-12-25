@@ -32,6 +32,10 @@ final class PlumBody {
   private var solver = BodySolver()  // queue only
   private var solvedAt: TimeInterval = 0  // queue only
   private var busy = false
+  // 30 looks a second. As many as the phone could do (60) made it warm within a quarter of a minute, and a warm
+  // phone did 10.
+  private var lookedAt: TimeInterval = 0
+  private static let pause: TimeInterval = 0.03
   private var turn: CGImagePropertyOrientation?
   private var round = 0  // goes up when it is taken off: a look from before no longer counts
   private var looks = 0
@@ -77,6 +81,12 @@ final class PlumBody {
 
   // On the person now, not only asked for.
   var isOn: Bool { shown && root.isEnabled }
+
+  // Asked for, and on the person or only just lost: what is behind it needs nothing of the person.
+  var covers: Bool { isOn || (shown && CACurrentMediaTime() - lastOn < 1.5) }
+  private var lastOn: TimeInterval = -9
+  // Something else hides the person already (a painting behind the character): nothing to paint out.
+  var personHidden = false
 
   // For the dev stats.
   var state: String { "\(status), \(isOn ? "on" : "off"), \(looks) looks, \(tracker), size \(String(format: "%.2f", size)), eraser \(eraser?.state ?? "unavailable")" }
@@ -153,14 +163,15 @@ final class PlumBody {
     let orientation = arView.window?.windowScene?.interfaceOrientation ?? .portrait
     let display = frame.displayTransform(for: orientation, viewportSize: arView.bounds.size)
     // From the moment it is asked for: the first looks are slow, and the person shows until there is one.
-    if let eraser {
+    if let eraser, !personHidden {
       let bounds = arView.bounds.size, person = plum.middle.flatMap { arView.project($0) }.map { CGPoint(x: $0.x / bounds.width, y: $0.y / bounds.height) }
       eraser.update(frame: frame, turn: turn, display: display, view: bounds, person: person)
     }
-    guard model != nil, !busy else { return }
+    guard model != nil, !busy, abs(frame.timestamp - lookedAt) > Self.pause else { return }
     let mirrored = display.a * display.d - display.b * display.c < 0
     guard let sight = sight(turn: turn, display: display, mirrored: mirrored, in: arView) else { return }
     busy = true
+    lookedAt = frame.timestamp
     // While the head itself follows the body it says nothing about where the body is.
     let head = plum.isBlind ? nil : plum.middle, buffer = frame.capturedImage, time = frame.timestamp, round = self.round
     let far = head.map { simd_dot($0 - sight.eye, -sight.back) }
@@ -265,7 +276,8 @@ final class PlumBody {
     let now = CACurrentMediaTime()
     if shown, model != nil, bones != nil, !goal.isEmpty, plum.isBlind, now - foundAt < 0.3, plum.isOn || headSeen { leadHead() }
     let on = shown && model != nil && plum.isOn && !goal.isEmpty && now - foundAt < 0.6
-    eraser?.fade(on: on, seconds)
+    if on { lastOn = now }
+    eraser?.fade(on: on && !personHidden, seconds)
     guard on, let model, bones != nil else {
       if root.isEnabled { hide() }
       return
@@ -330,7 +342,7 @@ final class PlumBody {
     return p
   }
 
-  // How far away something held has to be to be in front of the paw there; `far` when no paw is.
+  // How far away something held has to be to touch the front of the paw there; `far` when no paw is.
   func front(of palm: SIMD3<Float>, _ far: Float) -> Float {
     guard isOn, at.count == Mark.count, let arView else { return far }
     let camera = arView.cameraTransform, ahead = camera.rotation.act([0, 0, -1])
@@ -342,6 +354,6 @@ final class PlumBody {
       let apart = simd_length(paw - way * simd_dot(paw, way))
       if apart < 0.2 * size, apart < (best?.apart ?? 1) { best = (apart, simd_dot(paw, ahead), size) }
     }
-    return best.map { max(0.12, $0.far - 0.16 * $0.paw) } ?? far
+    return best.map { max(0.12, $0.far - 0.11 * $0.paw) } ?? far
   }
 }

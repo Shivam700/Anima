@@ -48,7 +48,7 @@ final class PersonEraser {
     return request
   }
   private var others: [CGRect] = [], untilPeople = 0  // queue only
-  private var busy = false
+  private var busy = false, lookedAt: TimeInterval = 0
   private var looks = 0, totalMs = 0.0
   // Small copies of the camera's picture as the view shows it, in turn. Main thread only.
   private let commands: MTLCommandQueue
@@ -117,8 +117,10 @@ final class PersonEraser {
   func update(frame: ARFrame, turn: CGImagePropertyOrientation, display: CGAffineTransform, view: CGSize, person: CGPoint?) {
     let picture = frame.capturedImage
     let shot = shoot(picture, display, view)
-    guard !busy else { return }
+    // 30 looks a second: more only warms the phone, and then there are fewer.
+    guard !busy, abs(frame.timestamp - lookedAt) > 0.03 else { return }
     busy = true
+    lookedAt = frame.timestamp
     queue.async { [weak self] in
       guard let self else { return }
       let started = CACurrentMediaTime()

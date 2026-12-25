@@ -34,7 +34,7 @@ export function useCameraLog(stats: FxStats | null, on: ReturnType<Scene['snapsh
   useEffect(() => {
     if (__DEV__ && dressed && stats)
       console.log(
-        `[camera speed] ${dressed}: fps=${Math.round(stats.fps)} longest=${Math.round(stats.longestMs ?? 0)}ms plum=${stats.plum ?? ''} body=${stats.plumBody ?? ''} backdrop=${stats.backdrop ?? ''}`,
+        `[camera speed] ${dressed}: fps=${Math.round(stats.fps)} longest=${Math.round(stats.longestMs ?? 0)}ms phone=${stats.phone ?? ''} plum=${stats.plum ?? ''} body=${stats.plumBody ?? ''} backdrop=${stats.backdrop ?? ''}`,
       );
   }, [dressed, stats]);
   const fxHandLog = stats?.handLog ?? '';

@@ -10,6 +10,8 @@ import Vision
 //   props and characters are drawn over it as they are over the camera's picture, see-through parts too.
 // - The card has a hole where the person is: Apple's person cut-out (PersonCut), its edge pulled onto the edges
 //   of the camera's newest picture on the graphics chip (`source`).
+// - No hole while a character is worn over the whole body: nothing real is left to show then, neither a hand beside
+//   the paw nor anybody else, and the phone doesn't have to look for the person.
 // - The painting stands upright in the world, also with the phone on its side, and is never mirrored.
 @MainActor
 final class Backdrop {
@@ -26,14 +28,14 @@ final class Backdrop {
     var toMaskX: SIMD4<Float> = .zero, toMaskY: SIMD4<Float> = .zero  // view 0-1 from the top left -> mask 0-1
     var toCameraX: SIMD4<Float> = .zero, toCameraY: SIMD4<Float> = .zero  // -> the camera's own picture 0-1
     var reach: SIMD4<Float> = .zero  // how far a hand gets while the mask is made, in the view (0-1); margin; how strong
-    var kind: SIMD4<Float> = .zero  // 1: brightness and colour apart, as an iPhone's camera gives them
+    var kind: SIMD4<Float> = .zero  // 1: brightness and colour apart, as an iPhone's camera gives them; how far closed
   }
 
   private weak var arView: ARView?
   private let device: MTLDevice
   private let commands: MTLCommandQueue
   private let cut: PersonCut
-  private var pipeline: MTLComputePipelineState?
+  private var pipeline: MTLComputePipelineState?, filling: MTLComputePipelineState?
   private var cameraTextures: CVMetalTextureCache?
 
   private let root = AnchorEntity(world: .zero)
@@ -51,6 +53,11 @@ final class Backdrop {
   private var turn: Int?, turning: (to: Int, since: TimeInterval)?
 
   private var strength: Float = 0
+  // Set every frame: a character covers the whole person. `closed`: how far the hole is closed for that.
+  var wornOver = false
+  private var closed: Float = 0, filled: Float = -1
+  // The painting is all there is behind the character: nothing of the person is left to paint out.
+  var hidesPerson: Bool { wornOver && card.isEnabled && filled == 1 }
   private var covered = false  // the hole has been worked out at least once since it came on
   private var frames = 0, working = 0, covers = 0, coverMs = 0.0
   private var problem = ""
@@ -68,9 +75,11 @@ final class Backdrop {
     arView.scene.addAnchor(root)
     device.makeLibrary(source: Self.source, options: nil) { @Sendable [weak self] library, error in
       let made = library?.makeFunction(name: "cutHole").flatMap { try? device.makeComputePipelineState(function: $0) }
+      let filling = library?.makeFunction(name: "fillHole").flatMap { try? device.makeComputePipelineState(function: $0) }
       let why = error?.localizedDescription ?? "no shader"
       DispatchQueue.main.async {
         self?.pipeline = made
+        self?.filling = filling
         if made == nil { self?.problem = why }
       }
     }
@@ -91,7 +100,7 @@ final class Backdrop {
   var state: String {
     if !problem.isEmpty { return "failed: \(problem)" }
     if wanted.isEmpty { return "" }
-    return "\(card.isEnabled ? "on" : "loading") cut-out \(cut.looks) looks \(cut.averageMs) ms, \(covers) holes \(String(format: "%.1f", covers > 0 ? coverMs / Double(covers) : 0)) ms"
+    return "\(card.isEnabled ? "on" : "loading")\(hidesPerson ? " whole" : "") cut-out \(cut.looks) looks \(cut.averageMs) ms, \(covers) holes \(String(format: "%.1f", covers > 0 ? coverMs / Double(covers) : 0)) ms"
   }
   func resetCounts() {
     cut.resetCounts()
@@ -104,9 +113,13 @@ final class Backdrop {
   // Every rendered frame.
   func tick(_ seconds: TimeInterval) {
     let on = !wanted.isEmpty && painted != nil
+    // Open again only once it is known where the person is now.
+    let step = strength == 0 ? 1 : Float(seconds) * 5
+    if wornOver { closed = min(1, closed + step) } else if cut.latest != nil || strength == 0 { closed = max(0, closed - step) }
     strength = on && covered ? min(1, strength + Float(seconds) * 5) : max(0, strength - Float(seconds) * 6)
     if wanted.isEmpty, strength == 0 {
       covered = false
+      filled = -1
       painted = nil
       drawing = nil
       cut.forget()
@@ -121,6 +134,13 @@ final class Backdrop {
   func update(frame: ARFrame) {
     guard let arView, !wanted.isEmpty || strength > 0, pipeline != nil, arView.bounds.width > 1 else { return }
     let picture = Picture(frame, in: arView)
+    if wornOver, closed == 1 {
+      cut.forget()
+      followTurn(picture)
+      if !wanted.isEmpty { paint(picture.view) }
+      if #available(iOS 18.0, *), place(arView), painted != nil { fillHole(picture.view) }
+      return
+    }
     frames += 1
     // The person moves little in a sixtieth of a second, and each look warms the phone.
     if frames % 2 == 0 { cut.look(at: picture) }
@@ -232,6 +252,23 @@ final class Backdrop {
 
   // MARK: - The hole
 
+  // No hole at all. Only when that changes something.
+  @available(iOS 18.0, *)
+  private func fillHole(_ view: CGSize) {
+    guard let hole = holeTexture(view), filled != strength || !covered, let filling, let buffer = commands.makeCommandBuffer() else { return }
+    let target = hole.replace(using: buffer)
+    guard let encoder = buffer.makeComputeCommandEncoder() else { return }
+    var much = strength
+    encoder.setComputePipelineState(filling)
+    encoder.setTexture(target, index: 0)
+    encoder.setBytes(&much, length: MemoryLayout<Float>.stride, index: 0)
+    encoder.dispatchThreads(MTLSize(width: target.width, height: target.height, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
+    encoder.endEncoding()
+    buffer.commit()
+    filled = strength
+    covered = true
+  }
+
   @available(iOS 18.0, *)
   private func cutHole(_ mask: PersonCut.Found, _ picture: Picture) {
     // The graphics chip is behind: the last hole stays for one more picture.
@@ -246,7 +283,7 @@ final class Backdrop {
     inputs.toCameraY = row(toCamera.b, toCamera.d, toCamera.ty)
     let far = Self.reach * max(picture.view.width, picture.view.height)
     inputs.reach = [Float(far / picture.view.width), Float(far / picture.view.height), Self.margin, strength]
-    inputs.kind = [camera.colour == nil ? 0 : 1, 0, 0, 0]
+    inputs.kind = [camera.colour == nil ? 0 : 1, closed, 0, 0]
 
     let target = hole.replace(using: buffer)
     guard let encoder = buffer.makeComputeCommandEncoder() else { return }
@@ -273,6 +310,7 @@ final class Backdrop {
     buffer.commit()
     covers += 1
     covered = true
+    filled = -1
   }
 
   @available(iOS 18.0, *)
@@ -287,6 +325,7 @@ final class Backdrop {
       return nil
     }
     hole = made
+    filled = -1
     holeResource = resource
     dress()
     return made
@@ -369,7 +408,12 @@ kernel void cutHole(texture2d<float> mask [[texture(0)]], texture2d<float> now [
   }
   // A little tight, so that no rim of the real background is left round the person.
   person = smoothstep(0.3, 0.85, person);
-  hole.write(float4((1 - person) * in.reach.w), at);
+  hole.write(float4((1 - person * (1 - in.kind.y)) * in.reach.w), at);
+}
+
+kernel void fillHole(texture2d<float, access::write> hole [[texture(0)]], constant float &much [[buffer(0)]],
+                     uint2 at [[thread_position_in_grid]]) {
+  hole.write(float4(much), at);
 }
 """#
 }

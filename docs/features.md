@@ -34,7 +34,9 @@ built. If it fails, the plan changes, not the list.
 
 **Now:** head and body exist. Whatever still shows of the person is painted out, also a hand away from the body, and the
 head stays on when the face is turned away or covered. Known faults: a very fast hand can show for a frame or two, and a
-mug near the head looks too big. The full body has never run on an iPhone.
+mug near the head looks too big. On the owner's iPhone it ran at 60 frames a second, but the phone got warm: within a
+minute the body was found 10 times a second instead of 60, and trailed behind. Now it is found 30 times a second from
+the start, with a lighter model once the phone is warm. Not yet tried there.
 
 - [ ] No skin, hair or sleeve of the person shows, in any frame. The worst frame counts, not the average.
 - [ ] Edges are steady: no flicker or shimmer when the person holds still.
@@ -69,7 +71,8 @@ the camera's drawer. It is instant, free, on the phone and works on both cameras
 - [ ] Props, fire and characters are in front of the painting.
 
 **Known limits:** real things in the hand (a cup, a bag) may be painted over, since only people are cut out. Everyone
-in the picture stays, strangers too. **Prove first:** frames per second on the phone, alone and with a prop in the hand.
+in the picture stays, strangers too. With an avatar's whole body on it is the other way round: the painting has no hole,
+so nothing real shows, neither hands nor strangers, and the phone has less to do. **Prove first:** frames per second on the phone, alone and with a prop in the hand.
 
 ## Sky
 
