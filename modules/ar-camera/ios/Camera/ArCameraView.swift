@@ -1,6 +1,7 @@
 import ARKit
 import Combine
 import ExpoModulesCore
+import MetalPerformanceShaders
 import RealityKit
 import UIKit
 
@@ -215,8 +216,14 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     arView.renderCallbacks.postProcess = { [weak self] context in
       // The person round a worn body is painted out here; otherwise the picture as rendered.
       let dressed = self?.eraser?.render(context)
-      if let blit = context.commandBuffer.makeBlitCommandEncoder() {
-        blit.copy(from: dressed ?? context.sourceColorTexture, to: context.targetColorTexture)
+      let picture = dressed ?? context.sourceColorTexture, screen = context.targetColorTexture
+      if picture.width != screen.width || picture.height != screen.height, screen.usage.contains(.shaderWrite) {
+        // For a frame or more after `drawLighter` the two differ in size. Copied as it is, the picture would be
+        // small in a corner, with black round it.
+        if self?.resizer == nil { self?.resizer = MPSImageBilinearScale(device: context.device) }
+        self?.resizer?.encode(commandBuffer: context.commandBuffer, sourceTexture: picture, destinationTexture: screen)
+      } else if let blit = context.commandBuffer.makeBlitCommandEncoder() {
+        blit.copy(from: picture, to: screen)
         blit.endEncoding()
       }
       self?.recorderLock.lock()
@@ -225,6 +232,8 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       recorder?.capture(context, frame: dressed)
     }
   }
+
+  private var resizer: MPSImageBilinearScale?  // render step only
 
   // MARK: - Recording
 
