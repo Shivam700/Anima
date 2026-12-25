@@ -68,8 +68,6 @@ final class PersonEraser {
     finder = PeopleFinder(device)
     self.commands = commands
     CVMetalTextureCacheCreate(nil, nil, device, nil, &cameraTextures)
-    person.qualityLevel = .balanced
-    person.outputPixelFormat = kCVPixelFormatType_OneComponent8
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       let made = Result { () throws -> (MTLLibrary, [MTLComputePipelineState]) in
         let library = try device.makeLibrary(source: Self.source, options: nil)
@@ -482,7 +480,11 @@ private final class PeopleFinder {
   private var others: [CGRect] = [], untilPeople = 0
   private let device: MTLDevice
 
-  init(_ device: MTLDevice) { self.device = device }
+  init(_ device: MTLDevice) {
+    self.device = device
+    person.qualityLevel = .balanced
+    person.outputPixelFormat = kCVPixelFormatType_OneComponent8
+  }
 
   // Who else is in the picture. A few times a second is enough.
   private func findOthers(_ toView: (CGFloat, CGFloat) -> CGPoint, _ head: CGPoint?) {
