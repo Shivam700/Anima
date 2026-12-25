@@ -214,7 +214,7 @@ final class HeldProp {
   // The paw that holds it (0 the left one), where that is, and when it was last in the picture. The hand seen by
   // Vision then only turns the prop: two trackers never quite agree on where a hand is.
   private(set) var side: Int?
-  private var paw: SIMD3<Float>?
+  private var paw: SIMD3<Float>?, nearer: Float = 1
   private var pawSeen: TimeInterval = 0
 
   // Every rendered frame: goes where the paw is drawn. `named`: which one it has to be. Returns where that is, nil
@@ -223,17 +223,18 @@ final class HeldProp {
     let now = CACurrentMediaTime()
     overPaw = body?.isOn == true
     if let named, overPaw, side != named { (side, pawSeen) = (named, now) }
-    guard overPaw, let body, let on = side, let at = body.grip(on) else {
+    guard overPaw, let body, let on = side, let grip = body.grip(on) else {
       (side, paw) = (nil, nil)
       return nil
     }
+    let at = grip.at
     if let spot = arView.project(at), arView.bounds.contains(spot) { pawSeen = now }
     // Gone from the picture: the other one may have it.
     if named == nil, now - pawSeen > 1 {
       (side, paw) = (nil, nil)
       return nil
     }
-    paw = at
+    (paw, nearer) = (at, grip.nearer)
     return at
   }
 
@@ -351,8 +352,8 @@ final class HeldProp {
       // Held for as long as the paw is there, also while Vision misses the hand in it.
       front.isEnabled = false
       position = paw
-      shape.scale = cardScale
-      shape.position = paw - offset
+      shape.scale = cardScale * nearer
+      shape.position = paw - offset * nearer
       return
     }
     front.isEnabled = !overPaw && CACurrentMediaTime() - lastSeen < 0.15

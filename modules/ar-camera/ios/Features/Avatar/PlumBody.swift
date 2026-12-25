@@ -375,23 +375,28 @@ final class PlumBody {
   }
 
   // Where something held by a paw is: right in front of its middle, as it is drawn now. A paw seen from its end
-  // reaches much further toward the camera than one seen flat.
-  func grip(_ side: Int) -> SIMD3<Float>? {
-    guard isOn, hands.indices.contains(side), let arView else { return nil }
+  // reaches much further toward the camera than one seen flat. `nearer`: how much smaller it has to be there, or it
+  // would grow and shrink as the hand turns.
+  func grip(_ side: Int) -> (at: SIMD3<Float>, nearer: Float)? {
+    guard isOn, hands.indices.contains(side), at.count == Mark.count, let arView else { return nil }
     let hand = hands[side], grown = hand.scale.x, eye = arView.cameraTransform.translation
     let middle = Self.middle(of: hand), way = BodySolver.unit(middle - eye, [0, 0, -1])
     // The paw as an egg round its middle, in the hand bone's own space (sculpted in scripts/plum/body.py).
     let half: SIMD3<Float> = [0.057, 0.088, 0.08]
     let reach = simd_length(hand.turn.inverse.act(way) * half) * grown
     // The rest is for the thing itself.
-    return eye + way * max(0.12, simd_distance(middle, eye) - reach - 0.028 * grown)
+    let far = simd_distance(middle, eye), near = max(0.12, far - reach - 0.05 * grown)
+    // As large as halfway between the paw and the chest: a paw swings to and fro a lot more than an arm looks to. A
+    // little more, since a paw is larger than a hand.
+    let chest = simd_distance((at[Mark.leftShoulder] + at[Mark.rightShoulder]) / 2, eye)
+    return (eye + way * near, near / max(0.12, (far * chest).squareRoot()) * 1.15)
   }
 
   private static func middle(of hand: BodyBones.Bone) -> SIMD3<Float> { hand.at + hand.turn.act([0, 0.095, 0]) * hand.scale.x }
 
   // How far away a thing at `palm` has to be to touch the front of the paw there; `far` when no paw is.
   func front(of palm: SIMD3<Float>, _ far: Float) -> Float {
-    guard let arView, let side = paw(at: palm), let at = grip(side) else { return far }
+    guard let arView, let side = paw(at: palm), let at = grip(side)?.at else { return far }
     let camera = arView.cameraTransform
     return simd_dot(at - camera.translation, camera.rotation.act([0, 0, -1]))
   }
