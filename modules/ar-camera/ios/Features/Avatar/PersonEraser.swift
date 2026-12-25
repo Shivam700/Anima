@@ -26,7 +26,7 @@ final class PersonEraser {
     var x: SIMD4<Float>, y: SIMD4<Float>  // view 0-1 from the top left -> the camera's own picture 0-1
     var kind: SIMD4<Float>  // 1: brightness and colour apart, as an iPhone's camera gives them
   }
-  fileprivate struct Look {
+  private struct Look {
     let mask: MTLTexture
     let toX: SIMD4<Float>, toY: SIMD4<Float>
     let before: MTLTexture?  // the camera's picture it was made from, as `now`
@@ -37,8 +37,18 @@ final class PersonEraser {
   private static let reach: CGFloat = 0.08
 
   private let device: MTLDevice
-  private var finder: PeopleFinder
-  private var running = Running(), lookedAt: TimeInterval = 0
+  private let queue = DispatchQueue(label: "anima.person-eraser", qos: .userInitiated)
+  private let person = VNGeneratePersonSegmentationRequest()
+  private var masks: [MTLTexture] = []  // queue only
+  private var next = 0  // queue only
+  // Whole people, and those of whom only the upper half is in the picture.
+  private let people = [false, true].map { half in
+    let request = VNDetectHumanRectanglesRequest()
+    request.upperBodyOnly = half
+    return request
+  }
+  private var others: [CGRect] = [], untilPeople = 0  // queue only
+  private var busy = false, lookedAt: TimeInterval = 0
   private var looks = 0, totalMs = 0.0
   // Small copies of the camera's picture as the view shows it, in turn. Main thread only.
   private let commands: MTLCommandQueue
@@ -65,9 +75,10 @@ final class PersonEraser {
   init?() {
     guard #available(iOS 18.0, *), let device = MTLCreateSystemDefaultDevice(), let commands = device.makeCommandQueue() else { return nil }
     self.device = device
-    finder = PeopleFinder(device)
     self.commands = commands
     CVMetalTextureCacheCreate(nil, nil, device, nil, &cameraTextures)
+    person.qualityLevel = .balanced
+    person.outputPixelFormat = kCVPixelFormatType_OneComponent8
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       let made = Result { () throws -> (MTLLibrary, [MTLComputePipelineState]) in
         let library = try device.makeLibrary(source: Self.source, options: nil)
@@ -91,7 +102,7 @@ final class PersonEraser {
   var state: String {
     lock.lock()
     defer { lock.unlock() }
-    return problem.isEmpty ? "\(looks > 0 ? Int(totalMs / Double(looks)) : 0) ms, \(look?.others.count ?? 0) others\(running.givenUp > 0 ? ", \(running.givenUp) given up" : "")" : "failed: \(problem)"
+    return problem.isEmpty ? "\(looks > 0 ? Int(totalMs / Double(looks)) : 0) ms, \(look?.others.count ?? 0) others" : "failed: \(problem)"
   }
 
   // Comes on and goes off softly, with the character. Every rendered frame.
@@ -107,22 +118,16 @@ final class PersonEraser {
     let picture = frame.capturedImage
     let shot = shoot(picture, display, view)
     // 30 looks a second: more only warms the phone, and then there are fewer.
-    guard abs(frame.timestamp - lookedAt) > 0.03 else { return }
-    let number: Int
-    switch running.start() {
-    case .wait: return
-    case .go(let n): number = n
-    case .afresh(let n):
-      number = n
-      finder = PeopleFinder(device)
-    }
+    guard !busy, abs(frame.timestamp - lookedAt) > 0.03 else { return }
+    busy = true
     lookedAt = frame.timestamp
-    finder.queue.async { [weak self, finder] in
+    queue.async { [weak self] in
+      guard let self else { return }
       let started = CACurrentMediaTime()
-      let found = finder.find(picture, turn, display, shot, person)
+      let found = self.find(picture, turn, display, shot, person)
       let took = (CACurrentMediaTime() - started) * 1000
       DispatchQueue.main.async {
-        guard let self, self.running.ended(number) else { return }
+        self.busy = false
         self.lock.lock()
         self.looks += 1
         self.totalMs += took
@@ -178,6 +183,68 @@ final class PersonEraser {
     }
     buffer.commit()
     return shot
+  }
+
+  // Who else is in the picture. A few times a second is enough.
+  private func findOthers(_ toView: (CGFloat, CGFloat) -> CGPoint, _ head: CGPoint?) {
+    let found = people.flatMap { $0.results ?? [] }.filter { $0.confidence > 0.5 }.map { person -> CGRect in
+      let box = person.boundingBox
+      let a = toView(box.minX, 1 - box.minY), b = toView(box.maxX, 1 - box.maxY)
+      return CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
+    }
+    // The one with the character's head on is the person; without a head, the largest.
+    func away(_ r: CGRect) -> CGFloat {
+      guard let head else { return -r.width * r.height }
+      return hypot(max(r.minX - head.x, 0, head.x - r.maxX), max(r.minY - head.y, 0, head.y - r.maxY)) + 0.1 * hypot(r.midX - head.x, r.midY - head.y)
+    }
+    guard let mine = found.min(by: { away($0) < away($1) }) else {
+      others = []
+      return
+    }
+    // The same person found twice, or only an arm of theirs.
+    func isPart(_ box: CGRect, of whole: CGRect) -> Bool {
+      let both = box.intersection(whole)
+      return !both.isNull && both.width * both.height > 0.6 * box.width * box.height
+    }
+    others = []
+    for box in found.sorted(by: { $0.width * $0.height > $1.width * $1.height }) where !isPart(box, of: mine) {
+      guard others.count < 4, !others.contains(where: { isPart(box, of: $0) }) else { continue }
+      // Boxes are drawn tight, and an arm held out reaches past them.
+      others.append(box.insetBy(dx: -0.3 * box.width, dy: -0.1 * box.height))
+    }
+  }
+
+  private func find(_ picture: CVPixelBuffer, _ turn: CGImagePropertyOrientation, _ display: CGAffineTransform, _ shot: MTLTexture?, _ head: CGPoint?) -> Look? {
+    untilPeople -= 1
+    let countPeople = untilPeople <= 0
+    if countPeople { untilPeople = 8 }
+    try? VNImageRequestHandler(cvPixelBuffer: picture, orientation: turn).perform([person] + (countPeople ? people : []))
+    guard let mask = person.results?.first?.pixelBuffer else { return nil }
+    CVPixelBufferLockBaseAddress(mask, .readOnly)
+    defer { CVPixelBufferUnlockBaseAddress(mask, .readOnly) }
+    guard let bytes = CVPixelBufferGetBaseAddress(mask) else { return nil }
+    let w = CVPixelBufferGetWidth(mask), h = CVPixelBufferGetHeight(mask)
+    if masks.first?.width != w || masks.first?.height != h {
+      let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: w, height: h, mipmapped: false)
+      d.usage = .shaderRead
+      // In turn, so that none is written while it is being read.
+      masks = (0..<4).compactMap { _ in device.makeTexture(descriptor: d) }
+    }
+    guard masks.count == 4 else { return nil }
+    next = (next + 1) % 4
+    masks[next].replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: bytes, bytesPerRow: CVPixelBufferGetBytesPerRow(mask))
+
+    // Upright picture (0-1, from the top left) -> the camera's own -> view, and back.
+    func toView(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+      let q = Picture.unturn(CGPoint(x: x, y: 1 - y), turn)
+      return CGPoint(x: q.x, y: 1 - q.y).applying(display)
+    }
+    if countPeople { findOthers(toView, head) }
+    let o = toView(0, 0), x = toView(1, 0), y = toView(0, 1)
+    let back = CGAffineTransform(a: x.x - o.x, b: x.y - o.y, c: y.x - o.x, d: y.y - o.y, tx: o.x, ty: o.y).inverted()
+    return Look(mask: masks[next],
+                toX: SIMD4(Float(back.a), Float(back.c), Float(back.tx), 0), toY: SIMD4(Float(back.b), Float(back.d), Float(back.ty), 0),
+                before: shot, others: others, at: CACurrentMediaTime())
   }
 
   // MARK: - Drawing
@@ -463,88 +530,4 @@ fragment float4 paintOut(Corner in [[stage_in]], texture2d<float> picture [[text
   return float4(mix(colour.rgb, fill.rgb, smoothstep(0.1, 0.5, person) * near * fill.a * inputs.depth.w), colour.a);
 }
 """#
-}
-
-// The looking itself, all of it on its own queue.
-private final class PeopleFinder {
-  let queue = DispatchQueue(label: "anima.person-eraser", qos: .userInitiated)
-  private let person = VNGeneratePersonSegmentationRequest()
-  private var masks: [MTLTexture] = []
-  private var next = 0
-  // Whole people, and those of whom only the upper half is in the picture.
-  private let people = [false, true].map { half in
-    let request = VNDetectHumanRectanglesRequest()
-    request.upperBodyOnly = half
-    return request
-  }
-  private var others: [CGRect] = [], untilPeople = 0
-  private let device: MTLDevice
-
-  init(_ device: MTLDevice) {
-    self.device = device
-    person.qualityLevel = .balanced
-    person.outputPixelFormat = kCVPixelFormatType_OneComponent8
-  }
-
-  // Who else is in the picture. A few times a second is enough.
-  private func findOthers(_ toView: (CGFloat, CGFloat) -> CGPoint, _ head: CGPoint?) {
-    let found = people.flatMap { $0.results ?? [] }.filter { $0.confidence > 0.5 }.map { person -> CGRect in
-      let box = person.boundingBox
-      let a = toView(box.minX, 1 - box.minY), b = toView(box.maxX, 1 - box.maxY)
-      return CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
-    }
-    // The one with the character's head on is the person; without a head, the largest.
-    func away(_ r: CGRect) -> CGFloat {
-      guard let head else { return -r.width * r.height }
-      return hypot(max(r.minX - head.x, 0, head.x - r.maxX), max(r.minY - head.y, 0, head.y - r.maxY)) + 0.1 * hypot(r.midX - head.x, r.midY - head.y)
-    }
-    guard let mine = found.min(by: { away($0) < away($1) }) else {
-      others = []
-      return
-    }
-    // The same person found twice, or only an arm of theirs.
-    func isPart(_ box: CGRect, of whole: CGRect) -> Bool {
-      let both = box.intersection(whole)
-      return !both.isNull && both.width * both.height > 0.6 * box.width * box.height
-    }
-    others = []
-    for box in found.sorted(by: { $0.width * $0.height > $1.width * $1.height }) where !isPart(box, of: mine) {
-      guard others.count < 4, !others.contains(where: { isPart(box, of: $0) }) else { continue }
-      // Boxes are drawn tight, and an arm held out reaches past them.
-      others.append(box.insetBy(dx: -0.3 * box.width, dy: -0.1 * box.height))
-    }
-  }
-
-  func find(_ picture: CVPixelBuffer, _ turn: CGImagePropertyOrientation, _ display: CGAffineTransform, _ shot: MTLTexture?, _ head: CGPoint?) -> PersonEraser.Look? {
-    untilPeople -= 1
-    let countPeople = untilPeople <= 0
-    if countPeople { untilPeople = 8 }
-    try? VNImageRequestHandler(cvPixelBuffer: picture, orientation: turn).perform([person] + (countPeople ? people : []))
-    guard let mask = person.results?.first?.pixelBuffer else { return nil }
-    CVPixelBufferLockBaseAddress(mask, .readOnly)
-    defer { CVPixelBufferUnlockBaseAddress(mask, .readOnly) }
-    guard let bytes = CVPixelBufferGetBaseAddress(mask) else { return nil }
-    let w = CVPixelBufferGetWidth(mask), h = CVPixelBufferGetHeight(mask)
-    if masks.first?.width != w || masks.first?.height != h {
-      let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: w, height: h, mipmapped: false)
-      d.usage = .shaderRead
-      // In turn, so that none is written while it is being read.
-      masks = (0..<4).compactMap { _ in device.makeTexture(descriptor: d) }
-    }
-    guard masks.count == 4 else { return nil }
-    next = (next + 1) % 4
-    masks[next].replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: bytes, bytesPerRow: CVPixelBufferGetBytesPerRow(mask))
-
-    // Upright picture (0-1, from the top left) -> the camera's own -> view, and back.
-    func toView(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-      let q = Picture.unturn(CGPoint(x: x, y: 1 - y), turn)
-      return CGPoint(x: q.x, y: 1 - q.y).applying(display)
-    }
-    if countPeople { findOthers(toView, head) }
-    let o = toView(0, 0), x = toView(1, 0), y = toView(0, 1)
-    let back = CGAffineTransform(a: x.x - o.x, b: x.y - o.y, c: y.x - o.x, d: y.y - o.y, tx: o.x, ty: o.y).inverted()
-    return PersonEraser.Look(mask: masks[next],
-                toX: SIMD4(Float(back.a), Float(back.c), Float(back.tx), 0), toY: SIMD4(Float(back.b), Float(back.d), Float(back.ty), 0),
-                before: shot, others: others, at: CACurrentMediaTime())
-  }
 }

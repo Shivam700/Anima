@@ -427,6 +427,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       configKind = configName(config)
       arView.session.run(config, options: [.resetTracking, .removeExistingAnchors])
       running = true
+      FirstLook.start()
       updatePins()
       updateBackdrop()
       startStats()
@@ -489,7 +490,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
         "seconds": now - started,
         "camera": self.activeCamera,
         "recorder": self.recorderProblem,
-        "phone": Self.phoneState,
+        "phone": "\(Self.phoneState), first looks: \(FirstLook.state)",
         "plum": self.plum?.status ?? "",
         "plumBody": self.plumBody?.state ?? "",
         "backdrop": self.behind?.state ?? (self.backdrop.isEmpty ? "" : "failed: needs iOS 18"),

@@ -102,7 +102,7 @@ final class Backdrop {
   var state: String {
     if !problem.isEmpty { return "failed: \(problem)" }
     if wanted.isEmpty { return "" }
-    return "\(card.isEnabled ? "on" : "loading")\(hidesPerson ? " whole" : "") cut-out \(cut.looks) looks \(cut.averageMs) ms\(cut.givenUp > 0 ? " (\(cut.givenUp) given up)" : ""), \(covers) holes \(String(format: "%.1f", covers > 0 ? coverMs / Double(covers) : 0)) ms"
+    return "\(card.isEnabled ? "on" : "loading")\(hidesPerson ? " whole" : "") cut-out \(cut.looks) looks \(cut.averageMs) ms, \(covers) holes \(String(format: "%.1f", covers > 0 ? coverMs / Double(covers) : 0)) ms"
   }
   func resetCounts() {
     cut.resetCounts()

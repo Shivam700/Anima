@@ -86,7 +86,7 @@ export type FxStats = {
   recorder?: string;
   // The camera the AR session is running: 'front', 'back' or 'world'.
   camera?: string;
-  // How warm the phone is (cool, warm, hot, too hot), and the memory the app has taken.
+  // How warm the phone is (cool, warm, hot, too hot), the memory the app has taken, and how long Vision's first looks took.
   phone?: string;
   // Plum's head: 'loading', 'ready …' or 'failed: …'.
   plum?: string;
