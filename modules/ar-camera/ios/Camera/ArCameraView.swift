@@ -1,7 +1,6 @@
 import ARKit
 import Combine
 import ExpoModulesCore
-import MetalPerformanceShaders
 import RealityKit
 import UIKit
 
@@ -216,14 +215,8 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     arView.renderCallbacks.postProcess = { [weak self] context in
       // The person round a worn body is painted out here; otherwise the picture as rendered.
       let dressed = self?.eraser?.render(context)
-      let picture = dressed ?? context.sourceColorTexture, screen = context.targetColorTexture
-      if picture.width != screen.width || picture.height != screen.height, screen.usage.contains(.shaderWrite) {
-        // For a frame or more after `drawLighter` the two differ in size. Copied as it is, the picture would be
-        // small in a corner, with black round it.
-        if self?.resizer == nil { self?.resizer = MPSImageBilinearScale(device: context.device) }
-        self?.resizer?.encode(commandBuffer: context.commandBuffer, sourceTexture: picture, destinationTexture: screen)
-      } else if let blit = context.commandBuffer.makeBlitCommandEncoder() {
-        blit.copy(from: picture, to: screen)
+      if let blit = context.commandBuffer.makeBlitCommandEncoder() {
+        blit.copy(from: dressed ?? context.sourceColorTexture, to: context.targetColorTexture)
         blit.endEncoding()
       }
       self?.recorderLock.lock()
@@ -232,8 +225,6 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       recorder?.capture(context, frame: dressed)
     }
   }
-
-  private var resizer: MPSImageBilinearScale?  // render step only
 
   // MARK: - Recording
 
@@ -309,7 +300,8 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   }
 
   // Plum's fur is many see-through layers over most of the picture. At 2 pixels a point rather than 3
-  // it costs less than half, and recordings, 720 wide, are no softer.
+  // it costs less than half, and recordings, 720 wide, are no softer. So for as long as the effects camera runs:
+  // changed as an avatar came on or went off, the picture was the wrong size on the screen for a moment.
   private func drawLighter(_ on: Bool) {
     let sharp = window?.screen.scale ?? UIScreen.main.scale
     let scale = on ? min(2, sharp) : sharp
@@ -326,7 +318,6 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     plum?.wear(look)
     let on = effects.contains("plum")
     plum?.show(on)
-    drawLighter(on)
     let whole = on && effects.contains("plumbody")
     // Made the first time it is asked for: its trackers take memory.
     if whole, plumBody == nil, let plum {
@@ -343,7 +334,6 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     plumBody = nil
     plum?.remove()
     plum = nil
-    drawLighter(false)
   }
 
   // Not made until something is worn. The world AR camera has none.
@@ -428,6 +418,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       guard rear || ARFaceTrackingConfiguration.isSupported else { return }
       clear()
       let config = effectsConfig()
+      drawLighter(true)
       updateFire()
       updatePlum()
       updateHand()
@@ -443,6 +434,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       return
     }
     guard ARWorldTrackingConfiguration.isSupported else { return }
+    drawLighter(false)
     let config = ARWorldTrackingConfiguration()
     config.worldAlignment = .gravity
     config.environmentTexturing = .automatic

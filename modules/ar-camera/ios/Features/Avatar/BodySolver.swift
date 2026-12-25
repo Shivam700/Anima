@@ -45,6 +45,7 @@ struct BodySolver {
   private var known = false
   private var reach: [Int: Float] = [:]  // elbows and wrists: how far away they were
   private var hang: [Float] = [0, 0], since: [Float] = [9, 9]  // seconds since each hand was surely seen
+  private var held: [Int] = [0, 0]  // looks in a row in which each arm was somewhere it can't have got to
   private var handFar: [Float] = [0, 0]  // how far away each hand is by its size in the picture, 0 = not known
   // How big each paw is drawn, 1 = as big as it usually is.
   private(set) var paws: [Float] = [1, 1]
@@ -65,7 +66,17 @@ struct BodySolver {
     // How much of the way to go at each look; the numbers are for 25 a second.
     func ease(_ a: Float) -> Float { fresh ? 1 : 1 - pow(1 - a, min(3, seconds * 25)) }
     let quick = ease(0.7), steady = ease(0.45)
-    for i in 0..<Mark.count {
+    // One wrong guess of a hand that was in full view until now, somewhere else altogether, is left out. When it
+    // stays there it is true.
+    var skip = Set<Int>()
+    for (side, arm) in Mark.arms.enumerated() where !fresh {
+      let moved = simd_distance(look.sight[arm.wrist], sight[arm.wrist]) * (reach[arm.wrist] ?? 0.5)
+      if since[side] == 0 || held[side] > 0, held[side] < 4, moved > max(0.3, 9 * seconds) {
+        held[side] += 1
+        skip.formUnion([arm.elbow, arm.wrist, arm.little, arm.index, arm.thumb])
+      } else { held[side] = 0 }
+    }
+    for i in 0..<Mark.count where !skip.contains(i) {
       sight[i] += (look.sight[i] - sight[i]) * quick
       metres[i] += (look.metres[i] - metres[i]) * steady
     }
@@ -99,14 +110,19 @@ struct BodySolver {
     let hipsSeen = [Mark.leftHip, Mark.rightHip].allSatisfy { look.visible[$0] > 0.5 && look.inside[$0] }
     tail += ((hipsSeen ? 1 : 0) - tail) * ease(0.1)
     let neck = (p[ls] + p[rs]) / 2, pelvis = (p[Mark.leftHip] + p[Mark.rightHip]) / 2
+    let headFar = -(p[Mark.leftEar].z + p[Mark.rightEar].z) / 2
     for (side, arm) in Mark.arms.enumerated() {
-      let hand = handDistance(arm, look)
+      let hand = held[side] > 0 ? nil : handDistance(arm, look)
       if let hand { handFar[side] += (hand - handFar[side]) * (handFar[side] == 0 ? 1 : ease(0.3)) }
-      bend(&p, arm, neck, pelvis, ease(0.5), noNearer: handFar[side] * 0.9, head: (p[Mark.leftEar] + p[Mark.rightEar]) / 2)
+      // What isn't surely seen is a guess, and a wrong one right at the lens fills the picture.
+      let least: [Float] = [arm.elbow, arm.wrist].map { look.visible[$0] > 0.5 && look.inside[$0] ? 0.2 : max(0.2, headFar * 0.55) }
+      bend(&p, arm, neck, pelvis, ease(0.5), noNearer: handFar[side] * 0.9, least: least, most: 4 * min(0.1, seconds),
+           head: (p[Mark.leftEar] + p[Mark.rightEar]) / 2)
       // Beside the lens a small mistake in the distance is a paw over the whole face: it keeps to the
       // size of the real hand.
-      let paw = handFar[side] > 0 ? max(0.6, min(1, -p[arm.wrist].z / handFar[side])) : 1
-      paws[side] += (paw - paws[side]) * ease(0.3)
+      let paw = max(0.3, min(1, -p[arm.wrist].z / (handFar[side] > 0 ? handFar[side] : headFar * 0.55)))
+      // Smaller at once, larger slowly.
+      paws[side] = min(paw, paws[side] + (paw - paws[side]) * ease(0.3))
       since[side] = look.visible[arm.wrist] > 0.6 ? 0 : since[side] + min(1, seconds)
       rest(&p, arm, side, look, ease(0.15), ease(0.4))
     }
@@ -140,8 +156,10 @@ struct BodySolver {
     return big > 0.2 ? size / big : nil
   }
 
-  // Elbow, then wrist: along the line of sight to where the arm has its own length.
-  private mutating func bend(_ p: inout [SIMD3<Float>], _ arm: Mark.Arm, _ neck: SIMD3<Float>, _ pelvis: SIMD3<Float>, _ half: Float, noNearer: Float, head: SIMD3<Float>) {
+  // Elbow, then wrist: along the line of sight to where the arm has its own length. least: how near each may get;
+  // most: how much nearer in one look.
+  private mutating func bend(_ p: inout [SIMD3<Float>], _ arm: Mark.Arm, _ neck: SIMD3<Float>, _ pelvis: SIMD3<Float>, _ half: Float, noNearer: Float,
+                             least: [Float], most: Float, head: SIMD3<Float>) {
     for (from, to, length) in [(arm.shoulder, arm.elbow, Self.upperArm), (arm.elbow, arm.wrist, Self.foreArm)] {
       let start = p[from], rough = -p[to].z, ray = SIMD3<Float>(sight[to].x, -sight[to].y, -1)
       let long = length * size * 1.03
@@ -173,8 +191,8 @@ struct BodySolver {
         let beside = max(0, min(1, (0.34 * size - apart) / 0.08))
         far += (min(far, max(-head.z - 0.2 * size, noNearer * 0.7)) - far) * beside
       }
-      far = max(far, 0.2)
-      if let old = reach[to] { far = old + (far - old) * half }
+      far = max(far, to == arm.wrist ? least[1] : least[0])
+      if let old = reach[to] { far = max(old + (far - old) * half, old - most) }
       reach[to] = far
       p[to] = ray * far
     }
