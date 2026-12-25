@@ -257,7 +257,11 @@ final class BodyPins: Watcher {
   private var wantHands: Bool {
     items.contains { $0.pin.place.lowercased().hasSuffix("hand") || $0.pin.place.hasSuffix("Wrist") }
   }
-  private var wantBody: Bool { wantHands || items.contains { rear || Self.fits[$0.pin.place]?.ofFace == false } }
+  // The body also says which hand is the left one. Not with a character's body on, which has joints and paws of its
+  // own: looking for a second one only warms the phone, and its first look can hold up all the others for seconds.
+  private var wantBody: Bool {
+    overBody == nil && items.contains { $0.pin.place != "hand" && (rear || Self.fits[$0.pin.place]?.ofFace == false) }
+  }
   var needs: Set<Seeing.Need> {
     var needs: Set<Seeing.Need> = []
     if wantHands { needs.insert(.hands) }
@@ -412,7 +416,18 @@ final class BodyPins: Watcher {
     // In front of the paw, when there is one.
     var hands = hands
     if let overBody {
-      for i in hands.indices { if let at = world(hands[i].palm, hands[i].depth) { hands[i].depth = overBody.front(of: at, hands[i].depth) } }
+      for i in hands.indices {
+        guard let at = world(hands[i].palm, hands[i].depth) else { continue }
+        hands[i].depth = overBody.front(of: at, hands[i].depth)
+        if let paw = overBody.paw(at: at) { hands[i].left = paw == 0 }
+      }
+      // A hand Vision misses for a moment is where its paw is.
+      for (paw, name) in ["leftHand", "rightHand"].enumerated() where items.contains(where: { $0.pin.place == name }) {
+        guard now - (spots[name]?.seen ?? 0) > 0.15 || byPawLast.contains(name), !hands.contains(where: { $0.left == (paw == 0) }),
+              let at = overBody.grip(paw)?.at else { byPawLast.remove(name); continue }
+        found(name, at)
+        byPawLast.insert(name)
+      }
     }
     for item in items where item.fire == nil {
       if item.solid != (overBody != nil), item.card.model != nil {
@@ -488,6 +503,7 @@ final class BodyPins: Watcher {
     note(hands.map(\.left), used, byArm, now)
   }
   private var byArmLast: [String] = []
+  private var byPawLast: Set<String> = []
 
   // Development: each time a hand with something on it is lost or found, what was seen just then. Sent
   // with the stats, which start it afresh.

@@ -43,8 +43,9 @@ This is an Expo/React Native mobile application. Prioritize mobile-first pattern
   times a second at most, and don't look for what isn't used.
 - **One tracker for what touches.** A held prop goes where the paw is drawn, never where a second tracker sees the hand:
   the two come apart.
-- **The first look is slow.** Vision has taken 6 s to load a model, and the rest waited: each is loaded as the camera
-  opens (`FirstLook.swift`). A painting with no fresh cut-out goes, so nobody is left hidden behind it.
+- **The first look is slow.** Loading a model holds up all other looks, Vision's body for up to 16 s: the hands and the
+  person are loaded as the camera opens (`FirstLook.swift`), the body only for what needs it. A painting with no fresh
+  cut-out goes, so nobody is left hidden behind it.
 - **A guess never fills the picture.** An arm that isn't surely seen stays away from the lens, and one wrong look of a hand
   doesn't move it: a giant paw once covered the screen.
 - **Messages turn with the phone** and show one at a time: filmed sideways, small upright text goes unread.

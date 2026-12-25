@@ -2,9 +2,9 @@ import CoreVideo
 import QuartzCore
 import Vision
 
-// Vision loads a model the first time something is looked for, which has taken 6 s, and what else is looked for
-// meanwhile waits too. So each kind is looked for once as the camera opens, in a small blank picture, before
-// anybody asks for it.
+// Vision loads a model the first time something is looked for, and what else is looked for meanwhile waits too. So
+// the hands and the person are looked for once as the camera opens, in a small blank picture, before anybody asks.
+// Not the body: its model has taken 16 s, now and then, and few things need it (BodyPins.swift).
 enum FirstLook {
   private static let queue = DispatchQueue(label: "anima.first-look", qos: .userInitiated)
   private static let lock = NSLock()
@@ -34,7 +34,6 @@ enum FirstLook {
         request.upperBodyOnly = half
         return request
       }, blank)
-      look("body", [VNDetectHumanBodyPoseRequest()], blank)
     }
   }
 
