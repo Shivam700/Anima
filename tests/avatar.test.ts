@@ -56,3 +56,24 @@ test('a character designed too late is dropped', async () => {
   assert.equal(phone.line, 'You’re Plum.');
   assert.equal(phone.scene.snapshot().avatar, 'plum');
 });
+
+test('"put avatar on me" is Plum, not a character called "put"', async () => {
+  for (const words of ['Put avatar on me', 'put an avatar on me', 'put the avatar on me']) {
+    const phone = fakePhone({}, { design: async (asked) => (phone.did.push(`designed ${asked}`), null) });
+    const look = await phone.hear(words);
+    assert.deepEqual([phone.did, look.effects.includes('plum')], [[], true], words);
+  }
+});
+
+// Shiv, on the iPhone: this put the avatar on.
+for (const words of ['Anima take the avatar out', 'take the avatar out', 'take out the avatar', 'take the avatar away'])
+  test(`"${words}" takes the avatar off`, async () => {
+    const phone = fakePhone();
+    await phone.hear('give me an avatar');
+    assert.deepEqual((await phone.hear(words)).effects, []);
+  });
+
+test('a painting asked for on the face, with none yet, is picked there and then', async () => {
+  const phone = fakePhone({}, { pickPainting: async () => 'a.jpg' });
+  assert.match((await phone.hear('give me my painting as a face mask')).face, /a\.jpg/);
+});

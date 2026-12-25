@@ -7,6 +7,7 @@ import type { Character } from '@/features/avatar/characters';
 import { ModelTiles } from '@/features/props/model-tiles';
 import type { Scene } from '@/scene/scene';
 import { useStudio } from '@/shared/storage/studio';
+import { Icon } from '@/ui/icon';
 import { ThemedText } from '@/ui/themed-text';
 import { DisplayFont } from '@/ui/theme';
 
@@ -24,7 +25,7 @@ const SLOTS = 6;
 const PLUM_PICTURE = require('@/assets/images/plum.jpg');
 
 // The avatars, then the props, in a row: swipe left and right through them. Tap an avatar to
-// wear it (again to take it off), a prop to hold it.
+// wear it (again to take it off), a painting marked "behind you" to stand in front of it, a prop to hold it.
 export function DrawerRow({
   scene,
   on,
@@ -78,6 +79,42 @@ export function DrawerRow({
               </ThemedText>
             </Pressable>
           ),
+      )}
+      {on.backdrops &&
+        artworks.map((painting, i) => {
+          const behind = on.behind === i,
+            name = painting.name || 'painting';
+          return (
+            <Pressable
+              key={`behind ${painting.uri}`}
+              onPress={() => (behind ? scene.backdropOff() : scene.showBehind(i))}
+              accessibilityRole="button"
+              accessibilityLabel={behind ? 'Show the real background' : `Put ${name} behind you`}
+              accessibilityState={{ selected: behind }}
+              style={[styles.slot, styles.slotFilled, behind && styles.slotOn]}
+            >
+              <Image source={{ uri: painting.uri }} style={StyleSheet.absoluteFill} contentFit="cover" />
+              <View style={styles.standing}>
+                <Icon name="standing" size={84} color="#000000" />
+              </View>
+              <ThemedText style={styles.slotName} numberOfLines={1}>
+                Behind you
+              </ThemedText>
+            </Pressable>
+          );
+        })}
+      {on.backdrops && (
+        <Pressable
+          onPress={() => void scene.chooseBehind()}
+          accessibilityRole="button"
+          accessibilityLabel="Pick a painting to put behind you"
+          style={styles.slot}
+        >
+          <View style={[styles.dropZone, styles.pick]}>
+            <Icon name="artwork" size={26} color={ON_DARK} />
+            <ThemedText style={styles.pickText}>Put a painting behind you</ThemedText>
+          </View>
+        </Pressable>
       )}
       {on.props && (
         <ModelTiles
@@ -139,6 +176,15 @@ const styles = StyleSheet.create({
     textShadowOffset: { width: 0, height: 0.5 },
     textShadowRadius: 3,
   },
+  // Someone in front of the painting.
+  standing: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: -8,
+    alignItems: 'center',
+    opacity: 0.75,
+  },
   slot: {
     width: SLOT_W,
     height: SLOT_H,
@@ -164,6 +210,16 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.3)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  pick: {
+    gap: 8,
+    paddingHorizontal: 6,
+  },
+  pickText: {
+    fontSize: 12,
+    lineHeight: 15,
+    textAlign: 'center',
+    color: ON_DARK,
   },
   slotText: {
     fontSize: 15,

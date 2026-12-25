@@ -39,6 +39,8 @@ type Studio = {
   // Slider positions the user has changed by hand; these win over analysed values.
   overrides: Partial<StyleValues>;
   setOverrides: (update: (current: Partial<StyleValues>) => Partial<StyleValues>) => void;
+  // Adds a painting; resolves with the lasting address it is known by from then on.
+  addPainting: (painting: Artwork) => Promise<string>;
   shots: Shot[];
   setShots: (update: (current: Shot[]) => Shot[]) => void;
   panels: Panel[];
@@ -145,14 +147,27 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     };
   }, [restored, artworks, props, sets, splats]);
 
-  const addProp = useCallback(async (uri: string) => {
+  // The address a new picture is kept at. Should saving it fail, it keeps the address it has.
+  const lasting = useCallback(async (uri: string) => {
     const kept = new Promise<string>((resolve) => onKept.current.set(uri, resolve));
-    setProps((current) => [...current, uri]);
-    // Should saving it fail, it keeps the address it has.
     const address = await Promise.race([kept, new Promise<string>((resolve) => setTimeout(() => resolve(uri), 3000))]);
     onKept.current.delete(uri);
     return address;
   }, []);
+  const addProp = useCallback(
+    (uri: string) => {
+      setProps((current) => [...current, uri]);
+      return lasting(uri);
+    },
+    [lasting],
+  );
+  const addPainting = useCallback(
+    (painting: Artwork) => {
+      setArtworks((current) => [...current, painting]);
+      return lasting(painting.uri);
+    },
+    [lasting],
+  );
   const addSplat = useCallback((prop: string, splat: string) => {
     setSplats((current) => ({ ...current, [renamed.current.get(prop) ?? prop]: splat }));
   }, []);
@@ -192,6 +207,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       setPhoto,
       artworks,
       setArtworks,
+      addPainting,
       overrides,
       setOverrides,
       shots,
@@ -222,6 +238,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       props,
       sets,
       splats,
+      addPainting,
       addProp,
       addSplat,
       removeSplat,

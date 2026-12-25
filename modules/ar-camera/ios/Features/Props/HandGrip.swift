@@ -208,8 +208,42 @@ final class HeldProp {
 
   private var picture: (opacity: Data, aspect: Float)?
   // A paw covers the hand (PlumBody): the picture is in front of all of it, so no real fingers show.
-  var overPaw = false {
+  private(set) var overPaw = false {
     didSet { if overPaw != oldValue { HeldProp.solid(card, overPaw) } }
+  }
+  // The paw that holds it (0 the left one), where that is, and when it was last in the picture. The hand seen by
+  // Vision then only turns the prop: two trackers never quite agree on where a hand is.
+  private(set) var side: Int?
+  private var paw: SIMD3<Float>?, nearer: Float = 1
+  private var pawSeen: TimeInterval = 0
+
+  // Every rendered frame: goes where the paw is drawn. `named`: which one it has to be. Returns where that is, nil
+  // while no paw holds it.
+  func follow(_ body: PlumBody?, named: Int? = nil, in arView: ARView) -> SIMD3<Float>? {
+    let now = CACurrentMediaTime()
+    overPaw = body?.isOn == true
+    if let named, overPaw, side != named { (side, pawSeen) = (named, now) }
+    guard overPaw, let body, let on = side, let grip = body.grip(on) else {
+      (side, paw) = (nil, nil)
+      return nil
+    }
+    let at = grip.at
+    if let spot = arView.project(at), arView.bounds.contains(spot) { pawSeen = now }
+    // Gone from the picture: the other one may have it.
+    if named == nil, now - pawSeen > 1 {
+      (side, paw) = (nil, nil)
+      return nil
+    }
+    (paw, nearer) = (at, grip.nearer)
+    return at
+  }
+
+  // Whether the hand seen under that paw is the one that holds it. The first one is.
+  func takes(_ seen: Int?) -> Bool {
+    guard overPaw else { return true }
+    guard let seen else { return false }
+    if side == nil { (side, pawSeen) = (seen, CACurrentMediaTime()) }
+    return side == seen
   }
 
   // Leaves a depth where the picture is, as solid things do, so that PersonEraser keeps off it.
@@ -244,6 +278,7 @@ final class HeldProp {
   private var backShows = false
   private var inFist = false  // a closed fist, its fingers seen side on
   private var carries = false
+  private var stood: Float = 0  // 0: held by its grip, 1: standing on the palm
   private var thumbSide: Float = 1  // which side of the fingers the thumb is, on the screen
   private var clearOf: Float = 0  // which way a blade is turned to miss the face, 0 when it does already
   // How the picture was placed last, to let it go when the hand is gone.
@@ -312,13 +347,21 @@ final class HeldProp {
   // shrinks away.
   func tick(gone: Double) {
     guard root.isEnabled else { return }
+    let shape = model?.entity ?? card
+    if let paw {
+      // Held for as long as the paw is there, also while Vision misses the hand in it.
+      front.isEnabled = false
+      position = paw
+      shape.scale = cardScale * nearer
+      shape.position = paw - offset * nearer
+      return
+    }
     front.isEnabled = !overPaw && CACurrentMediaTime() - lastSeen < 0.15
     guard gone < 0.35, let position else {
       root.isEnabled = false
       return
     }
     let left = Float(min(1, max(0, 1 - (gone - 0.27) / 0.08)))
-    let shape = model?.entity ?? card
     shape.scale = cardScale * max(left, 0.001)
     shape.position = position - offset * left
   }
@@ -329,7 +372,7 @@ final class HeldProp {
   @discardableResult
   func update(_ hand: HandSeen, depth seenDepth: Float, size: Float, sky: CGPoint, face: SIMD3<Float>?, in arView: ARView) -> SIMD3<Float>? {
     guard let grip, meshes != nil || model != nil else { return nil }
-    let now = CACurrentMediaTime(), fresh = now - lastSeen > 0.5
+    let now = CACurrentMediaTime(), fresh = lastSeen == 0 || (paw == nil && now - lastSeen > 0.5)
     if fresh { (position, wristToKnuckles, remembered, inFist) = (nil, nil, [:], false) }
     guard let p = joints(hand) else { return nil }
     func ease(_ old: Float, _ new: Float, _ k: Float) -> Float { fresh ? new : old + (new - old) * k }
@@ -375,7 +418,10 @@ final class HeldProp {
     let atCamera = simd_distance(m, wrist) * perPoint < 0.055 && simd_length(row) * perPoint > 0.04 && thumbOut > 0.9
     lying = ease(lying, flat || atCamera ? 1 : 0, 0.2)
     if lying > 0.6 { carries = true } else if lying < 0.3 { carries = false }
-    let carried = carries && (grip.kind == .tray || grip.kind == .middle || (model != nil && grip.kind == .handle))
+    // A paw has no palm to stand it on.
+    let carried = !overPaw && carries && (grip.kind == .tray || grip.kind == .middle || (model != nil && grip.kind == .handle))
+    // From one to the other in a few looks: a mug's handle and its bottom are 8 cm apart.
+    stood = ease(stood, carried ? 1 : 0, 0.25)
 
     // The thumb's side of the fist. Seen end on, that is square to the fingers, on the side it was before.
     var square = SIMD2<Float>(-forward.y, forward.x)
@@ -436,12 +482,14 @@ final class HeldProp {
     let between = p[.thumbTip]! * 0.3 + (deep ? pips * 0.3 + m * 0.4 : dips * 0.45 + m * 0.25)
     let closed = (m * 0.5 + pips * 0.5) * 0.6 + dips * 0.4
     var at = between + (closed - between) * curl
-    if carried { at = (atCamera ? (m + wrist) / 2 : (m + pips) / 2) + up * 0.01 * perMetre }
+    let onPalm = (atCamera ? (m + wrist) / 2 : (m + pips) / 2) + up * 0.01 * perMetre
+    at += (onPalm - at) * stood
     guard let target = world(at, depth) else { return nil }
     if let old = position, simd_distance(old, target) < 0.25 {
       // Small shakes are smoothed away, real moves are followed.
       position = old + (target - old) * max(0.35, min(0.85, simd_distance(old, target) / 0.03))
     } else { position = target }
+    if let paw { position = paw }
 
     // Beyond the fingers from the wrist, the way a fist through a handle holds it.
     let wasMirrored = mirrored
@@ -480,7 +528,7 @@ final class HeldProp {
       let turned = screen * simd_quatf(angle: tip, axis: [1, 0, 0]) * simd_quatf(angle: aside, axis: [0, 1, 0])
       let scale = size / Self.usual
       cardScale = SIMD3(repeating: scale)
-      offset = carried ? turned.act(model.bottom * scale) : .zero
+      offset = turned.act(model.bottom * scale * stood)
       model.entity.orientation = turned
       model.entity.scale = cardScale
       model.entity.position = position! - offset
@@ -489,12 +537,19 @@ final class HeldProp {
       key.orientation = camera.rotation * simd_quatf(angle: -0.6, axis: [1, 0, 0]) * simd_quatf(angle: -0.5, axis: [0, 1, 0])
     } else {
       let scale = size / grip.length
-      let held = (carried ? grip.bottom : grip.at) * flip * scale
+      let held = (grip.at + (grip.bottom - grip.at) * stood) * flip * scale
       card.orientation = screen * spin
       cardScale = [grip.size.x * scale, grip.size.y * scale, 1]
       offset = (screen * spin).act([held.x, held.y, 0])
       card.scale = cardScale
       card.position = position! - offset
+    }
+
+    lastSeen = now
+    root.isEnabled = true
+    guard !overPaw else {
+      front.isEnabled = false
+      return position
     }
 
     // The fingers in front.
@@ -544,9 +599,7 @@ final class HeldProp {
     if let mesh = Self.shape(bones, step: max(1, 0.003 * perMetre), person: person, place: place) {
       front.model = ModelComponent(mesh: mesh, materials: [OcclusionMaterial()])
     } else { front.model = nil }
-    lastSeen = now
     front.isEnabled = true
-    root.isEnabled = true
     return position
   }
 

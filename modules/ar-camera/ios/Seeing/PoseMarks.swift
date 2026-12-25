@@ -16,8 +16,8 @@ final class PoseMarks {
   }
 
   private enum Model: String { case heavy, full }
-  // A look slower than this on average makes the body trail behind the person.
-  private static let slowMs = 45.0
+  // A look slower than this on average, as on a warm phone, makes the body trail behind the person.
+  private static let slowMs = 24.0
   private static let longSide: CGFloat = 960
 
   private var landmarker: PoseLandmarker?
@@ -25,21 +25,35 @@ final class PoseMarks {
   private var onGPU = true
   private(set) var failed = false
   private var misses = 0  // looks in a row that gave an error
-  private var looks = 0
-  private var totalMs = 0.0
+  private var looks = 0  // since the model was loaded, or the last ones were added up
+  private var totalMs = 0.0, averageMs = 0.0
+  // The lighter model, made on the side: the person is followed with the old one until it is there.
+  private final class Coming: @unchecked Sendable {
+    private let lock = NSLock()
+    private var made: PoseLandmarker?
+    var landmarker: PoseLandmarker? {
+      get { lock.lock(); defer { lock.unlock() }; return made }
+      set { lock.lock(); made = newValue; lock.unlock() }
+    }
+  }
+  private var coming: Coming?
   private var lastTime = 0
   private let context = CIContext(options: [.cacheIntermediates: false])
   private var picture: CVPixelBuffer?
 
   // For the app's log.
   var name: String {
-    failed ? "MediaPipe failed" : "MediaPipe \(model.rawValue) on \(onGPU ? "GPU" : "CPU"), \(looks > 5 ? Int(totalMs / Double(looks - 5)) : 0) ms"
+    failed ? "MediaPipe failed" : "MediaPipe \(model.rawValue) on \(onGPU ? "GPU" : "CPU"), \(Int(averageMs)) ms"
   }
 
   // The person in the picture; nil when nobody is found. mirrored: the screen shows the camera's picture
   // flipped, and MediaPipe is given it that way too, so that left and right are as they look.
   func look(at buffer: CVPixelBuffer, turn: CGImagePropertyOrientation, mirrored: Bool, time: TimeInterval) -> Seen? {
     guard !failed else { return nil }
+    if let lighter = coming?.landmarker {
+      (landmarker, model, coming) = (lighter, .full, nil)
+      (looks, totalMs) = (0, 0)
+    }
     if landmarker == nil { load() }
     guard let landmarker, let picture = upright(buffer, turn, mirrored) else { return nil }
     let started = CACurrentMediaTime()
@@ -67,15 +81,15 @@ final class PoseMarks {
   private func load() {
     looks = 0
     totalMs = 0
-    landmarker = make()
+    landmarker = Self.make(model, onGPU: onGPU)
     if landmarker == nil, onGPU {
       onGPU = false
-      landmarker = make()
+      landmarker = Self.make(model, onGPU: onGPU)
     }
     failed = landmarker == nil
   }
 
-  private func make() -> PoseLandmarker? {
+  private static func make(_ model: Model, onGPU: Bool) -> PoseLandmarker? {
     guard
       let bundleURL = Bundle.main.url(forResource: "ArCameraAssets", withExtension: "bundle"),
       let url = Bundle(url: bundleURL)?.url(forResource: "pose_landmarker_\(model.rawValue)", withExtension: "task")
@@ -99,9 +113,13 @@ final class PoseMarks {
     looks += 1
     // The first looks are slow while it warms up.
     if looks > 5 { totalMs += ms }
-    guard model == .heavy, looks == 35, totalMs / 30 > Self.slowMs else { return }
-    model = .full
-    landmarker = nil
+    guard looks >= 35 else { return }
+    averageMs = totalMs / Double(looks - 5)
+    (looks, totalMs) = (5, 0)
+    guard model == .heavy, coming == nil, averageMs > Self.slowMs else { return }
+    let coming = Coming(), onGPU = self.onGPU
+    self.coming = coming
+    DispatchQueue.global(qos: .userInitiated).async { coming.landmarker = Self.make(.full, onGPU: onGPU) }
   }
 
   // MARK: - The picture

@@ -1,5 +1,6 @@
 import type { FxEffect } from '../../modules/ar-camera';
 import { avatarIn, type AvatarCommand } from '@/features/avatar/avatar-words';
+import { backdropIn, didBySomeone, type BackdropCommand } from '@/features/backdrop/backdrop-words';
 import type { MakeCommand, PropCommand, Thing } from '@/features/props/commands';
 import { isKnownThing, restsOn } from '@/features/props/prop-size';
 import { isOnlyPlace, PLACE_UNFINISHED, placeNext, placesIn, type Place } from '@/shared/places';
@@ -49,6 +50,8 @@ export type VoiceCommand =
   | MakeCommand
   // One of the person's paintings on the face, or the next avatar.
   | AvatarCommand
+  // A painting behind the person, or the real background again.
+  | BackdropCommand
   // "Never mind": what is being made isn't wanted.
   | { kind: 'cancel' }
   | { kind: 'action' }
@@ -65,7 +68,7 @@ const VERB =
   /\b(put|set|place|stick(?= (?:an?|the|my|it|that|this|some|fire|flames?|on (?:an?|the|my|some))\b)|add|give|get(?= me\b)|bring(?= me\b)|wear|show|make|take|hold|grab|switch|flip|use|turn on|switch on|remove|take off|turn off|switch off|hide|get rid of|turn|change|dress|paint|cover|throw|launch|hurl|toss|clear|extinguish|blow out|stop(?= (?:the |that |this |my )?(?:fire|flame))|move|swap|replace|light(?= (?:my|it|the|his|her|their|an?|up)\b)|shrink|grow|call|name|rename)\b/gi;
 // ("Take of the fire" is how "off" is often written down.)
 const OFF_VERB =
-  /\btake of (?:the|my|this|that|it)\b|\b(remove|take off|turn off|switch off|hide|get rid of|clear|extinguish|blow out|stop the)\b|\btake\b.*\boff\b|\bput\b.*\bout\b/;
+  /\btake of (?:the|my|this|that|it)\b|\b(remove|take off|turn off|switch off|hide|get rid of|clear|extinguish|blow out|stop the)\b|\btake\b.*\b(?:off|away)\b|\bput\b.*\bout\b|\btake (?:the |my |this )?avatar out\b|\btake out (?:the |my |this )?avatar\b/;
 const EVERYTHING = /\b(everything|it all|all of (it|them|this|that))\b/;
 
 // A verb's word that names a thing instead: "a red light", "the cover", "a hockey stick".
@@ -305,7 +308,7 @@ function on(effect: VoiceEffect, phrase: string): VoiceCommand {
 // The phrase says where the effect goes ("…on my face", "…on their T-shirt", "…in my hand"), so it
 // is finished: act on it straight away instead of waiting for a pause.
 const COMPLETE =
-  /\b(face|head|hair|forehead|t-?shirts?|t shirts?|shirts?|chest|tee|hands?|camera|body|suits?|outfits?|clothes|costumes?|(?:throw|launch|hurl|toss) it|bigger|smaller|eyes?|nose|mouth|chin|cheeks?|ears?|neck|shoulders?|stomach|belly|elbows?|arms?|wrists?|hips?|knees?|legs?|foot|feet)\s*[.!?]?\s*$/i;
+  /\b(face|head|hair|forehead|t-?shirts?|t shirts?|shirts?|chest|tee|hands?|camera|body|suits?|outfits?|clothes|costumes?|(?:throw|launch|hurl|toss) it|bigger|smaller|eyes?|nose|mouth|chin|cheeks?|ears?|neck|shoulders?|stomach|belly|elbows?|arms?|wrists?|hips?|knees?|legs?|foot|feet|behind (?:me|us))\s*[.!?]?\s*$/i;
 
 // "Throw it", "launch the fireball". "Throw me a fireball" asks for one instead. null: some other
 // throwing, which is no command. undefined: nothing about throwing.
@@ -613,8 +616,8 @@ function parseWake(
   paintings?: string[],
 ): VoiceCommand | null {
   const p = phrase.toLowerCase();
-  const avatar = paintings && avatarIn(phrase, paintings, names);
-  if (avatar) return avatar;
+  const own = paintings && (backdropIn(phrase, paintings) ?? avatarIn(phrase, paintings, names));
+  if (own) return own;
   const making = canMake ? (cancelIn(phrase) ?? makeIn(phrase, names, true, goesOn)) : undefined;
   if (making) return making;
   if (EVERYTHING.test(p) && OFF_VERB.test(p)) return { kind: 'clear' };
@@ -650,8 +653,8 @@ function parseVerb(
   paintings?: string[],
 ): VoiceCommand | null {
   const p = phrase.toLowerCase();
-  const avatar = paintings && avatarIn(phrase, paintings, names);
-  if (avatar) return avatar;
+  const own = paintings && (backdropIn(phrase, paintings) ?? avatarIn(phrase, paintings, names));
+  if (own) return own;
   const making = canMake ? (cancelIn(phrase) ?? makeIn(phrase, names, false, goesOn, again)) : undefined;
   if (making) return making;
   if (EVERYTHING.test(p) && OFF_VERB.test(p)) return { kind: 'clear' };
@@ -693,7 +696,10 @@ export function unfinished(text: string) {
     /\b(set|light)\b.*\bon fire\s*$/i.test(text) &&
     !!placesIn(text.slice(text.search(/\b(set|light)\b(?!.*\b(set|light)\b)/i)));
   if (alight) return false;
-  if (/\b(fire|make it|turn it|a|the|and)\s*$/i.test(text) || PLACE_UNFINISHED.test(text)) return true;
+  if (/\b(fire|make it|turn it|a|the|and|behind)\s*$/i.test(text) || PLACE_UNFINISHED.test(text)) return true;
+  // "Make the background…" (as my painting).
+  if (/\b(?:make|set|turn|have) (?:the |my )?back ?ground(?: (?:as|into|to|be|with|the|my))*\s*$/i.test(text))
+    return true;
   const last = [...text.matchAll(/\b(put|place|stick|set|add|move|swap|replace|call|name|rename|take|remove)\b/gi)].at(
     -1,
   );
@@ -790,7 +796,7 @@ export function findCommands(
       (propNameIn(words, names, false) !== undefined ||
         describedFireProp(words, names) ||
         ASKS_PLUM.test(words) ||
-        !!(paintings && avatarIn(words, paintings, names)) ||
+        !!(paintings && (backdropIn(words, paintings) || avatarIn(words, paintings, names))) ||
         (canMake &&
           (!!cancelIn(words) ||
             !!wantedIn(
@@ -809,6 +815,11 @@ export function findCommands(
       : parseVerb(words, names, canMake, end < text.length, saysAgain, paintings);
     // "…as a face" may have "mask" to come.
     if (early && command?.kind === 'avatar') return;
+    if (command?.kind === 'backdrop') {
+      // "Change the background…" may go on "…to starry night". "…behind me" is the end of it.
+      if (early && !COMPLETE.test(words)) return;
+      if (!start.wake && didBySomeone(text.slice(used - from, start.at))) return;
+    }
     // Paid for, so only once the speaker has paused; what comes after it waits its turn.
     if (command?.kind === 'make' && !settled) {
       held = true;
@@ -847,6 +858,7 @@ export function waitFor(
   // "Give me my painting…" (of a cat), "switch avatar…" (to Plum).
   // "Avatar…" (number two).
   if (paintings?.length && /(?:^|\b(?:anima|to|wear|use|be)\W+)avatar\W*$/i.test(transcript.slice(from))) return 'more';
+  if (last?.kind === 'backdrop') return COMPLETE.test(transcript) ? undefined : 'more';
   if (last?.kind === 'avatar') return /\bmasks?\W*$/i.test(transcript) ? undefined : 'more';
   if (!last || !('name' in last) || !last.name || last.kind === 'name' || COMPLETE.test(transcript)) return undefined;
   const ends = (t: string) => PLAIN(wordsOf(t).at(-1) ?? '');

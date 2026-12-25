@@ -33,7 +33,7 @@ const AROUND = new Set(
 const WORN = /\b(face|mask|facemask|avatar|head)\b/;
 const ASKED =
   /^(?:give|put|wear|show|make me|turn me|use|try|switch|change|go|get me|bring|i want|i'd like|i would like|can i|could i|let me|be|become|add|set|my|the)\b/;
-const OFF = /\b(?:remove|take off|turn off|hide|get rid of|no more)\b|\btake\b.*\boff\b/;
+const OFF = /\b(?:remove|take off|turn off|hide|get rid of|no more)\b|\btake\b.*\b(?:off|out|away)\b/;
 
 // Plum's body. Nothing else may be said: "put fire on my whole body" is about something else.
 const ASK =
@@ -92,7 +92,7 @@ function describedIn(phrase: string): AvatarCommand | undefined {
     if (!named) return undefined;
     p = named[1];
     // "A mug and a fox avatar": the last thing said.
-    said = p.replace(WANTS, '').replace(/^.* and (?=an? )/, '');
+    said = `${p} `.replace(WANTS, '').replace(/^.* and (?=an? )/, '');
   }
   // "A full body fox avatar", "a fox with a body".
   const WHOLE =
@@ -164,7 +164,7 @@ function ownIn(phrase: string, paintings: string[], props: string[]): AvatarComm
   } else return undefined;
 
   const off = OFF.test(p);
-  if (off) rest = rest.replace(/\b(?:remove|take|off|turn|hide|get|rid|of|no|more)\b/g, ' ');
+  if (off) rest = rest.replace(/\b(?:remove|take|off|out|away|turn|hide|get|rid|of|no|more)\b/g, ' ');
   if (rest.split(' ').some((w) => w && !AROUND.has(w))) return undefined;
   if (off) return { kind: 'avatar', off: true };
   // "Painting" alone is talk; a painting's own name isn't.

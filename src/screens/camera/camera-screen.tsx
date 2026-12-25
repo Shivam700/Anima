@@ -21,10 +21,10 @@ import { warmUp } from '@/voice/apple-model';
 import { INSTRUCTIONS } from '@/voice/understand';
 import type { Scene } from '@/scene/scene';
 import { findCommands } from '@/voice/voice-commands';
+import { ClearOfFace, Captions, type CaptionsRef } from './captions';
 import { Controls, ShinyGlass } from './controls';
 import { DrawerRow } from './drawer-row';
 import { markTold, wasTold } from './first-time';
-import { HeardWords, type HeardWordsRef } from './heard-words';
 import { MakingBar } from './making-bar';
 import { PromptText } from './prompt-text';
 import { useCameraLog } from './use-camera-log';
@@ -38,6 +38,7 @@ const CUE_SECONDS = 9;
 const EXAMPLE_SECONDS = 3;
 // Things to say, shown one after the other. Only those the app understands, and can do now, are shown.
 const EXAMPLES: string[] = [
+  'Put my painting behind me',
   'Give me a fireball',
   'Give me a fox avatar',
   'Turn me into a dragon',
@@ -55,6 +56,8 @@ function examplesFor(scene: Scene) {
 }
 
 const ON_DARK = '#FFFFFF';
+// To stand upright for the person, by which side of the screen is up.
+const TURNED = ['0deg', '-90deg', '180deg', '90deg'];
 const GLASS = isLiquidGlassAvailable();
 
 // "Put fire on my face": the painting's fire face, worn on ARKit's live face mesh, which moves with every
@@ -80,6 +83,8 @@ const SHUTTER = 77;
 
 type Pin = { id: string; uri: string; x: number; y: number };
 const PIN_SIZE = 84;
+// How long an answer stays up: long enough to read it twice.
+const answerMs = (text: string) => 3500 + text.length * 50;
 // Things often asked for, for speech recognition to expect.
 const OFTEN_MADE = [
   'Anima give me a coffee mug',
@@ -103,6 +108,11 @@ export default function CameraScreen() {
   const [pinning, setPinning] = useState(false);
   const [pins, setPins] = useState<Pin[]>([]);
   const [status, setStatus] = useState('');
+  useEffect(() => {
+    if (!status) return;
+    const timer = setTimeout(() => setStatus(''), answerMs(status));
+    return () => clearTimeout(timer);
+  }, [status]);
   // The microphone can't be used right now (a call, another app). It is tried again by itself, and
   // on a tap: `voicePaused` turns listening off for a moment.
   const [voiceDown, setVoiceDown] = useState(false);
@@ -112,7 +122,7 @@ export default function CameraScreen() {
     const timer = setTimeout(() => setVoicePaused(false), 150);
     return () => clearTimeout(timer);
   }, [voicePaused]);
-  const heard = useRef<HeardWordsRef>(null);
+  const heard = useRef<CaptionsRef>(null);
   // "Hey Anima" heard: the ring round the record button glows while the command is said, and a
   // moment after it is understood.
   const [glow] = useState(() => new Animated.Value(0));
@@ -167,6 +177,8 @@ export default function CameraScreen() {
       'turn me into a dragon',
       'give me my painting as a face mask',
       'next avatar',
+      'put my painting behind me',
+      'change the background',
       'full body avatar',
       'just the head',
       ...paintingNames.filter(Boolean).slice(-20),
@@ -191,7 +203,7 @@ export default function CameraScreen() {
     known: () => ({ names: thingNames, paintings: paintingNames, on: scene.onNow() }),
     obey: scene.obey,
     say: setStatus,
-    heard: (words, understood) => heard.current?.show(words, understood),
+    heard: (words, understood) => heard.current?.heard(words, understood),
     glow: glowFor,
     gotIt: () => showCue(false),
   });
@@ -200,6 +212,7 @@ export default function CameraScreen() {
     scene: picture,
     supported,
     stats,
+    turn,
     throwFireball,
     startRecording,
     stopRecording,
@@ -227,6 +240,7 @@ export default function CameraScreen() {
     drawn.handSize,
     voiceHints,
     drawn.look,
+    drawn.backdrop,
   );
 
   useEffect(() => {
@@ -235,6 +249,10 @@ export default function CameraScreen() {
     readyMaker();
   }, [isFocused]);
   useCameraLog(stats, on);
+  // The painting is drawn, or failed: a moment after it was asked for.
+  useEffect(() => {
+    if (stats?.backdrop) scene.backdropState(stats.backdrop);
+  }, [stats, scene]);
   const fxBall = stats?.fireball ?? '';
   // Lit: the hand is up, so the hint to raise it has done its job.
   useEffect(() => {
@@ -244,8 +262,11 @@ export default function CameraScreen() {
   }, [fxBall]);
   // Which one to bring into the picture, when nothing else is being said.
   const unseen = stats?.pins?.match(/(\w+):unseen/)?.[1];
-  const hint =
-    unseen && worn.some((w) => w.place === unseen) ? `Move back a little: I can’t see your ${placeLabel(unseen)}.` : '';
+  const hint = stats?.backdrop?.startsWith('failed')
+    ? 'Your painting couldn’t be put behind you.'
+    : unseen && worn.some((w) => w.place === unseen)
+      ? `Move back a little: I can’t see your ${placeLabel(unseen)}.`
+      : '';
 
   const { recording, elapsed, shoot, stop } = useRecording(
     { supported, startRecording, stopRecording },
@@ -418,7 +439,10 @@ export default function CameraScreen() {
         accessible
         accessibilityElementsHidden={!recording}
         accessibilityLabel={`Say: Anima! ${examples[example]}.`}
-        style={[styles.prompt, { top: window.height * (252 / 852), opacity: cue }]}
+        style={[
+          styles.prompt,
+          { top: window.height * (252 / 852), opacity: cue, transform: [{ rotate: TURNED[turn] }] },
+        ]}
       >
         <PromptText words={examples[example]} />
       </Animated.View>
@@ -437,16 +461,6 @@ export default function CameraScreen() {
         </Pressable>
       )}
 
-      {/* Props being made. Not recorded. */}
-      {(making.length > 0 || designing !== '') && (
-        <View pointerEvents="none" style={[styles.making, { top: insets.top + (voiceDown ? 100 : 48) }]}>
-          {designing !== '' && <MakingBar name={`${designing} avatar`} step="designing" />}
-          {making.map((m) => (
-            <MakingBar key={m.name} name={m.name} step={m.step} />
-          ))}
-        </View>
-      )}
-
       {/* First time: what to say. */}
       {showPrompt && (
         <Pressable
@@ -458,7 +472,7 @@ export default function CameraScreen() {
           }}
           accessibilityRole="button"
           accessibilityLabel={`Say: Anima! ${examples[example]}. Or tap to do it.`}
-          style={[styles.prompt, { top: window.height * (252 / 852) }]}
+          style={[styles.prompt, { top: window.height * (252 / 852), transform: [{ rotate: TURNED[turn] }] }]}
         >
           {/* Pink-to-white words, as on the board: the gradient shows through the text. */}
           <PromptText words={examples[example]} />
@@ -483,21 +497,14 @@ export default function CameraScreen() {
         </DropIn>
       )}
 
-      {/* The words being heard; bright with a tick once they are understood. Not in the video. */}
-      <Animated.View
-        pointerEvents="none"
-        style={[styles.statusRow, { top: controlsTop - 96, transform: [{ translateY: drawerY }] }]}
-      >
-        <HeardWords ref={heard} />
-      </Animated.View>
-
-      {status || hint ? (
-        <Animated.View style={[styles.statusRow, { top: controlsTop - 40, transform: [{ translateY: drawerY }] }]}>
-          <ThemedText type="caption" accessibilityLiveRegion="polite" style={styles.status}>
-            {status || hint}
-          </ThemedText>
-        </Animated.View>
-      ) : null}
+      {/* What is being made, the words being heard and what came of them. Not in the video. */}
+      <ClearOfFace turn={turn} top={insets.top + (voiceDown ? 100 : 48)} bottom={controlsTop + drawerBase - 14}>
+        {designing !== '' && <MakingBar name={`${designing} avatar`} step="designing" />}
+        {making.map((m) => (
+          <MakingBar key={m.name} name={m.name} step={m.step} />
+        ))}
+        <Captions ref={heard} answer={status || hint} />
+      </ClearOfFace>
 
       {/* The pin, shutter and flip buttons ride on top of the drawer: they go down with it. */}
       <Animated.View
@@ -540,7 +547,15 @@ export default function CameraScreen() {
         >
           <View style={styles.grabber} />
         </Pressable>
-        <DrawerRow scene={scene} on={on} characters={characters} />
+        {/* Pulled down, its tiles would show through the tab bar. */}
+        <Animated.View
+          pointerEvents={drawerOpen ? 'auto' : 'none'}
+          style={{
+            opacity: drawerY.interpolate({ inputRange: [0, recessed], outputRange: [1, 0], extrapolate: 'clamp' }),
+          }}
+        >
+          <DrawerRow scene={scene} on={on} characters={characters} />
+        </Animated.View>
       </Animated.View>
     </View>
   );
@@ -581,6 +596,9 @@ const styles = StyleSheet.create({
     fontSize: 18,
     lineHeight: 30,
     color: '#FFFFFF',
+    // Its last digit was cut off without room to spare.
+    minWidth: 80,
+    textAlign: 'center',
     fontVariant: ['tabular-nums'],
   },
   prompt: {
@@ -589,11 +607,6 @@ const styles = StyleSheet.create({
     width: 200,
     alignItems: 'center',
   },
-  making: {
-    position: 'absolute',
-    alignSelf: 'center',
-    gap: 8,
-  },
   voiceDown: {
     position: 'absolute',
     alignSelf: 'center',
@@ -601,11 +614,6 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 20,
     backgroundColor: 'rgba(0, 0, 0, 0.6)',
-  },
-  statusRow: {
-    position: 'absolute',
-    left: Spacing.four,
-    right: Spacing.four,
   },
   status: {
     textAlign: 'center',

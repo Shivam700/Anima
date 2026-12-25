@@ -69,6 +69,9 @@ and no camera there, so `tests/` says a phrase and checks what the camera would 
     A face painted in it is first turned to the front (`facingFront` in `ArtMask.swift`), so its mouth
     and nose sit on the person's. Plum and the paintings are one list: `src/features/avatar/avatar-words.ts` ("next
     avatar", "give me my painting as a face mask") and the camera's drawer.
+  - **A painting behind the person:** `Backdrop.swift` puts one of their paintings in place of the real background
+    ("put my painting behind me", `src/features/backdrop`): a card far behind everything 3D, with a hole where
+    Apple's person cut-out (`PersonCut.swift`) finds the person.
   - **Things on the body:** `BodyPins.swift` puts fire or any prop on any named part of the body, any
     number at once. The parts are one table there (`fits`) and one word list in `src/shared/places.ts`:
     never add a feature for a single part of the body.

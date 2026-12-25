@@ -156,6 +156,8 @@ export function worthAsking(text: string, { names, on }: Scene) {
 // What the phrase list found but may well have wrong, so the model is asked first. 'list': without its
 // answer, the list's stands. 'drop': nothing does. Everything else is done at once.
 export function unsure(commands: VoiceCommand[], said: string): 'list' | 'drop' | undefined {
+  // A painting behind them is only ever found in words that say nothing else.
+  if (commands.every((c) => c.kind === 'backdrop') && commands.length) return undefined;
   // Long, and not said to the app: "my mom has a red mug just like it".
   if (!isSpokenTo(said) && said.trim().split(/\s+/).length > 5) return 'drop';
   if (commands.length !== 1) return undefined;

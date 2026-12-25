@@ -149,7 +149,8 @@ final class HandHold: Watcher {
 
   // MARK: - The hands (found by Seeing.swift)
 
-  var needs: Set<Seeing.Need> { !inHand ? [] : held == nil ? [.hands] : [.hands, .person] }
+  // The person's outline trims the fingers in front of a prop. Over a paw there are none.
+  var needs: Set<Seeing.Need> { !inHand ? [] : held == nil || overBody != nil ? [.hands] : [.hands, .person] }
 
   func reader(of picture: Picture, _ camera: ARCamera) -> Seeing.Reader? {
     guard let arView else { return nil }
@@ -240,8 +241,9 @@ final class HandHold: Watcher {
     guard let arView else { return }
     var depth = seenDepth
     if let overBody, let ray = arView.ray(through: palm) { depth = overBody.front(of: ray.origin + simd_normalize(ray.direction) * depth, depth) }
-    held?.overPaw = overBody != nil
     if let held {
+      // With a paw over the hand: only the hand under the paw that holds it.
+      guard held.takes(arView.ray(through: palm).flatMap { overBody?.paw(at: $0.origin + $0.direction) }) else { return }
       if let at = held.update(seen, depth: depth, size: HeldProp.usual * handSize, sky: sky, face: face(), in: arView) {
         let side: Float = seen.looksRight ? 1 : -1
         heldSide = CACurrentMediaTime() - lastHandSeen > 0.5 ? side : heldSide + (side - heldSide) * 0.2
@@ -279,6 +281,12 @@ final class HandHold: Watcher {
     let now = CACurrentMediaTime()
     if wanted.headfire, now - lastFaceSeen > 1 { fire?.lost() }
     guard inHand else { return }
+    if let held, let arView, let at = held.follow(overBody, in: arView), held.root.isEnabled {
+      // It is where the paw is, whether Vision sees the hand or not.
+      ballPosition = at
+      lastPalm = arView.project(at)
+      lastHandSeen = now
+    }
     held?.tick(gone: now - lastHandSeen)
     // The fireball is kept a little longer where it was: finding the hand can fail for a moment.
     guard now - lastHandSeen > (fire == nil ? 0.35 : 1) else { return }

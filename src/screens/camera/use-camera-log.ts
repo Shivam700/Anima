@@ -28,11 +28,13 @@ export function useCameraLog(stats: FxStats | null, on: ReturnType<Scene['snapsh
     if (__DEV__ && fxPins) console.log(`[camera fx] pins ${fxPins}`);
   }, [fxPins]);
   // Development: how fast it runs with Plum or anything worn on, every time it is measured (2 s).
-  const dressed = [on.avatar, ...worn.map((w) => w.place)].filter(Boolean).join(' ');
+  const dressed = [on.avatar, on.held && 'prop', on.drawn.backdrop && 'backdrop', ...worn.map((w) => w.place)]
+    .filter(Boolean)
+    .join(' ');
   useEffect(() => {
     if (__DEV__ && dressed && stats)
       console.log(
-        `[camera speed] ${dressed}: fps=${Math.round(stats.fps)} longest=${Math.round(stats.longestMs ?? 0)}ms plum=${stats.plum ?? ''} body=${stats.plumBody ?? ''}`,
+        `[camera speed] ${dressed}: fps=${Math.round(stats.fps)} longest=${Math.round(stats.longestMs ?? 0)}ms phone=${stats.phone ?? ''} plum=${stats.plum ?? ''} body=${stats.plumBody ?? ''} backdrop=${stats.backdrop ?? ''}`,
       );
   }, [dressed, stats]);
   const fxHandLog = stats?.handLog ?? '';
