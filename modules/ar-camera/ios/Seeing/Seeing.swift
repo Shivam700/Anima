@@ -37,18 +37,18 @@ final class Seeing {
     let queue = DispatchQueue(label: "anima.seeing.lane", qos: .userInteractive)
     let bodyRequest = VNDetectHumanBodyPoseRequest()
     let personRequest = PersonMask.request()
-    var busy = false  // main thread
+    var running = Running()  // main thread
   }
   private var lanes: [Lane] = []
 
-  private let handQueue = DispatchQueue(label: "anima.seeing.hands", qos: .userInteractive)
-  private let handRequest: VNDetectHumanHandPoseRequest = {
-    let r = VNDetectHumanHandPoseRequest()
+  private final class HandFinder {
+    let queue = DispatchQueue(label: "anima.seeing.hands", qos: .userInteractive)
+    let request = VNDetectHumanHandPoseRequest()
     // Both hands: the raised one holds the fireball (not the one hanging by the side).
-    r.maximumHandCount = 2
-    return r
-  }()
-  private var lookingForHands = false
+    init() { request.maximumHandCount = 2 }
+  }
+  private var handFinder = HandFinder()
+  private var handsRunning = Running()
   private var frames = 0
 
   // Every camera frame, on the main thread. The same watcher always in the same place.
@@ -57,9 +57,9 @@ final class Seeing {
     guard frames % 2 == 0 else { return }
     while lanes.count < watchers.count { lanes.append(Lane()) }
     let asking = zip(lanes, watchers).compactMap { lane, watcher -> (lane: Lane, watcher: Watcher, needs: Set<Need>)? in
-      guard !lane.busy, let watcher else { return nil }
+      guard !lane.running.isBusy, let watcher else { return nil }
       let needs = watcher.needs
-      return needs.isEmpty || (needs.contains(.hands) && lookingForHands) ? nil : (lane: lane, watcher: watcher, needs: needs)
+      return needs.isEmpty || (needs.contains(.hands) && handsRunning.isBusy) ? nil : (lane: lane, watcher: watcher, needs: needs)
     }
     guard !asking.isEmpty else { return }
     let picture = Picture(frame, in: arView), started = CACurrentMediaTime()
@@ -68,9 +68,20 @@ final class Seeing {
     }
     let look = readers.contains { $0.needs.contains(.hands) } ? findHands(in: picture) : nil
 
-    for (lane, needs, read) in readers {
-      lane.busy = true
-      lane.queue.async {
+    for (given, needs, read) in readers {
+      var lane = given
+      let number: Int
+      switch lane.running.start() {
+      case .wait: continue
+      case .go(let n): number = n
+      case .afresh(let n):
+        number = n
+        let new = Lane()
+        new.running = lane.running
+        if let i = lanes.firstIndex(where: { $0 === given }) { lanes[i] = new }
+        lane = new
+      }
+      lane.queue.async { [lane] in
         var found = Found(started: started)
         var requests: [VNRequest] = []
         if needs.contains(.body) { requests.append(lane.bodyRequest) }
@@ -81,13 +92,12 @@ final class Seeing {
         if needs.contains(.body) { found.bodies = lane.bodyRequest.results ?? [] }
         if needs.contains(.person) { found.person = PersonMask(lane.personRequest)?.onScreen(picture) }
         if needs.contains(.hands), let look {
-          look.ready.wait()
-          found.hands = look.hands
+          // Not for good: a look for the hands can hang.
+          if look.ready.wait(timeout: .now() + 10) == .success { found.hands = look.hands }
         }
         let reading = read(found)
         DispatchQueue.main.async {
-          lane.busy = false
-          reading()
+          if lane.running.ended(number) { reading() }
         }
       }
     }
@@ -95,15 +105,22 @@ final class Seeing {
 
   private func findHands(in picture: Picture) -> HandLook {
     let look = HandLook()
-    lookingForHands = true
+    let number: Int
+    switch handsRunning.start() {
+    case .wait: return look
+    case .go(let n): number = n
+    case .afresh(let n):
+      number = n
+      handFinder = HandFinder()
+    }
     look.ready.enter()
-    handQueue.async { [weak self, handRequest] in
-      try? VNImageRequestHandler(cvPixelBuffer: picture.buffer, orientation: picture.turn).perform([handRequest])
-      look.hands = (handRequest.results ?? []).compactMap { hand in
+    handFinder.queue.async { [weak self, handFinder] in
+      try? VNImageRequestHandler(cvPixelBuffer: picture.buffer, orientation: picture.turn).perform([handFinder.request])
+      look.hands = (handFinder.request.results ?? []).compactMap { hand in
         (try? hand.recognizedPoints(.all)).map { Hand(joints: $0, chirality: hand.chirality) }
       }
       look.ready.leave()
-      DispatchQueue.main.async { self?.lookingForHands = false }
+      DispatchQueue.main.async { _ = self?.handsRunning.ended(number) }
     }
     return look
   }

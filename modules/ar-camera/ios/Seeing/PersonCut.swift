@@ -14,16 +14,17 @@ final class PersonCut {
   // Main thread only.
   private(set) var latest: Found?
   private(set) var looks = 0
-  private var totalMs = 0.0, busy = false
+  private var totalMs = 0.0, running = Running()
+  private(set) var foundAt: TimeInterval = 0
+  var givenUp: Int { running.givenUp }
   var averageMs: Int { looks > 0 ? Int(totalMs / Double(looks)) : 0 }
 
   private let device: MTLDevice
-  private let queue = DispatchQueue(label: "anima.person-cut", qos: .userInteractive)
-  private let request = PersonMask.request()
-  private var textures: [MTLTexture] = [], next = 0  // queue only
+  private var finder: CutFinder
 
   init(device: MTLDevice) {
     self.device = device
+    finder = CutFinder(device)
   }
 
   func resetCounts() {
@@ -38,23 +39,40 @@ final class PersonCut {
 
   // Skipped while the last look is running.
   func look(at picture: Picture) {
-    guard !busy else { return }
-    busy = true
-    queue.async { [weak self] in
-      guard let self else { return }
+    let number: Int
+    switch running.start() {
+    case .wait: return
+    case .go(let n): number = n
+    case .afresh(let n):
+      number = n
+      finder = CutFinder(device)
+    }
+    finder.queue.async { [weak self, finder] in
       let started = CACurrentMediaTime()
-      let texture = self.find(picture)
-      let took = (CACurrentMediaTime() - started) * 1000
+      let texture = finder.find(picture)
+      let now = CACurrentMediaTime(), took = (now - started) * 1000
       DispatchQueue.main.async {
-        self.busy = false
+        guard let self, self.running.ended(number) else { return }
         self.looks += 1
         self.totalMs += took
-        if let texture { self.latest = Found(texture: texture, picture: picture) }
+        guard let texture else { return }
+        self.latest = Found(texture: texture, picture: picture)
+        self.foundAt = now
       }
     }
   }
+}
 
-  private func find(_ picture: Picture) -> MTLTexture? {
+// The looking itself, all of it on its own queue.
+private final class CutFinder {
+  let queue = DispatchQueue(label: "anima.person-cut", qos: .userInteractive)
+  private let device: MTLDevice
+  private let request = PersonMask.request()
+  private var textures: [MTLTexture] = [], next = 0
+
+  init(_ device: MTLDevice) { self.device = device }
+
+  func find(_ picture: Picture) -> MTLTexture? {
     try? VNImageRequestHandler(cvPixelBuffer: picture.buffer, orientation: picture.turn).perform([request])
     guard let mask = request.results?.first?.pixelBuffer else { return nil }
     CVPixelBufferLockBaseAddress(mask, .readOnly)

@@ -58,6 +58,8 @@ final class Backdrop {
   private var closed: Float = 0, filled: Float = -1
   // The painting is all there is behind the character: nothing of the person is left to paint out.
   var hidesPerson: Bool { wornOver && card.isEnabled && filled == 1 }
+  // Since when the person can be seen through it again, and has to be found.
+  private var openSince: TimeInterval = 0
   private var covered = false  // the hole has been worked out at least once since it came on
   private var frames = 0, working = 0, covers = 0, coverMs = 0.0
   private var problem = ""
@@ -100,7 +102,7 @@ final class Backdrop {
   var state: String {
     if !problem.isEmpty { return "failed: \(problem)" }
     if wanted.isEmpty { return "" }
-    return "\(card.isEnabled ? "on" : "loading")\(hidesPerson ? " whole" : "") cut-out \(cut.looks) looks \(cut.averageMs) ms, \(covers) holes \(String(format: "%.1f", covers > 0 ? coverMs / Double(covers) : 0)) ms"
+    return "\(card.isEnabled ? "on" : "loading")\(hidesPerson ? " whole" : "") cut-out \(cut.looks) looks \(cut.averageMs) ms\(cut.givenUp > 0 ? " (\(cut.givenUp) given up)" : ""), \(covers) holes \(String(format: "%.1f", covers > 0 ? coverMs / Double(covers) : 0)) ms"
   }
   func resetCounts() {
     cut.resetCounts()
@@ -115,8 +117,12 @@ final class Backdrop {
     let on = !wanted.isEmpty && painted != nil
     // Open again only once it is known where the person is now.
     let step = strength == 0 ? 1 : Float(seconds) * 5
+    let now = CACurrentMediaTime()
+    if wornOver || wanted.isEmpty { openSince = now }
+    // Nobody is hidden by a painting that has lost track of them: it goes until they are found again.
+    let lost = now - max(openSince, cut.foundAt) > 1.2
     if wornOver { closed = min(1, closed + step) } else if cut.latest != nil || strength == 0 { closed = max(0, closed - step) }
-    strength = on && covered ? min(1, strength + Float(seconds) * 5) : max(0, strength - Float(seconds) * 6)
+    strength = on && covered && !lost ? min(1, strength + Float(seconds) * 5) : max(0, strength - Float(seconds) * 6)
     if wanted.isEmpty, strength == 0 {
       covered = false
       filled = -1
