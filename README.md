@@ -93,6 +93,7 @@ Turning a prop into 3D does not use `EXPO_PUBLIC_API_URL` yet (`src/screens/coll
 
 ```bash
 npx expo lint
+npm run lint:swift
 npm test
 npx tsc --noEmit
 ```
