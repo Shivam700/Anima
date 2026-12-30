@@ -158,7 +158,7 @@ about effects become one: `scene`, a list with one entry per feature.
 | **Format and lint** (Prettier, ESLint) | Messy code, features importing each other | Every pull request |
 | **Swift lint** (SwiftLint, `.swiftlint.yml`) | New Swift that can crash or leak. Not looks, speed or tracking | Every pull request |
 | **Rules tests** (`npm test`) | Wrong words, wrong side, paying too early | Every pull request. Exists: 143 tests |
-| **iPhone compile** on GitHub's Macs | Swift that doesn't build | Not yet: tried on 2026-12-23, and GitHub had no free Mac in 15 minutes, twice. Until then, on the owner's Mac before merging |
+| **iPhone compile** on GitHub's Macs (`iphone.yml`) | Swift that doesn't build | Every pull request that changes the Swift, when GitHub has a Mac free. When it was cancelled with no step run, on the owner's Mac before merging |
 | **Recorded clips** through the real Swift, on a Mac | Looks, grip, flicker, speed | Before every version for the phone. Exists |
 | **The owner's recording** | Whether it is done | Last, one feature at a time |
 
