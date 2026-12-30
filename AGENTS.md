@@ -16,6 +16,7 @@ This is an Expo/React Native mobile application. Prioritize mobile-first pattern
   one merged before starting the next: no stacks of unmerged pull requests.
 - A bug starts with a test: put what was really said or done in `tests/`, see it fail, then fix it.
 - `npm run format`, then `npm test`, `npx tsc --noEmit` and `npx expo lint` pass before a change is done. Never weaken a test to pass.
+- Changed Swift also passes `npm run lint:swift`. Fix what it finds; never add to `.swiftlint-baseline.json` to pass.
 - Say plainly what was not tested. Swift can't be compiled or run without a Mac, and tests on a computer say
   nothing about how it looks or how fast it is on the phone.
 - When something breaks, add its rule below, in one line, in the same pull request as the fix.
@@ -61,6 +62,7 @@ Use `bunx` instead of `npx` if the project uses bun (`bun.lock` present).
 npx expo install <package>  # ALWAYS use instead of npm/yarn/pnpm/bun add — resolves SDK-compatible versions
 npx expo start              # start the dev server
 npx expo lint               # lint
+npm run lint:swift          # lint the Swift (SwiftLint; no Xcode needed)
 npx tsc --noEmit            # typecheck
 npm test                    # tests
 npm run format              # format TypeScript (Prettier); the checks refuse unformatted code

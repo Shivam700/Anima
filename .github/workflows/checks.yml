@@ -37,6 +37,9 @@ jobs:
       - name: Lint
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run lint
+      - name: Lint Swift
+        if: ${{ !cancelled() }}
+        run: npm run lint:swift
       - name: Format
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run format:check

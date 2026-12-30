@@ -1,0 +1,38 @@
+# The linter for the Swift: `npm run lint:swift`. Only what can crash, leak or do something other than it says.
+# Layout, names and lengths are left out on purpose: they would be hundreds of findings about nothing that breaks.
+# The "!" that were there before the linter are listed in .swiftlint-baseline.json, so only new ones are refused.
+included:
+  - modules/ar-camera/ios
+  - scripts/voice-test
+
+strict: true
+
+only_rules:
+  # Closes the app when it is wrong
+  - force_cast
+  - force_try
+  - force_unwrapping
+  - implicitly_unwrapped_optional
+  - unowned_variable_capture
+  - duplicated_key_in_dictionary_literal
+  # Keeps things in memory, or listening, for ever
+  - class_delegate_protocol
+  - discarded_notification_center_observer
+  - notification_center_detachment
+  - weak_delegate
+  # Hides an error, or does something other than it says
+  - duplicate_conditions
+  - duplicate_enum_cases
+  - identical_operands
+  - non_optional_string_data_conversion
+  - nsobject_prefer_isequal
+  - overridden_super_call
+  - prohibited_super_call
+  - self_in_property_initialization
+  - unhandled_throwing_task
+  - unused_closure_parameter
+  - unused_setter_value
+  # Keeps the exceptions honest: a `swiftlint:disable` that is spelled wrong, not needed, or never ended
+  - blanket_disable_command
+  - invalid_swiftlint_command
+  - superfluous_disable_command
