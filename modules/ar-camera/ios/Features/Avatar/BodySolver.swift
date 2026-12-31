@@ -22,7 +22,7 @@ struct BodyLook {
 
 // MediaPipe's numbers for the points used.
 enum Mark {
-  static let nose = 0, leftEar = 7, rightEar = 8
+  static let nose = 0, leftEye = 2, rightEye = 5, leftEar = 7, rightEar = 8
   static let leftShoulder = 11, rightShoulder = 12, leftHip = 23, rightHip = 24
   struct Arm { let shoulder: Int, elbow: Int, wrist: Int, little: Int, index: Int, thumb: Int }
   struct Leg { let hip: Int, knee: Int, ankle: Int, toe: Int }

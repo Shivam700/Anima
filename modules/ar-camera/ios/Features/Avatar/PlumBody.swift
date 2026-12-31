@@ -41,6 +41,7 @@ final class PlumBody {
   private var goal: [SIMD3<Float>] = [], pace: [SIMD3<Float>] = [], at: [SIMD3<Float>] = []
   private var goalTime: TimeInterval = 0, foundAt: TimeInterval = 0
   private var goalHead: SIMD3<Float>?
+  private var headSeen = false
   private var size: Float = 1, paws: [Float] = [1, 1], tail: Float = 0
   private var plain: [any RealityKit.Material] = []  // as Plum wears them
 
@@ -147,16 +148,21 @@ final class PlumBody {
   }
 
   func update(frame: ARFrame) {
-    guard shown, model != nil, let arView else { return }
+    guard shown, let arView else { return }
     let turn = upright(frame.camera)
     let orientation = arView.window?.windowScene?.interfaceOrientation ?? .portrait
     let display = frame.displayTransform(for: orientation, viewportSize: arView.bounds.size)
-    if isOn { eraser?.update(frame: frame, turn: turn, display: display) }
-    guard !busy else { return }
+    // From the moment it is asked for: the first looks are slow, and the person shows until there is one.
+    if let eraser {
+      let bounds = arView.bounds.size, person = plum.middle.flatMap { arView.project($0) }.map { CGPoint(x: $0.x / bounds.width, y: $0.y / bounds.height) }
+      eraser.update(frame: frame, turn: turn, display: display, view: bounds, person: person)
+    }
+    guard model != nil, !busy else { return }
     let mirrored = display.a * display.d - display.b * display.c < 0
     guard let sight = sight(turn: turn, display: display, mirrored: mirrored, in: arView) else { return }
     busy = true
-    let head = plum.middle, buffer = frame.capturedImage, time = frame.timestamp, round = self.round
+    // While the head itself follows the body it says nothing about where the body is.
+    let head = plum.isBlind ? nil : plum.middle, buffer = frame.capturedImage, time = frame.timestamp, round = self.round
     let far = head.map { simd_dot($0 - sight.eye, -sight.back) }
     let face = head.flatMap { head -> SIMD2<Float>? in
       guard let far, far > 0.1 else { return nil }
@@ -185,6 +191,7 @@ final class PlumBody {
         self.looks += 1
         self.tracker = name
         guard self.round == round, self.shown, let points, points.allSatisfy({ $0.x.isFinite && $0.y.isFinite && $0.z.isFinite }) else { return }
+        self.headSeen = (seen?.visible[Mark.nose] ?? 0) > 0.6
         self.aim(at: points.map(sight.world), time, head, size, paws, tail)
       }
     }
@@ -245,9 +252,18 @@ final class PlumBody {
     }
   }
 
+  // The head where the ears are, turned the way the eyes are from them.
+  private func leadHead() {
+    let ears = (goal[Mark.leftEar] + goal[Mark.rightEar]) / 2, eyes = (goal[Mark.leftEye] + goal[Mark.rightEye]) / 2
+    let x = BodySolver.unit(goal[Mark.leftEar] - goal[Mark.rightEar], [1, 0, 0])
+    let y = BodySolver.unit(simd_cross(eyes - ears, x), [0, 1, 0])
+    plum.follow(turn: simd_quatf(simd_float3x3(columns: (x, y, simd_cross(x, y)))), place: ears)
+  }
+
   // Every rendered frame, after the head.
   func tick(_ seconds: TimeInterval) {
     let now = CACurrentMediaTime()
+    if shown, model != nil, bones != nil, !goal.isEmpty, plum.isBlind, now - foundAt < 0.3, plum.isOn || headSeen { leadHead() }
     let on = shown && model != nil && plum.isOn && !goal.isEmpty && now - foundAt < 0.6
     eraser?.fade(on: on, seconds)
     guard on, let model, bones != nil else {
@@ -257,7 +273,7 @@ final class PlumBody {
     let dt = Float(max(0.001, min(0.05, seconds)))
     let late = Float(min(0.09, max(0, now - goalTime)))
     var shift = SIMD3<Float>.zero
-    if let goalHead, let head = plum.middle {
+    if let goalHead, !plum.isBlind, let head = plum.middle {
       shift = head - goalHead
       let long = simd_length(shift)
       if long > 0.25 { shift *= 0.25 / long }
