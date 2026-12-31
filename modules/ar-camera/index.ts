@@ -32,6 +32,8 @@ export type ArCameraViewProps = ViewProps & {
   fireColors?: string;
   // Things worn on parts of the body: a JSON list of BodyPin.
   pins?: string;
+  // The painting behind the person (file:// URI), in place of the real background; empty = none.
+  backdrop?: string;
   // How big what is in the hand is, 1 = as usual.
   handSize?: number;
   // Which character the 'plum' effect is: JSON of a Look (src/features/avatar/characters.ts); empty = Plum.
@@ -40,6 +42,8 @@ export type ArCameraViewProps = ViewProps & {
   camera?: 'front' | 'back';
   // Every 2 s while effects are on.
   onFxStats?: (event: { nativeEvent: FxStats }) => void;
+  // The phone is held another way now.
+  onTurn?: (event: { nativeEvent: { turn: Turn } }) => void;
   // Voice commands: listen on the microphone (on-device speech recognition).
   listening?: boolean;
   // Words to expect: the parts of the body, the names of the props.
@@ -56,6 +60,8 @@ export type FxEffect = 'plum' | 'plumbody' | 'mask' | 'fireball' | 'headfire' | 
 // `thing`: 'fire', or a picture's file:// URI. `colors`: the fire's, like `fireColors`. `size`: 1 = the
 // usual size for that part of the body.
 export type BodyPin = { id: string; place: string; thing: string; colors: string; size: number; hold?: string };
+// Which side of the screen is up in the real world: 0 its top, 1 its left, 2 its bottom, 3 its right.
+export type Turn = 0 | 1 | 2 | 3;
 export type FxStats = {
   fps: number;
   // The longest wait between two frames, milliseconds.
@@ -80,10 +86,14 @@ export type FxStats = {
   recorder?: string;
   // The camera the AR session is running: 'front', 'back' or 'world'.
   camera?: string;
+  // How warm the phone is (cool, warm, hot, too hot), the memory the app has taken, and how long Vision's first looks took.
+  phone?: string;
   // Plum's head: 'loading', 'ready …' or 'failed: …'.
   plum?: string;
   // Plum's body: its model, whether it is on, looks since the last stats, which tracker and how long each takes.
   plumBody?: string;
+  // The painting behind the person: '' (none), 'loading …', 'on …' or 'failed: …', with how often the person is cut out.
+  backdrop?: string;
 };
 
 // iOS only. Import this file from `.ios.tsx` code so other platforms never load it.

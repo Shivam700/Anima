@@ -11,6 +11,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   let onPlaced = EventDispatcher()
   let onTrackingChange = EventDispatcher()
   let onFxStats = EventDispatcher()
+  let onTurn = EventDispatcher()
   let onSpeech = EventDispatcher()
   let onSpeechState = EventDispatcher()
 
@@ -139,10 +140,17 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   var look = "" {
     didSet { if look != oldValue, running { plum?.wear(look); plumBody?.wear(look) } }
   }
+  // The painting behind the person: a picture's address, empty for none.
+  var backdrop = "" {
+    didSet { if backdrop != oldValue, running { updateBackdrop() } }
+  }
+  private var behind: Backdrop?
   // Which AR configuration is running, so a change of effects that needs another one restarts it.
   private var configKind = ""
   private func configName(_ config: ARConfiguration) -> String { String(describing: type(of: config)) }
   private var statsTimer: Timer?
+  // Which side of the screen is up, last told and last seen, and for how many looks.
+  private var turnTold = 0, turnSeen = 0, turnLooks = 0, turnFrames = 0
   private var longestFrame = 0.0  // seconds, since the last stats: a stutter the average hides
 
   private let arView = ARView(frame: .zero, cameraMode: .ar, automaticallyConfigureSession: false)
@@ -190,13 +198,17 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     updates = arView.scene.subscribe(to: SceneEvents.Update.self) { [weak self] event in
       self?.longestFrame = max(self?.longestFrame ?? 0, event.deltaTime)
       self?.fly(by: Float(event.deltaTime))
+      // The body first: what its paws hold goes where they are now.
+      self?.plum?.tick()
+      self?.plumBody?.tick(event.deltaTime)
       self?.hand?.tick()
       self?.worn?.tick()
       self?.outgoing?.tick()
       self?.fire?.tick(event.deltaTime)
       self?.body?.tick(event.deltaTime)
-      self?.plum?.tick()
-      self?.plumBody?.tick(event.deltaTime)
+      self?.behind?.wornOver = self?.plumBody?.covers ?? false
+      self?.behind?.tick(event.deltaTime)
+      self?.plumBody?.personHidden = self?.behind?.hidesPerson ?? false
     }
 
     // Every frame: show it as usual, and hand it to the recorder while one is running.
@@ -288,7 +300,8 @@ class ArCameraView: ExpoView, ARSessionDelegate {
   }
 
   // Plum's fur is many see-through layers over most of the picture. At 2 pixels a point rather than 3
-  // it costs less than half, and recordings, 720 wide, are no softer.
+  // it costs less than half, and recordings, 720 wide, are no softer. So for as long as the effects camera runs:
+  // changed as an avatar came on or went off, the picture was the wrong size on the screen for a moment.
   private func drawLighter(_ on: Bool) {
     let sharp = window?.screen.scale ?? UIScreen.main.scale
     let scale = on ? min(2, sharp) : sharp
@@ -305,7 +318,6 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     plum?.wear(look)
     let on = effects.contains("plum")
     plum?.show(on)
-    drawLighter(on)
     let whole = on && effects.contains("plumbody")
     // Made the first time it is asked for: its trackers take memory.
     if whole, plumBody == nil, let plum {
@@ -322,7 +334,6 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     plumBody = nil
     plum?.remove()
     plum = nil
-    drawLighter(false)
   }
 
   // Not made until something is worn. The world AR camera has none.
@@ -333,6 +344,13 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       body = BodyPins(arView: arView, rear: rear)
     }
     body?.set(pins)
+  }
+
+  // Not made until a painting is asked for. The world AR camera has none.
+  private func updateBackdrop() {
+    guard activeCamera != "world" else { return }
+    if behind == nil, !backdrop.isEmpty { behind = Backdrop(arView: arView) }
+    behind?.show(backdrop)
   }
 
   // The one in the hand, else the fire put on last.
@@ -400,6 +418,7 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       guard rear || ARFaceTrackingConfiguration.isSupported else { return }
       clear()
       let config = effectsConfig()
+      drawLighter(true)
       updateFire()
       updatePlum()
       updateHand()
@@ -408,11 +427,14 @@ class ArCameraView: ExpoView, ARSessionDelegate {
       configKind = configName(config)
       arView.session.run(config, options: [.resetTracking, .removeExistingAnchors])
       running = true
+      FirstLook.start()
       updatePins()
+      updateBackdrop()
       startStats()
       return
     }
     guard ARWorldTrackingConfiguration.isSupported else { return }
+    drawLighter(false)
     let config = ARWorldTrackingConfiguration()
     config.worldAlignment = .gravity
     config.environmentTexturing = .automatic
@@ -435,6 +457,8 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     fire = nil
     body?.remove()
     body = nil
+    behind?.remove()
+    behind = nil
     removePlum()
     configKind = ""
     statsTimer?.invalidate()
@@ -467,15 +491,36 @@ class ArCameraView: ExpoView, ARSessionDelegate {
         "seconds": now - started,
         "camera": self.activeCamera,
         "recorder": self.recorderProblem,
+        "phone": "\(Self.phoneState), first looks: \(FirstLook.state)",
         "plum": self.plum?.status ?? "",
         "plumBody": self.plumBody?.state ?? "",
+        "backdrop": self.behind?.state ?? (self.backdrop.isEmpty ? "" : "failed: needs iOS 18"),
       ])
       hand.resetCounts()
       worn.resetCounts()
       self.longestFrame = 0
       self.body?.clearHandLog()
       self.plumBody?.resetCounts()
+      self.behind?.resetCounts()
     }
+  }
+
+  // How warm the phone is, and how much memory the app has taken.
+  private static var phoneState: String {
+    let heat: String
+    switch ProcessInfo.processInfo.thermalState {
+    case .nominal: heat = "cool"
+    case .fair: heat = "warm"
+    case .serious: heat = "hot"
+    case .critical: heat = "too hot"
+    @unknown default: heat = "?"
+    }
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+    let got = withUnsafeMutablePointer(to: &info) {
+      $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+    }
+    return got == KERN_SUCCESS ? "\(heat), \(info.phys_footprint / 1_048_576) MB" : heat
   }
 
   func clear() {
@@ -595,10 +640,28 @@ class ArCameraView: ExpoView, ARSessionDelegate {
     let overBody = plumBody?.isOn == true ? plumBody : nil
     hand?.overBody = overBody
     body?.overBody = overBody
+    body?.bodyWorn = !rear && effects.contains("plumbody")
     worn?.update(frame: frame)
     outgoing?.update(frame: frame)
     seeing.update(frame, in: arView, for: [hand, body])
     plumBody?.update(frame: frame)
+    behind?.update(frame: frame)
+    tellTurn()
+  }
+
+  // Tells the app when the phone is held another way, so that what is written on the screen can turn with it.
+  // Six times a second is enough, and it has to last, so that nothing flips with the phone held slanted.
+  private func tellTurn() {
+    turnFrames += 1
+    guard turnFrames % 10 == 0 else { return }
+    let sky = Picture.sky(in: arView)
+    guard max(abs(sky.x), abs(sky.y)) > 0.8 else { return }
+    let now = abs(sky.x) > abs(sky.y) ? (sky.x < 0 ? 1 : 3) : (sky.y < 0 ? 0 : 2)
+    turnLooks = now == turnSeen ? turnLooks + 1 : 0
+    turnSeen = now
+    guard now != turnTold, turnLooks >= 2 else { return }
+    turnTold = now
+    onTurn(["turn": now])
   }
 
   func session(_ session: ARSession, didAdd anchors: [ARAnchor]) {

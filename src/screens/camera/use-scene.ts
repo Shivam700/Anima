@@ -7,13 +7,17 @@ import { makeSpoken, meantBy } from '@/features/props/make-spoken';
 import { isOn } from '@/features/registry';
 import { createScene, type SceneParts } from '@/scene/scene';
 import { nameProp } from '@/screens/collection/describe-sheet';
+import { usePickPaintings } from '@/shared/paintings/pick-paintings';
 import { namesOf, saveArt } from '@/shared/storage/saved-art';
 import type { Things } from '@/shared/things';
 import { useStudio } from '@/shared/storage/studio';
 
 type Bound = Pick<SceneParts, 'throwFire' | 'record' | 'stop' | 'isRecording'>;
 type Has = { things: Things; characters: Character[]; fireFace: string };
-type Does = Pick<SceneParts, 'say' | 'knowsHow' | 'keep' | 'keepCharacter' | 'nameProp' | 'namePainting' | 'allNames'>;
+type Does = Pick<
+  SceneParts,
+  'say' | 'knowsHow' | 'keep' | 'keepCharacter' | 'nameProp' | 'namePainting' | 'allNames' | 'pickPainting'
+>;
 
 // The scene lives as long as the screen does; what the person has and what the screen can do change under it.
 function createPhone(has: Has) {
@@ -36,6 +40,7 @@ function createPhone(has: Has) {
     nameProp: async (uri, name) => does?.nameProp(uri, name),
     namePainting: (at, name) => does?.namePainting(at, name),
     allNames: async () => does?.allNames() ?? [],
+    pickPainting: async () => does?.pickPainting() ?? null,
     throwFire: async () => bound?.throwFire(),
     record: () => bound?.record(),
     stop: () => bound?.stop(),
@@ -60,6 +65,7 @@ function createPhone(has: Has) {
 // `bind`: how the camera throws the fire and records, once there is one.
 export function useScene(isFocused: boolean, fireFace: string, say: (text: string) => void, knowsHow: () => void) {
   const { props, addProp, artworks, setArtworks } = useStudio();
+  const pickPaintings = usePickPaintings();
   const { characters, keep } = useCharacters();
 
   // The props' names ("red mug"), for voice: "Hey Anima, place the red mug in my hand".
@@ -121,6 +127,11 @@ export function useScene(isFocused: boolean, fireFace: string, say: (text: strin
         setNameOf((current) => ({ ...current, [uri]: name }));
       },
       namePainting: (at, name) => setArtworks((current) => current.map((a, i) => (i === at ? { ...a, name } : a))),
+      async pickPainting() {
+        const { added, failed } = await pickPaintings(false);
+        if (failed) throw new Error('That picture could not be read.');
+        return added[0]?.uri ?? null;
+      },
       allNames: () => Promise.all(props.map((uri, i) => names[i] || nameOnce(uri))),
     }),
   );

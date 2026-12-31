@@ -35,6 +35,11 @@ export function createWearables(host: Host, { takeOver }: { takeOver: () => void
       wear({ uri: wholePicture(uri), source: uri, painting: true });
       host.say(`${label(uri)} on your face.`);
     },
+    // One just picked, which may not be on the list yet.
+    wearPicked(uri: string) {
+      wear({ uri: wholePicture(uri), source: uri, painting: true });
+      host.say('Your painting is on your face.');
+    },
     async wearProp(source: string) {
       host.log(`[voice] wearing ${label(source)}`);
       wear({ uri: await host.saved(source), source });

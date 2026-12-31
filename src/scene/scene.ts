@@ -3,6 +3,7 @@
 // Expo and no camera in here, so that tests/ can say a phrase and see what the camera would draw.
 import type { Found } from '@/features/avatar/characters';
 import { createAvatar, type AvatarParts } from '@/features/avatar/rules';
+import { createBackdrop } from '@/features/backdrop/rules';
 import { isModel, modelFor } from '@/features/props/prop-size';
 import { createProps, type PropsParts } from '@/features/props/rules';
 import { FEATURES, type Feature } from '@/features/registry';
@@ -15,6 +16,7 @@ import { findCommands, type VoiceCommand } from '@/voice/voice-commands';
 type On = Extract<VoiceCommand, { kind: 'on' }>;
 type Off = Extract<VoiceCommand, { kind: 'off' }>;
 type Avatar = Extract<VoiceCommand, { kind: 'avatar' }>;
+type Behind = Extract<VoiceCommand, { kind: 'backdrop' }>;
 
 export type SceneParts = Pick<Host, 'things' | 'say' | 'saved' | 'log'> &
   Pick<PropsParts, 'draw' | 'meantBy' | 'keep'> &
@@ -31,6 +33,8 @@ export type SceneParts = Pick<Host, 'things' | 'say' | 'saved' | 'log'> &
     fireFace: () => string;
     // The fireball flies off.
     throwFire: () => Promise<void>;
+    // Lets the person add a painting from their photos: its address, or null.
+    pickPainting: () => Promise<string | null>;
     record: () => void;
     stop: () => void;
     isRecording: () => boolean;
@@ -66,6 +70,7 @@ export function createScene(parts: SceneParts) {
 
   const wearables = createWearables(host, { takeOver: () => avatar.takeOff() });
   const avatar = createAvatar(host, { ...parts, keep: parts.keepCharacter, takeOver: () => wearables.bare() });
+  const backdrop = createBackdrop(host);
   const props = createProps(host, {
     ...parts,
     mask: { wear: wearables.wearMade, takeOff: wearables.bare },
@@ -117,6 +122,8 @@ export function createScene(parts: SceneParts) {
       case 'color':
       case 'throw':
         return 'props';
+      case 'backdrop':
+        return command.off ? undefined : 'backdrop';
       case 'avatar':
         // The next one is whichever is on offer.
         if (command.off || command.step || (command.body === false && !command.plum)) return undefined;
@@ -172,6 +179,43 @@ export function createScene(parts: SceneParts) {
     say('Avatar off.');
   }
 
+  function backdropOff() {
+    if (!backdrop.isOn()) return;
+    backdrop.takeOff();
+    say('Your real background is back.');
+  }
+  // The painting at that place behind the person.
+  function showBehind(at: number) {
+    if (!allowed('backdrop')) return;
+    if (!things().paintings[at]) return void chooseBehind();
+    backdrop.show(at);
+  }
+  // The same for one to wear on the face.
+  async function choosePainting() {
+    if (!allowed('wearables')) return;
+    if (parts.isRecording()) return say('Stop recording first, then pick your painting.');
+    say('Pick the painting to wear.');
+    const uri = await parts.pickPainting().catch(() => null);
+    if (!uri) return say('No painting picked.');
+    avatar.forget();
+    wearables.wearPicked(uri);
+  }
+  // One picked from their photos, there and then. Not while filming: the photos would cover the camera.
+  async function chooseBehind() {
+    if (!allowed('backdrop')) return;
+    if (parts.isRecording()) return say('Stop recording first, then pick your painting.');
+    await backdrop.choose(parts.pickPainting);
+  }
+  function changeBackdrop(command: Behind) {
+    if (command.off) return backdropOff();
+    if (command.unknown) return say('Only your own paintings can go behind you. Say “put my painting behind me”.');
+    if (!command.step) return showBehind(command.painting ?? -1);
+    const count = things().paintings.length,
+      at = backdrop.paintingOn();
+    // With none on, the next is the first and the one before is the last.
+    return showBehind(at < 0 ? (command.step > 0 ? 0 : count - 1) : (at + command.step + count) % count);
+  }
+
   // One voice command. Everything comes off the same way: "remove / take off / get rid of …". `said`: the words.
   async function obey(command: VoiceCommand, said: string): Promise<void> {
     if (!allowed(needs(command, said))) return;
@@ -207,7 +251,11 @@ export function createScene(parts: SceneParts) {
       case 'avatar':
         parts.knowsHow();
         return changeAvatar(command);
+      case 'backdrop':
+        parts.knowsHow();
+        return changeBackdrop(command);
       case 'clear':
+        backdrop.takeOff();
         avatar.forget();
         avatar.takeOff();
         wearables.bare();
@@ -241,7 +289,11 @@ export function createScene(parts: SceneParts) {
   }
 
   async function changeAvatar(command: Avatar) {
-    if (command.off) return avatarOff();
+    if (command.off) {
+      // "Take off my painting", which is behind the person and not on the face.
+      const onlyBehind = !avatar.isOn() && !wearables.picture() && !avatar.designing() && backdrop.isOn();
+      return onlyBehind ? backdropOff() : avatarOff();
+    }
     if (command.body !== undefined) {
       avatar.withBody(command.body);
       if (command.character) return avatar.describe(command.character);
@@ -250,7 +302,7 @@ export function createScene(parts: SceneParts) {
       return say(command.body ? 'With the whole body.' : 'Just the head.');
     }
     if (command.character) return avatar.describe(command.character);
-    if (command.painting === -1) return say(NO_PAINTING);
+    if (command.painting === -1) return choosePainting();
     if (command.step) {
       const count = 1 + things().paintings.length + parts.characters().length,
         at = avatarOn();
@@ -362,12 +414,20 @@ export function createScene(parts: SceneParts) {
       // For the drawer: whether the avatar at that place, and the props, are on offer.
       wearable: (at: number) => parts.isOn(avatarNeeds(at)),
       props: parts.isOn('props'),
+      backdrops: parts.isOn('backdrop'),
+      behind: backdrop.paintingOn(),
       held: props.held(),
       fireball: props.fireball(),
       worn: props.worn(),
       face: wearables.on(),
       // For the camera, which only draws.
-      drawn: { ...hand, look: head.look, art: face.art, effects: [...face.effects, ...head.effects, ...effects] },
+      drawn: {
+        ...hand,
+        ...backdrop.draw(),
+        look: head.look,
+        art: face.art,
+        effects: [...face.effects, ...head.effects, ...effects],
+      },
     };
   }
 
@@ -381,6 +441,10 @@ export function createScene(parts: SceneParts) {
     turnTo,
     wearAvatar,
     avatarOff,
+    showBehind,
+    chooseBehind,
+    backdropOff,
+    backdropState: backdrop.state,
     hold: async (uri: string | null) => {
       if (!uri || allowed('props')) await props.hold(uri);
     },

@@ -33,6 +33,7 @@ export function fakePhone(has: Partial<Things> = {}, parts: Partial<SceneParts> 
       namePainting: () => {},
       allNames: async () => things.names,
       throwFire: async () => void phone.did.push('threw'),
+      pickPainting: async () => null,
       record: () => phone.did.push('record'),
       stop: () => phone.did.push('stop'),
       isRecording: () => false,
@@ -57,6 +58,7 @@ export function fakePhone(has: Partial<Things> = {}, parts: Partial<SceneParts> 
           (pin) => `${pin.thing} on ${pin.place}`,
         ),
         camera,
+        behind: drawn.backdrop,
       };
     },
   };

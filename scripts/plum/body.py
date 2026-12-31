@@ -106,10 +106,12 @@ def sculpt():
         way = J['palm' + s] - J['wrist' + s]
         way /= np.linalg.norm(way)
         wrist, front = J['wrist' + s], np.array([0, 0, 1.0])
-        lump(wrist + way * 0.075, (0.056, 0.056, 0.048))
-        for a in (-0.034, 0, 0.034):
-            limb(wrist + way * 0.10 + front * a, wrist + way * 0.165 + front * a * 1.35, 0.024, 0.021, 3)
-        limb(wrist + way * 0.05 + front * 0.04, wrist + way * 0.10 + front * 0.085, 0.024, 0.021, 3)
+        # A round paw: what is seen of it on the phone is mostly its tip and its edge. Three soft toes, the middle
+        # one longest, and a thumb.
+        lump(wrist + way * 0.080, (0.060, 0.060, 0.060))
+        for a, long in ((-0.038, 0.142), (0, 0.150), (0.038, 0.142)):
+            limb(wrist + way * 0.09 + front * a * 0.8, wrist + way * long + front * a, 0.042, 0.038, 4)
+        limb(wrist + way * 0.05 + front * 0.035, wrist + way * 0.095 + front * 0.078, 0.032, 0.029, 3)
         limb(J['hip' + s] + [0.01 * x, -0.02, 0], J['knee' + s], 0.112, 0.082, 12)
         limb(J['knee' + s], J['ankle' + s], 0.082, 0.062, 12)
         lump(J['ankle' + s] + [0, -0.03, 0.02], (0.062, 0.055, 0.08))

@@ -30,7 +30,7 @@ import { Colors, DisplayFont, Gutter, MaxContentWidth, Spacing, TabBarSpace } fr
 import { makeSplat } from './make-splat';
 import { forgetArt, namesOf, saveArt } from '@/shared/storage/saved-art';
 import { useStudio } from '@/shared/storage/studio';
-import { sampleArtwork } from '@/shared/paintings/sample-artwork';
+import { usePickPaintings } from '@/shared/paintings/pick-paintings';
 
 // Saves the picture where Live FX keeps its art, then opens Live FX holding (prop) or wearing
 // (art) it. The saved file:// path is passed, not the picture: generated ones are megabytes.
@@ -355,28 +355,17 @@ export default function CreateScreen() {
     );
   }
 
-  // A painting (or any picture) to wear on the face: kept whole, never cut out.
+  // A painting (or any picture) to stand in front of, or to wear on the face: kept whole, never cut out.
+  const pickPaintings = usePickPaintings();
   async function addPaintings() {
     setStatus('');
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsMultipleSelection: true,
-      quality: 0.9,
-    });
-    if (result.canceled) return;
-    const taken = new Set(artworks.map((a) => a.name));
-    for (const { uri } of result.assets) {
-      let name = 'painting';
-      for (let n = 2; taken.has(name); n++) name = `painting ${n}`;
-      try {
-        const sample = await sampleArtwork(uri);
-        taken.add(name);
-        setArtworks((current) => [...current, { uri, sample, name }]);
-        setStatus(`Added “${name}”. On the camera, say “give me my ${name} as a face mask”. Its three dots rename it.`);
-      } catch {
-        setStatus('That picture could not be read. Try another.');
-      }
-    }
+    const { added, failed } = await pickPaintings(true);
+    const name = added.at(-1)?.name;
+    if (failed) setStatus('That picture could not be read. Try another.');
+    else if (name)
+      setStatus(
+        `Added “${name}”. On the camera, say “put my ${name} behind me”, or “give me my ${name} as a face mask”.`,
+      );
   }
   function renamePainting(uri: string, was: string) {
     Alert.prompt(
@@ -518,7 +507,7 @@ export default function CreateScreen() {
           onPress={() => void addPaintings()}
           accessibilityRole="button"
           accessibilityLabel="Add a painting"
-          accessibilityHint="Any picture, to wear on your face in the camera"
+          accessibilityHint="Any picture, to put behind you or wear on your face in the camera"
           style={({ pressed }) => [style, styles.addTile, pressed && styles.pressed]}
         >
           <View style={[styles.dropZone, styles.dropZoneStack]}>
@@ -526,7 +515,7 @@ export default function CreateScreen() {
               <Icon name="artwork" size={18} color={INK} />
             </View>
             <ThemedText style={styles.tileText}>Add Painting</ThemedText>
-            <ThemedText style={styles.tileHint}>Any picture, to wear as a face mask</ThemedText>
+            <ThemedText style={styles.tileHint}>To put behind you, or wear as a mask</ThemedText>
           </View>
         </Pressable>
       );

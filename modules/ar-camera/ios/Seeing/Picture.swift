@@ -33,6 +33,16 @@ struct Picture {
     return CGPoint(x: n.x * view.width, y: n.y * view.height)
   }
 
+  // A point of the upright picture (0-1, from the top left) in the view (the same), and the way back.
+  func fromUpright(_ p: CGPoint) -> CGPoint {
+    let q = Self.unturn(CGPoint(x: p.x, y: 1 - p.y), turn)
+    return CGPoint(x: q.x, y: 1 - q.y).applying(display)
+  }
+  var uprightFromView: CGAffineTransform {
+    let o = fromUpright(.zero), x = fromUpright(CGPoint(x: 1, y: 0)), y = fromUpright(CGPoint(x: 0, y: 1))
+    return CGAffineTransform(a: x.x - o.x, b: x.y - o.y, c: y.x - o.x, d: y.y - o.y, tx: o.x, ty: o.y).inverted()
+  }
+
   // How the camera's picture must be turned for people to stand upright in it, whichever way the phone
   // is held: Vision finds hands best that way up.
   static func turn(for camera: ARCamera) -> CGImagePropertyOrientation {

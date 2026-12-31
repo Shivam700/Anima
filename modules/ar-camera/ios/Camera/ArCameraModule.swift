@@ -65,7 +65,7 @@ public class ArCameraModule: Module {
     }
 
     View(ArCameraView.self) {
-      Events("onPlaced", "onTrackingChange", "onFxStats", "onSpeech", "onSpeechState")
+      Events("onPlaced", "onTrackingChange", "onFxStats", "onTurn", "onSpeech", "onSpeechState")
 
       // Voice commands: listen on the microphone (on-device speech recognition) and report
       // the running transcript in onSpeech.
@@ -112,6 +112,11 @@ public class ArCameraModule: Module {
       // Which character the "plum" effect is: JSON {ears, eyes, horns, and hex colors}; empty = Plum.
       Prop("look") { (view: ArCameraView, look: String) in
         view.look = look
+      }
+
+      // The painting behind the person (file:// URI), in place of the real background; empty = none.
+      Prop("backdrop") { (view: ArCameraView, backdrop: String) in
+        view.backdrop = backdrop
       }
 
       // How big what is in the hand is, 1 = as usual.

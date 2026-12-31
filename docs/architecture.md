@@ -46,7 +46,7 @@ fixed input and output. Swapping the model changes that file and nothing else.
 | Hear | Apple's speech recognizer | `Listening/` (Swift) |
 | Understand | Phrase list, then Apple's on-device model | `Listening/`, `shared/voice` |
 | Find the body | MediaPipe | `Seeing/` |
-| Cut out the person | Apple Vision | `Seeing/` |
+| Cut out the person | Apple Vision (`PersonMask.swift`, `PersonCut.swift`) | `Seeing/` |
 | Find the sky | None yet | `Seeing/` |
 | Draw a prop | FLUX Schnell | `src/server` |
 | Design a character | A language model on fal | `src/server` |
@@ -127,10 +127,11 @@ about effects become one: `scene`, a list with one entry per feature.
 - **The hands are found once.** `Seeing.swift` looks for them once in a picture, for everything that needs them there. The body
   and the person's outline are found beside that, for each that needs them: the fire in the raised hand must not wait for
   what a prop on a named hand needs (measured on a Mac: a quarter to a third fewer looks). Still found twice: the outline,
-  with a prop both in the raised hand and on a named one. Still separate: `PersonEraser` cuts the person out again, and the avatar's body has its own tracker (MediaPipe).
+  with a prop both in the raised hand and on a named one. Still separate: `PersonEraser` and the painting behind the person (`PersonCut.swift`) cut the person out again, and the avatar's body has its own tracker (MediaPipe).
 - **One order of drawing**, in one file: camera picture → sky → dreamy → cover the person → 3D things → lights.
   RealityKit draws the 3D things together with the camera picture, so the background steps really run after it. They
-  leave 3D things alone by their depth, as `PersonEraser` does now.
+  leave 3D things alone by their depth, as `PersonEraser` does now. The painting behind the person is not one of
+  them: fire and drawn props leave no depth, so it is a card far behind everything 3D, with a hole for the person.
 - **Who gets the words.** If two features understand the same phrase, `registry.ts` decides by a fixed order, and a
   test lists every phrase that two features claim.
 - **Features never import each other**, only `shared/`. The linter refuses it (`eslint.config.js`). It
